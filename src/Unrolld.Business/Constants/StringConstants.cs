@@ -36,6 +36,7 @@ public static class StringConstants
 
     // General
     public const string InternalError = "An internal error occurred";
+    public const string InvalidField = "The field is invalid.";
     public static readonly CompositeFormat UserNotFound = CompositeFormat.Parse("User '{0}' not found.");
     public static readonly CompositeFormat InvalidRole = CompositeFormat.Parse("Invalid role '{0}'. Valid roles: {1}");
     public static readonly CompositeFormat UserAlreadyHasRole = CompositeFormat.Parse("User already has role '{0}'.");

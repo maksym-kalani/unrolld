@@ -25,6 +25,20 @@ public class RequestLoggingMiddlewareTests
         _httpContext.Response.Body = new MemoryStream();
     }
 
+    [Fact]
+    public async Task InvokeAsync_OnDownstreamFailure_RestoresResponseStream()
+    {
+        // Arrange
+        var original = _httpContext.Response.Body;
+        var middleware = new RequestLoggingMiddleware(_ => throw new InvalidOperationException("private-canary"), _logger);
+
+        // Act
+        await Assert.ThrowsAsync<InvalidOperationException>(() => middleware.InvokeAsync(_httpContext));
+
+        // Assert
+        Assert.Same(original, _httpContext.Response.Body);
+    }
+
     public static TheoryData<string, string> SensitiveFieldCases => new()
     {
         { "password", "Secret123!" },

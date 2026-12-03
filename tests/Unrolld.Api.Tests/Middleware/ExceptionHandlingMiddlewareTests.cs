@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -47,7 +48,24 @@ public class ExceptionHandlingMiddlewareTests
 
         // Assert
         Assert.Equal(expectedStatusCode, _httpContext.Response.StatusCode);
-        Assert.StartsWith("application/json", _httpContext.Response.ContentType);
+        Assert.StartsWith("application/problem+json", _httpContext.Response.ContentType);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_OnStartedResponse_RethrowsOriginalException()
+    {
+        // Arrange
+        var exception = new InvalidOperationException("private-canary");
+        _exceptionToThrow = exception;
+        var feature = Substitute.For<IHttpResponseFeature>();
+        feature.HasStarted.Returns(true);
+        _httpContext.Features.Set(feature);
+
+        // Act
+        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => _middleware.InvokeAsync(_httpContext));
+
+        // Assert
+        Assert.Same(exception, actual);
     }
 
     [Theory]

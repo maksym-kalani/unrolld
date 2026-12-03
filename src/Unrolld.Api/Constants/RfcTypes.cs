@@ -12,10 +12,13 @@ public static class RfcTypes
         [401] = $"{Base}15.5.2",
         [403] = $"{Base}15.5.4",
         [404] = $"{Base}15.5.5",
+        [405] = $"{Base}15.5.6",
         [409] = $"{Base}15.5.10",
+        [415] = $"{Base}15.5.16",
+        [429] = "https://tools.ietf.org/html/rfc6585#section-4",
         [500] = $"{Base}15.6.1",
     }.ToFrozenDictionary();
 
     public static string FromStatusCode(int statusCode) =>
-        StatusCodeMap.GetValueOrDefault(statusCode, $"{Base}15.6.1");
+        StatusCodeMap.GetValueOrDefault(statusCode, "about:blank");
 }

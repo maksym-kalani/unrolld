@@ -33,6 +33,7 @@ public class ProblemDetailsJwtBearerEvents(UserManager<AppUser> userManager) : J
     public override async Task Challenge(JwtBearerChallengeContext context)
     {
         context.HandleResponse();
+        context.Response.Headers.WWWAuthenticate = "Bearer";
         await ProblemDetailsHelper.WriteAsync(context.HttpContext,
             StatusCodes.Status401Unauthorized, StringConstants.AuthenticationRequired);
     }

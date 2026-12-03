@@ -34,20 +34,28 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
         using var responseBody = new MemoryStream();
         context.Response.Body = responseBody;
 
-        var stopwatch = Stopwatch.StartNew();
-        await next(context);
-        stopwatch.Stop();
-
-        if (logger.IsEnabled(LogLevel.Information))
-            logger.LogInformation("[{TraceId}] {Method} {Path} responded {StatusCode} in {ElapsedMs}ms", traceId, request.Method, request.Path, context.Response.StatusCode, stopwatch.ElapsedMilliseconds);
-
-        if (logger.IsEnabled(LogLevel.Debug))
+        try
         {
-            await LogResponseBody(responseBody, traceId);
-        }
+            var stopwatch = Stopwatch.StartNew();
+            await next(context);
+            stopwatch.Stop();
 
-        responseBody.Seek(0, SeekOrigin.Begin);
-        await responseBody.CopyToAsync(originalBodyStream, CancellationToken.None);
+            if (logger.IsEnabled(LogLevel.Information))
+                logger.LogInformation("[{TraceId}] {Method} {Path} responded {StatusCode} in {ElapsedMs}ms",
+                    traceId, request.Method, request.Path, context.Response.StatusCode, stopwatch.ElapsedMilliseconds);
+
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                await LogResponseBody(responseBody, traceId);
+            }
+
+            responseBody.Seek(0, SeekOrigin.Begin);
+            await responseBody.CopyToAsync(originalBodyStream, CancellationToken.None);
+        }
+        finally
+        {
+            context.Response.Body = originalBodyStream;
+        }
     }
 
     private void LogSanitizedHeaders(IHeaderDictionary headers, string traceId)
