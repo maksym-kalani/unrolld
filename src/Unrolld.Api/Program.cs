@@ -3,6 +3,7 @@ using Unrolld.Business;
 using Unrolld.Data;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddProductionConsoleLogging();
 
 builder.Services
     .AddData(builder.Configuration)
