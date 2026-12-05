@@ -11,6 +11,8 @@ public static class RateLimitingExtensions
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = (context, _) => new ValueTask(ProblemDetailsHelper.WriteAsync(
+                context.HttpContext, StatusCodes.Status429TooManyRequests));
 
             options.AddPolicy(AuthPolicy, httpContext =>
             {
