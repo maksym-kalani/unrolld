@@ -28,6 +28,7 @@ public class UsersService(
     /// <inheritdoc />
     public async Task<PagedResponse<UserResponse>> QueryAsync(UserQueryRequest request, CancellationToken ct = default)
     {
+        RequestValidation.Validate(request);
         logger.LogDebug("Querying users");
         var now = DateTime.UtcNow;
         IQueryable<AppUser> query = dbContext.Users
@@ -83,6 +84,7 @@ public class UsersService(
     /// <inheritdoc />
     public async Task DeleteAsync(string id, CancellationToken ct = default)
     {
+        RequestValidation.ValidateId(id);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Deleting user {UserId}", id);
         var actingUserId = authContext.GetUserIdOrThrow();

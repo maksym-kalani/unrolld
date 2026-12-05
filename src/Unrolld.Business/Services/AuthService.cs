@@ -30,6 +30,9 @@ public class AuthService(
     /// <inheritdoc />
     public async Task<AuthResponse> RegisterAsync(RegisterRequest request)
     {
+        RequestValidation.Validate(request);
+        RequestValidation.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.UserName), nameof(request.UserName));
+        RequestValidation.ValidateNormalizedIdentity(() => userManager.NormalizeEmail(request.Email), nameof(request.Email));
         var user = new AppUser
         {
             UserName = request.UserName,
@@ -61,6 +64,8 @@ public class AuthService(
     /// <inheritdoc />
     public async Task<AuthResponse> LoginAsync(LoginRequest request)
     {
+        RequestValidation.Validate(request);
+        RequestValidation.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.UserName), nameof(request.UserName));
         var result = await signInManager.PasswordSignInAsync(
             request.UserName, request.Password, isPersistent: false, lockoutOnFailure: true);
 
@@ -96,6 +101,7 @@ public class AuthService(
     /// <inheritdoc />
     public async Task<AuthResponse> RefreshTokenAsync(RefreshTokenRequest request)
     {
+        RequestValidation.Validate(request);
         var tokenHash = HashToken(request.RefreshToken);
         var storedToken = await dbContext.RefreshTokens
             .Include(r => r.User)
@@ -134,6 +140,7 @@ public class AuthService(
     /// <inheritdoc />
     public async Task RevokeRefreshTokenAsync(RefreshTokenRequest request)
     {
+        RequestValidation.Validate(request);
         var tokenHash = HashToken(request.RefreshToken);
         var storedToken = await dbContext.RefreshTokens
             .FirstOrDefaultAsync(r => r.Token == tokenHash);
@@ -153,12 +160,11 @@ public class AuthService(
     /// <inheritdoc />
     public async Task AssignRoleAsync(AssignRoleRequest request)
     {
+        RequestValidation.Validate(request);
+        RequestValidation.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.UserName), nameof(request.UserName));
+        RequestValidation.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.Role), nameof(request.Role));
         var user = await userManager.FindByNameAsync(request.UserName)
             ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserName));
-
-        var validRoles = new[] { AppRoles.Admin, AppRoles.Moderator, AppRoles.User };
-        if (!validRoles.Contains(request.Role))
-            throw new BusinessValidationException(StringConstants.InvalidRole.Format(request.Role, string.Join(", ", validRoles)));
 
         if (await userManager.IsInRoleAsync(user, request.Role))
             throw new ConflictException(StringConstants.UserAlreadyHasRole.Format(request.Role));
@@ -174,6 +180,8 @@ public class AuthService(
     /// <inheritdoc />
     public async Task ForgotPasswordAsync(ForgotPasswordRequest request)
     {
+        RequestValidation.Validate(request);
+        RequestValidation.ValidateNormalizedIdentity(() => userManager.NormalizeEmail(request.Email), nameof(request.Email));
         var user = await userManager.FindByEmailAsync(request.Email);
         if (user is null)
             return;
@@ -185,6 +193,8 @@ public class AuthService(
     /// <inheritdoc />
     public async Task ResetPasswordAsync(ResetPasswordRequest request)
     {
+        RequestValidation.Validate(request);
+        RequestValidation.ValidateNormalizedIdentity(() => userManager.NormalizeEmail(request.Email), nameof(request.Email));
         var user = await userManager.FindByEmailAsync(request.Email);
         if (user is null)
             throw new BusinessValidationException(StringConstants.PasswordResetFailed);
@@ -207,7 +217,19 @@ public class AuthService(
     /// <inheritdoc />
     public async Task ChangePasswordAsync(ChangePasswordRequest request)
     {
+        RequestValidation.Validate(request);
         var user = await GetCurrentUserAsync();
+
+        var passwordErrors = new List<string>();
+        foreach (var validator in userManager.PasswordValidators)
+        {
+            var validation = await validator.ValidateAsync(userManager, user, request.NewPassword);
+            if (!validation.Succeeded)
+                passwordErrors.AddRange(validation.Errors.Select(e => e.Description));
+        }
+
+        if (passwordErrors.Count > 0)
+            throw new PasswordValidationException(passwordErrors);
 
         var signInResult = await signInManager.CheckPasswordSignInAsync(
             user, request.CurrentPassword, lockoutOnFailure: true);

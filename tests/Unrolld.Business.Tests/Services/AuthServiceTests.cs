@@ -86,11 +86,11 @@ public sealed class AuthServiceTests : IDisposable
                 Arg.Any<string>(), Arg.Any<string>(), false, true)
             .Returns(SignInResult.LockedOut);
         _userManager.FindByNameAsync("auser").Returns(user);
-        _userManager.CheckPasswordAsync(user, "pass").Returns(true);
+        _userManager.CheckPasswordAsync(user, "Valid123!").Returns(true);
 
         // Act
         var ex = await Assert.ThrowsAsync<AuthenticationException>(
-            () => _service.LoginAsync(new LoginRequest { UserName = "auser", Password = "pass" }));
+            () => _service.LoginAsync(new LoginRequest { UserName = "auser", Password = "Valid123!" }));
 
         // Assert
         Assert.Contains("locked out", ex.Message, StringComparison.OrdinalIgnoreCase);
@@ -110,13 +110,13 @@ public sealed class AuthServiceTests : IDisposable
             Reason = "cheating",
         });
         await _context.SaveChangesAsync();
-        _signInManager.PasswordSignInAsync("auser", "pass", false, true).Returns(SignInResult.LockedOut);
+        _signInManager.PasswordSignInAsync("auser", "Valid123!", false, true).Returns(SignInResult.LockedOut);
         _userManager.FindByNameAsync("auser").Returns(user);
-        _userManager.CheckPasswordAsync(user, "pass").Returns(true);
+        _userManager.CheckPasswordAsync(user, "Valid123!").Returns(true);
 
         // Act
         var ex = await Assert.ThrowsAsync<AuthenticationException>(
-            () => _service.LoginAsync(new LoginRequest { UserName = "auser", Password = "pass" }));
+            () => _service.LoginAsync(new LoginRequest { UserName = "auser", Password = "Valid123!" }));
 
         // Assert
         Assert.Contains("permanently banned", ex.Message);
@@ -139,13 +139,13 @@ public sealed class AuthServiceTests : IDisposable
             Reason = "spam",
         });
         await _context.SaveChangesAsync();
-        _signInManager.PasswordSignInAsync("auser", "pass", false, true).Returns(SignInResult.LockedOut);
+        _signInManager.PasswordSignInAsync("auser", "Valid123!", false, true).Returns(SignInResult.LockedOut);
         _userManager.FindByNameAsync("auser").Returns(user);
-        _userManager.CheckPasswordAsync(user, "pass").Returns(true);
+        _userManager.CheckPasswordAsync(user, "Valid123!").Returns(true);
 
         // Act
         var ex = await Assert.ThrowsAsync<AuthenticationException>(
-            () => _service.LoginAsync(new LoginRequest { UserName = "auser", Password = "pass" }));
+            () => _service.LoginAsync(new LoginRequest { UserName = "auser", Password = "Valid123!" }));
 
         // Assert
         Assert.Contains("banned until", ex.Message);
@@ -158,13 +158,13 @@ public sealed class AuthServiceTests : IDisposable
     {
         // Arrange
         var user = new AppUser { Id = "user-1", UserName = "auser", Email = "a@b.com", CreatedAt = DateTime.UtcNow };
-        _signInManager.PasswordSignInAsync("auser", "wrong", false, true).Returns(SignInResult.LockedOut);
+        _signInManager.PasswordSignInAsync("auser", "Wrong123!", false, true).Returns(SignInResult.LockedOut);
         _userManager.FindByNameAsync("auser").Returns(user);
-        _userManager.CheckPasswordAsync(user, "wrong").Returns(false);
+        _userManager.CheckPasswordAsync(user, "Wrong123!").Returns(false);
 
         // Act
         var ex = await Assert.ThrowsAsync<AuthenticationException>(
-            () => _service.LoginAsync(new LoginRequest { UserName = "auser", Password = "wrong" }));
+            () => _service.LoginAsync(new LoginRequest { UserName = "auser", Password = "Wrong123!" }));
 
         // Assert
         Assert.Equal(StringConstants.InvalidUsernameOrPassword, ex.Message);
@@ -185,12 +185,12 @@ public sealed class AuthServiceTests : IDisposable
             Reason = "expired",
         });
         await _context.SaveChangesAsync();
-        _signInManager.PasswordSignInAsync("auser", "pass", false, true).Returns(SignInResult.Success);
+        _signInManager.PasswordSignInAsync("auser", "Valid123!", false, true).Returns(SignInResult.Success);
         _userManager.FindByNameAsync("auser").Returns(user);
         _userManager.GetRolesAsync(user).Returns(new List<string> { AppRoles.User });
 
         // Act
-        var response = await _service.LoginAsync(new LoginRequest { UserName = "auser", Password = "pass" });
+        var response = await _service.LoginAsync(new LoginRequest { UserName = "auser", Password = "Valid123!" });
 
         // Assert
         Assert.NotEmpty(response.AccessToken);
@@ -208,7 +208,7 @@ public sealed class AuthServiceTests : IDisposable
 
         // Act
         var ex = await Assert.ThrowsAsync<AuthenticationException>(
-            () => _service.LoginAsync(new LoginRequest { UserName = "auser", Password = "wrong" }));
+            () => _service.LoginAsync(new LoginRequest { UserName = "auser", Password = "Wrong123!" }));
 
         // Assert
         Assert.Contains("Invalid username or password", ex.Message);
@@ -449,13 +449,13 @@ public sealed class AuthServiceTests : IDisposable
     public async Task RegisterAsync_OnFailure_ThrowsPasswordValidationException()
     {
         // Arrange
-        var errors = new[] { new IdentityError { Code = "PasswordTooShort", Description = "Password too weak" } };
+        var errors = new[] { new IdentityError { Code = "PasswordRequiresDigit", Description = "Password too weak" } };
         _userManager.CreateAsync(Arg.Any<AppUser>(), Arg.Any<string>())
             .Returns(IdentityResult.Failed(errors));
 
         // Act
         var ex = await Assert.ThrowsAsync<PasswordValidationException>(
-            () => _service.RegisterAsync(new RegisterRequest { UserName = "newuser", Email = "a@b.com", Password = "weak" }));
+            () => _service.RegisterAsync(new RegisterRequest { UserName = "newuser", Email = "a@b.com", Password = "weakweak" }));
 
         // Assert
         Assert.Contains("Password too weak", ex.Errors);
@@ -522,7 +522,7 @@ public sealed class AuthServiceTests : IDisposable
 
         // Act
         var response = await _service.LoginAsync(
-            new LoginRequest { UserName = "auser", Password = "correct" });
+            new LoginRequest { UserName = "auser", Password = "weakweak" });
 
         // Assert
         Assert.NotEmpty(response.AccessToken);
@@ -548,7 +548,7 @@ public sealed class AuthServiceTests : IDisposable
 
         // Act & Assert
         await Assert.ThrowsAsync<AuthenticationException>(
-            () => _service.LoginAsync(new LoginRequest { UserName = "gone", Password = "pass" }));
+            () => _service.LoginAsync(new LoginRequest { UserName = "gone", Password = "Valid123!" }));
     }
 
     [Fact]
@@ -762,7 +762,7 @@ public sealed class AuthServiceTests : IDisposable
         // Arrange
         var user = new AppUser { Id = "user-1", Email = "a@b.com" };
         _userManager.FindByEmailAsync("a@b.com").Returns(user);
-        var errors = new[] { new IdentityError { Code = "PasswordTooShort", Description = "Passwords must be at least 8 characters." } };
+        var errors = new[] { new IdentityError { Code = "PasswordRequiresDigit", Description = "Passwords must have at least one digit." } };
         _userManager.ResetPasswordAsync(user, Arg.Any<string>(), Arg.Any<string>())
             .Returns(IdentityResult.Failed(errors));
 
@@ -772,11 +772,11 @@ public sealed class AuthServiceTests : IDisposable
             {
                 Email = "a@b.com",
                 Token = "valid-token",
-                NewPassword = "weak"
+                NewPassword = "weakweak"
             }));
 
         // Assert
-        Assert.Contains("Passwords must be at least 8 characters.", ex.Errors);
+        Assert.Contains("Passwords must have at least one digit.", ex.Errors);
     }
 
     [Fact]
@@ -886,7 +886,7 @@ public sealed class AuthServiceTests : IDisposable
         var user = new AppUser { Id = "user-1", Email = "a@b.com" };
         _userManager.FindByIdAsync("user-1").Returns(user);
         SetCurrentUser("user-1");
-        _signInManager.CheckPasswordSignInAsync(user, "wrong", true)
+        _signInManager.CheckPasswordSignInAsync(user, "Wrong123!", true)
             .Returns(SignInResult.Failed);
 
         _context.RefreshTokens.Add(new RefreshToken
@@ -902,7 +902,7 @@ public sealed class AuthServiceTests : IDisposable
         // Act
         var ex = await Assert.ThrowsAsync<AuthenticationException>(
             () => _service.ChangePasswordAsync(
-                new ChangePasswordRequest { CurrentPassword = "wrong", NewPassword = "New!Pass1" }));
+                new ChangePasswordRequest { CurrentPassword = "Wrong123!", NewPassword = "New!Pass1" }));
 
         // Assert
         Assert.Equal(StringConstants.IncorrectCurrentPassword, ex.Message);
@@ -925,7 +925,7 @@ public sealed class AuthServiceTests : IDisposable
         // Act
         var ex = await Assert.ThrowsAsync<AuthenticationException>(
             () => _service.ChangePasswordAsync(
-                new ChangePasswordRequest { CurrentPassword = "x", NewPassword = "New!Pass1" }));
+                new ChangePasswordRequest { CurrentPassword = "Current1!", NewPassword = "New!Pass1" }));
 
         // Assert
         Assert.Equal(StringConstants.AccountLockedOut, ex.Message);
@@ -944,7 +944,7 @@ public sealed class AuthServiceTests : IDisposable
             .Returns(SignInResult.Success);
         var errors = new[]
         {
-            new IdentityError { Code = "PasswordTooShort", Description = "Passwords must be at least 8 characters." }
+            new IdentityError { Code = "PasswordRequiresDigit", Description = "Passwords must have at least one digit." }
         };
         _userManager.ChangePasswordAsync(user, Arg.Any<string>(), Arg.Any<string>())
             .Returns(IdentityResult.Failed(errors));
@@ -952,10 +952,10 @@ public sealed class AuthServiceTests : IDisposable
         // Act
         var ex = await Assert.ThrowsAsync<PasswordValidationException>(
             () => _service.ChangePasswordAsync(
-                new ChangePasswordRequest { CurrentPassword = "Old!Pass1", NewPassword = "weak" }));
+                new ChangePasswordRequest { CurrentPassword = "Old!Pass1", NewPassword = "weakweak" }));
 
         // Assert
-        Assert.Contains("Passwords must be at least 8 characters.", ex.Errors);
+        Assert.Contains("Passwords must have at least one digit.", ex.Errors);
     }
 
     [Fact]
@@ -968,7 +968,7 @@ public sealed class AuthServiceTests : IDisposable
         // Act & Assert
         await Assert.ThrowsAsync<AuthenticationException>(
             () => _service.ChangePasswordAsync(
-                new ChangePasswordRequest { CurrentPassword = "x", NewPassword = "y" }));
+                new ChangePasswordRequest { CurrentPassword = "Current1!", NewPassword = "NewPass1!" }));
     }
 
     [Fact]
@@ -980,7 +980,7 @@ public sealed class AuthServiceTests : IDisposable
         // Act
         var ex = await Assert.ThrowsAsync<AuthenticationException>(
             () => _service.ChangePasswordAsync(
-                new ChangePasswordRequest { CurrentPassword = "x", NewPassword = "y" }));
+                new ChangePasswordRequest { CurrentPassword = "Current1!", NewPassword = "NewPass1!" }));
 
         // Assert
         Assert.Equal(StringConstants.UserIdNotFoundInToken, ex.Message);

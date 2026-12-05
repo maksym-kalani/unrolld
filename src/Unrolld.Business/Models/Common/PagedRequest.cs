@@ -13,7 +13,9 @@ public class PagedRequest
     [Range(1, MaxPageSize)]
     public int PageSize { get; set; } = DefaultPageSize;
 
+    [NoNullByte]
     public string? SortBy { get; set; }
 
+    [EnumDataType(typeof(SortDirection))]
     public SortDirection SortDirection { get; set; } = SortDirection.Asc;
 }

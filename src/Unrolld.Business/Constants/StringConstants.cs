@@ -35,6 +35,10 @@ public static class StringConstants
     public const string SecurityStampClaim = "stamp";
 
     // General
+    public const string RequestRequired = "A request is required.";
+    public const string InvalidIdentifier = "A valid identifier is required.";
+    public static readonly CompositeFormat InvalidNormalizedIdentity = CompositeFormat.Parse("The normalized {0} field is invalid or exceeds its storage limit.");
+    public const string InvalidRoleInput = "Invalid role. Valid roles: Admin, Moderator, User.";
     public const string InternalError = "An internal error occurred";
     public static readonly CompositeFormat UserNotFound = CompositeFormat.Parse("User '{0}' not found.");
     public static readonly CompositeFormat InvalidRole = CompositeFormat.Parse("Invalid role '{0}'. Valid roles: {1}");
