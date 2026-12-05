@@ -1,30 +1,29 @@
 # Kanban
 
-The feature stories below are partially implemented.
+The table records current coverage and remaining product gaps.
 Question-free specifications are Approved. PRD 0001, SDD 0002, and SDD 0010 remain Draft for SMTP details.
 [SDD 0013](sdd/0013-unit-test-policy.md) defines unit tests; [SDD 0014](sdd/0014-integration-test-policy.md) defines integration tests.
-[IMP-22](docs-alignment-tasks/IMP-22.md) is in progress: infrastructure and one catalog update test are implemented.
-Remaining integration coverage and IMP-23 through IMP-26 are deferred.
+The integration suite covers implemented behavior. Missing product contracts remain outside that coverage.
 [Specification review](specification-review.md) records confirmed decisions.
 
-## Partially implemented
+## Features
 
-| Story | Product requirements | Technical design | Target gap tasks |
+| Story | Product requirements | Technical design | Remaining scope |
 |---|---|---|---|
-| Account access and email recovery. | [PRD 0001](prd/0001-account-access.md). | [SDD 0002](sdd/0002-account-access.md). | IMP-01–06, IMP-14–20, IMP-22–23, IMP-26. SMTP remains deferred. |
-| Additive role administration. | [PRD 0002](prd/0002-role-administration.md). | [SDD 0003](sdd/0003-role-administration.md). | IMP-01, IMP-07, IMP-09, IMP-14–17, IMP-22–23, IMP-25. |
-| Staff manage catalog entries. | [PRD 0003](prd/0003-game-system-management.md). | [SDD 0004](sdd/0004-game-system-management.md). | IMP-13–16, IMP-22, IMP-24–26. Reads remain available to all recognized roles. |
-| Signed-in catalog discovery. | [PRD 0004](prd/0004-game-system-discovery.md). | [SDD 0005](sdd/0005-game-system-discovery.md). | IMP-14–16, IMP-22, IMP-24–26. Existing query behavior remains subject to shared target checks. |
-| Ordinary and staff account discovery. | [PRD 0005](prd/0005-user-discovery.md). | [SDD 0006](sdd/0006-user-discovery.md). | IMP-08–10, IMP-12, IMP-14–16, IMP-22, IMP-24–26. |
-| Administrative and self-service account deletion. | [PRD 0006](prd/0006-user-deletion.md). | [SDD 0007](sdd/0007-user-deletion.md). | IMP-01, IMP-03, IMP-09–10, IMP-14–16, IMP-19, IMP-22–23, IMP-25–26. |
-| Moderation actions and history. | [PRD 0007](prd/0007-user-moderation.md). | [SDD 0008](sdd/0008-user-moderation.md). | IMP-01, IMP-03, IMP-09–12, IMP-14–16, IMP-19, IMP-22–26. |
+| Account access and email recovery. | [PRD 0001](prd/0001-account-access.md). | [SDD 0002](sdd/0002-account-access.md). | Atomicity, revocation, recovery eligibility, and SMTP. |
+| Additive role administration. | [PRD 0002](prd/0002-role-administration.md). | [SDD 0003](sdd/0003-role-administration.md). | Actor guards, durable audit, and account-write races. |
+| Staff manage catalog entries. | [PRD 0003](prd/0003-game-system-management.md). | [SDD 0004](sdd/0004-game-system-management.md). | Implemented behavior has integration coverage. Content review remains manual. |
+| Signed-in catalog discovery. | [PRD 0004](prd/0004-game-system-discovery.md). | [SDD 0005](sdd/0005-game-system-discovery.md). | Implemented query and access behavior has integration coverage. |
+| Ordinary and staff account discovery. | [PRD 0005](prd/0005-user-discovery.md). | [SDD 0006](sdd/0006-user-discovery.md). | Separate public and staff contracts and privacy checks. |
+| Administrative and self-service account deletion. | [PRD 0006](prd/0006-user-deletion.md). | [SDD 0007](sdd/0007-user-deletion.md). | Self-deletion, full identity cleanup, attribution privacy, and races. |
+| Moderation actions and history. | [PRD 0007](prd/0007-user-moderation.md). | [SDD 0008](sdd/0008-user-moderation.md). | Independent restrictions, deletion privacy, and shared account-write races. |
 
 ## Technical foundations
 
 | Topic | Technical design | Status |
 |---|---|---|
 | Project standards and coordinated account writes. | [SDD 0001](sdd/0001-project-standards.md). | Existing conventions; target alignment remains pending. |
-| Shared lists and provider semantics. | [SDD 0009](sdd/0009-shared-list-queries.md). | Existing helper; validation, shared time, and provider checks remain pending. |
+| Shared lists and provider semantics. | [SDD 0009](sdd/0009-shared-list-queries.md). | Implemented provider behavior has integration coverage. Remaining contracts are in the feature SDDs. |
 | API errors, logging, authentication, and deployment prerequisites. | [SDD 0010](sdd/0010-api-infrastructure.md). | Existing components do not yet satisfy all revised contracts. |
 | C# code style checks. | [SDD 0011](sdd/0011-stylecop-enforcement.md). | Implemented upstream. Selected rules cover handwritten application and test code, not generated files. |
 

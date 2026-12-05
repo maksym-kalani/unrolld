@@ -169,22 +169,21 @@ Existing update behavior is replacement, not PATCH.
 
 ## Requirements coverage and verification
 
-[SDD 0013](0013-unit-test-policy.md) defines unit tests; [SDD 0014](0014-integration-test-policy.md#catalog-management) lists remaining integration checks.
+[SDD 0013](0013-unit-test-policy.md) defines unit tests; [SDD 0014](0014-integration-test-policy.md#catalog-management) defines integration checks.
 
 | PRD criterion | Current evidence |
 |---|---|
-| US-GSM-AC-01–02, US-GSM-AC-11 | Controller policies restrict writes to the required roles. The HTTP caller matrix remains deferred. |
-| US-GSM-AC-03 | `Create_OnSuccess_ReturnsCreatedAtAction` and `ToResponse_OnEntity_MapsAllFields`. |
-| US-GSM-AC-04, US-GSM-AC-14 | `CreateAsync_OnInvalidText_RejectsBeforeStorage` and `UpdateAsync_OnInvalidText_RejectsBeforeStorage`. |
-| US-GSM-AC-05–06 | `Update_OnFound_ReturnsUpdatedItem`, `Update_OnNotFound_ReturnsNotFound`, and the catalog update integration test. |
-| US-GSM-AC-07–08 | `Delete_OnSuccess_ReturnsNoContent` and `Delete_OnNotFound_ReturnsNotFound`. Persisted deletion checks remain deferred. |
-| US-GSM-AC-09–10 | Service assignments, request attributes, and the model snapshot. Provider checks remain deferred. |
-| US-GSM-AC-12, US-GSM-AC-15 | Concurrency and complete HTTP failure checks remain deferred. |
+| US-GSM-AC-01–02, US-GSM-AC-11 | [ManagementTests](../../tests/Unrolld.IntegrationTests/GameSystems/ManagementTests.cs) checks the HTTP caller matrix and unchanged rows after denial. |
+| US-GSM-AC-03 | Controller and mapper unit tests; ManagementTests checks HTTP Location and stored fields. |
+| US-GSM-AC-04, US-GSM-AC-14 | Service validation unit tests and HTTP boundary cases in ManagementTests. |
+| US-GSM-AC-05–06 | Controller unit tests and persisted replacement cases in ManagementTests and UpdateGameSystemTests. |
+| US-GSM-AC-07–08 | Controller unit tests; ManagementTests checks physical deletion and later HTTP reads. |
+| US-GSM-AC-09–10 | ManagementTests checks duplicate names, optional fields, length limits, and non-URL cover references in PostgreSQL. |
+| US-GSM-AC-12, US-GSM-AC-15 | [ConcurrentCatalogTests](../../tests/Unrolld.IntegrationTests/GameSystems/ConcurrentCatalogTests.cs) and HTTP validation and access cases. |
 | US-GSM-AC-13 | Staff review covers system and edition eligibility and duplicate avoidance. |
 
 Unit tests use mocks and direct method calls. They do not verify HTTP or PostgreSQL behavior.
-The [integration test](../../tests/Unrolld.IntegrationTests/GameSystems/UpdateGameSystemTests.cs) uses real HTTP, Identity, and PostgreSQL.
-It checks one Moderator update: response, stored fields, cleared cover, unchanged ID and creation time.
+The [catalog integration tests](../../tests/Unrolld.IntegrationTests/GameSystems/) use real HTTP, Identity, and PostgreSQL.
 
 ## Open questions and risks
 
@@ -192,10 +191,10 @@ It checks one Moderator update: response, stored fields, cleared cover, unchange
 - Physical deletion has no recovery path. Soft deletion must ship before reviews.
 - Content eligibility and duplicate avoidance depend on staff, not an automatic classifier or uniqueness constraint.
 - Duplicate names and length-valid non-URL covers are accepted intentionally.
-- Overlapping updates and deletes remain provider-dependent and lack integration coverage.
+- Overlapping updates and deletes are tested against PostgreSQL. Their outcomes remain provider-dependent.
 
 ## Implementation sequence
 
 1. Preserve staff-only writes, Admin-only deletion, and recognized-role reads.
 2. Preserve full replacement, field validation, and duplicate-name acceptance.
-3. Add the remaining integration checks from [SDD 0014](0014-integration-test-policy.md#catalog-management).
+3. Keep the [catalog integration checks](0014-integration-test-policy.md#catalog-management) aligned with the feature contract.

@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -8,21 +7,15 @@ using Microsoft.Extensions.Hosting;
 
 namespace Unrolld.IntegrationTests.Infrastructure;
 
-internal sealed class ApiFactory(string connectionString, string keyDirectory) : WebApplicationFactory<Program>
+internal sealed class ApiFactory(
+    IReadOnlyDictionary<string, string?> settings,
+    string keyDirectory,
+    Action<IServiceCollection>? configureServices = null) : WebApplicationFactory<Program>
 {
     /// <inheritdoc />
     protected override IHost CreateHost(IHostBuilder builder)
     {
-        builder.ConfigureHostConfiguration(configuration => configuration.AddInMemoryCollection(
-            new Dictionary<string, string?>
-            {
-                ["environment"] = "Production",
-                ["urls"] = "http://127.0.0.1:0",
-                ["ConnectionStrings:DefaultConnection"] = connectionString,
-                ["Jwt:Key"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64)),
-                ["Jwt:Issuer"] = Guid.NewGuid().ToString("N"),
-                ["Jwt:Audience"] = Guid.NewGuid().ToString("N")
-            }));
+        builder.ConfigureHostConfiguration(configuration => configuration.AddInMemoryCollection(settings));
         var host = builder.Build();
         try
         {
@@ -48,8 +41,12 @@ internal sealed class ApiFactory(string connectionString, string keyDirectory) :
     /// <inheritdoc />
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.ConfigureServices(services => services.AddDataProtection()
-            .PersistKeysToFileSystem(new DirectoryInfo(keyDirectory))
-            .SetApplicationName(Guid.NewGuid().ToString("N")));
+        builder.ConfigureServices(services =>
+        {
+            services.AddDataProtection()
+                .PersistKeysToFileSystem(new DirectoryInfo(keyDirectory))
+                .SetApplicationName(settings["Jwt:Issuer"]!);
+            configureServices?.Invoke(services);
+        });
     }
 }

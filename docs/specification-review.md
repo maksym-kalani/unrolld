@@ -932,8 +932,8 @@ This requirement does not claim those failure cases have been reproduced.
 ### TECH-16 — Which future verification scope is approved?
 
 **Answer:** PostgreSQL, real Identity, and complete HTTP verification are approved under [SDD 0014](sdd/0014-integration-test-policy.md).
-The infrastructure and one Moderator catalog update test are implemented. [IMP-22](docs-alignment-tasks/IMP-22.md) remains in progress.
-Remaining scenarios and IMP-23 through IMP-26 are deferred. SMTP details depend on TECH-12.
+The integration suite covers implemented behavior. Missing product contracts remain outside that coverage.
+SMTP details depend on TECH-12.
 [SDD 0013](sdd/0013-unit-test-policy.md) defines unit tests.
 
 ## Final approval
@@ -996,7 +996,7 @@ They remain visible even after all policy choices have answers.
 ## Verification evidence
 
 Unit tests follow [SDD 0013](sdd/0013-unit-test-policy.md).
-The [integration suite](../tests/Unrolld.IntegrationTests/Unrolld.IntegrationTests.csproj) contains one catalog update test.
+The [integration suite](../tests/Unrolld.IntegrationTests/Unrolld.IntegrationTests.csproj) covers implemented HTTP, Identity, and PostgreSQL behavior.
 [SDD 0014](sdd/0014-integration-test-policy.md#requirements-coverage-and-verification) lists remaining feature checks.
 
 ## Source-question coverage

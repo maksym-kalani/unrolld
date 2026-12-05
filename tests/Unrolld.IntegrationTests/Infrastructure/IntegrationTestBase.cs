@@ -7,7 +7,13 @@ public abstract class IntegrationTestBase : IAsyncLifetime, IAsyncDisposable
     private protected IntegrationEnvironment Environment { get; } = new();
 
     /// <inheritdoc />
-    public Task InitializeAsync() => Environment.InitializeAsync();
+    public async Task InitializeAsync()
+    {
+        ConfigureEnvironment();
+        await Environment.InitializeAsync();
+    }
+
+    protected virtual void ConfigureEnvironment() { }
 
     /// <inheritdoc />
     public Task DisposeAsync() => ((IAsyncDisposable)this).DisposeAsync().AsTask();

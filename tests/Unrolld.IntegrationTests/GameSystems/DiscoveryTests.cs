@@ -1,0 +1,225 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Unrolld.Business.Models.Common;
+using Unrolld.Business.Models.GameSystem;
+using Unrolld.Data.Entities;
+using Unrolld.IntegrationTests.Infrastructure;
+using Xunit;
+
+namespace Unrolld.IntegrationTests.GameSystems;
+
+public sealed class DiscoveryTests : IntegrationTestBase
+{
+    private readonly QueryProbe _probe = new();
+
+    /// <inheritdoc />
+    protected override void ConfigureEnvironment() => Environment.Interceptors.Add(_probe);
+
+    [Theory]
+    [InlineData("Admin", HttpStatusCode.OK)]
+    [InlineData("Moderator", HttpStatusCode.OK)]
+    [InlineData("User", HttpStatusCode.OK)]
+    [InlineData(null, HttpStatusCode.Unauthorized)]
+    [InlineData("invalid", HttpStatusCode.Unauthorized)]
+    [InlineData("", HttpStatusCode.Forbidden)]
+    [InlineData("Visitor", HttpStatusCode.Forbidden)]
+    public async Task Get_OnCallerRole_EnforcesBothReadRoutes(string? role, HttpStatusCode status)
+    {
+        // Arrange
+        var rows = await SeedAsync(["entry"]);
+        string? actorRole = role == "invalid" ? null : role;
+        using var client = await Environment.CreateRoleClientAsync(actorRole);
+        if (role == "invalid")
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "invalid");
+
+        // Act
+        using var list = await client.GetAsync("/api/game-systems");
+        using var detail = await client.GetAsync($"/api/game-systems/{rows[0].Id}");
+
+        // Assert
+        Assert.Equal(status, list.StatusCode);
+        Assert.Equal(status, detail.StatusCode);
+        if (status != HttpStatusCode.OK)
+        {
+            await HttpAssert.ProblemAsync(list, status);
+            await HttpAssert.ProblemAsync(detail, status);
+            return;
+        }
+        var item = await detail.Content.ReadFromJsonAsync<GameSystemResponse>();
+        Assert.NotNull(item);
+        Assert.Equal(rows[0].Id, item.Id);
+        Assert.Equal(rows[0].Name, item.Name);
+        Assert.Equal(rows[0].Description, item.Description);
+        Assert.Equal(rows[0].CoverImageUrl, item.CoverImageUrl);
+        Assert.Equal(rows[0].CreatedAt, item.CreatedAt);
+    }
+
+    [Theory]
+    [InlineData(null, 8)]
+    [InlineData("", 8)]
+    [InlineData("  ", 8)]
+    [InlineData("AlPhA", 2)]
+    [InlineData(" alpha ", 1)]
+    [InlineData("description-only", 0)]
+    [InlineData("%", 1)]
+    [InlineData("_", 1)]
+    [InlineData("\\", 1)]
+    [InlineData("Ж", 0)]
+    [InlineData("ж", 0)]
+    public async Task GetAll_OnNameFilter_UsesPostgresLiteralSubstringWithoutTrimming(string? name, int count)
+    {
+        // Arrange
+        await SeedAsync(["alpha", " alpha ", "percent%", "under_score", "back\\slash", "Жук", "other", "plain"]);
+        using var client = await Environment.CreateAuthenticatedClientAsync("User");
+
+        // Act
+        using var response = await client.GetAsync("/api/game-systems" + (name is null ? "" : "?Name=" + Uri.EscapeDataString(name)));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var page = await response.Content.ReadFromJsonAsync<PagedResponse<GameSystemResponse>>();
+        Assert.NotNull(page);
+        Assert.Equal(count, page.TotalCount);
+        Assert.Equal(count, page.Items.Count);
+    }
+
+    [Theory]
+    [InlineData("Name", "Asc")]
+    [InlineData("nAmE", "Desc")]
+    [InlineData("CreatedAt", "Asc")]
+    [InlineData("createdat", "Desc")]
+    [InlineData("", "Desc")]
+    [InlineData("  ", "Desc")]
+    public async Task GetAll_OnSort_UsesPrimaryDirectionAndAscendingPostgresUuidTies(string field, string direction)
+    {
+        // Arrange
+        var rows = await SeedAsync(["z", "a", "a", "m"]);
+        using var client = await Environment.CreateAuthenticatedClientAsync("User");
+        bool byTime = field.Equals("CreatedAt", StringComparison.OrdinalIgnoreCase);
+        bool descending = !string.IsNullOrWhiteSpace(field) && direction == "Desc";
+        IOrderedEnumerable<GameSystem> primary;
+        if (byTime)
+            primary = descending ? rows.OrderByDescending(x => x.CreatedAt) : rows.OrderBy(x => x.CreatedAt);
+        else
+            primary = descending ? rows.OrderByDescending(x => x.Name, StringComparer.Ordinal) : rows.OrderBy(x => x.Name, StringComparer.Ordinal);
+        var expected = primary.ThenBy(x => x.Id);
+
+        // Act
+        var page = await client.GetFromJsonAsync<PagedResponse<GameSystemResponse>>(
+            $"/api/game-systems?SortBy={Uri.EscapeDataString(field)}&SortDirection={direction}&PageSize=2");
+        var second = await client.GetFromJsonAsync<PagedResponse<GameSystemResponse>>(
+            $"/api/game-systems?SortBy={Uri.EscapeDataString(field)}&SortDirection={direction}&PageSize=2&Page=2");
+
+        // Assert
+        Assert.NotNull(page);
+        Assert.NotNull(second);
+        Assert.Equal(expected.Select(x => x.Id), page.Items.Concat(second.Items).Select(x => x.Id));
+        Assert.Equal(4, page.TotalCount);
+        Assert.Equal(4, second.TotalCount);
+    }
+
+    [Theory]
+    [InlineData(1, 20, 20)]
+    [InlineData(1, 1, 1)]
+    [InlineData(1, 100, 100)]
+    [InlineData(2, 100, 1)]
+    [InlineData(3, 100, 0)]
+    public async Task GetAll_OnPageControls_ReturnsSerializedEnvelopeAndRetainedTotals(int number, int size, int itemCount)
+    {
+        // Arrange
+        await SeedAsync(Enumerable.Range(0, 101).Select(i => $"entry{i:D3}").ToArray());
+        using var client = await Environment.CreateAuthenticatedClientAsync("User");
+        string query = number == 1 && size == 20 ? "" : $"?Page={number}&PageSize={size}";
+
+        // Act
+        using var response = await client.GetAsync("/api/game-systems" + query);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        string[] keys = ["hasNextPage", "hasPreviousPage", "items", "page", "pageSize", "totalCount", "totalPages"];
+        Assert.Equal(keys,
+            json.RootElement.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal));
+        var page = await response.Content.ReadFromJsonAsync<PagedResponse<GameSystemResponse>>();
+        Assert.NotNull(page);
+        Assert.Equal(number, page.Page);
+        Assert.Equal(size, page.PageSize);
+        Assert.Equal(itemCount, page.Items.Count);
+        Assert.Equal(101, page.TotalCount);
+        Assert.Equal((101 + size - 1) / size, page.TotalPages);
+        Assert.Equal(number < page.TotalPages, page.HasNextPage);
+        Assert.Equal(number > 1, page.HasPreviousPage);
+    }
+
+    [Fact]
+    public async Task GetAll_OnNoMatches_ReturnsEmptyPageWithoutNotFound()
+    {
+        // Arrange
+        using var client = await Environment.CreateAuthenticatedClientAsync("User");
+
+        // Act
+        var page = await client.GetFromJsonAsync<PagedResponse<GameSystemResponse>>("/api/game-systems?Page=2");
+
+        // Assert
+        Assert.NotNull(page);
+        Assert.Empty(page.Items);
+        Assert.Equal(0, page.TotalCount);
+        Assert.Equal(0, page.TotalPages);
+        Assert.True(page.HasPreviousPage);
+        Assert.False(page.HasNextPage);
+    }
+
+    [Theory]
+    [InlineData("Page=no", true)]
+    [InlineData("Page=0", true)]
+    [InlineData("Page=-1", true)]
+    [InlineData("PageSize=0", true)]
+    [InlineData("PageSize=101", true)]
+    [InlineData("Page=2147483647&PageSize=100", false)]
+    [InlineData("SortBy=description", false)]
+    [InlineData("SortBy=%20Name%20", false)]
+    [InlineData("Name=%00", true)]
+    [InlineData("SortBy=%00", true)]
+    [InlineData("SortDirection=99&SortBy=", true)]
+    [InlineData("SortDirection=sideways", true)]
+    public async Task GetAll_OnInvalidQuery_ReturnsProblemAndValidatesUnsafeInputsBeforeReads(string query, bool beforeReads)
+    {
+        // Arrange
+        using var client = await Environment.CreateAuthenticatedClientAsync("User");
+        int catalogReads = 0;
+        _probe.BeforeRead = sql =>
+        {
+            if (sql.Contains("\"GameSystems\"", StringComparison.Ordinal))
+                Interlocked.Increment(ref catalogReads);
+            return Task.CompletedTask;
+        };
+
+        // Act
+        using var response = await client.GetAsync("/api/game-systems?" + query);
+
+        // Assert
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
+        if (beforeReads)
+            Assert.Equal(0, catalogReads);
+        await using var db = Environment.CreateDbContext();
+        Assert.Empty(await db.GameSystems.AsNoTracking().ToListAsync());
+    }
+
+    private async Task<List<GameSystem>> SeedAsync(string[] names)
+    {
+        await using var db = Environment.CreateDbContext();
+        var time = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        db.GameSystems.AddRange(names.Select((name, index) => new GameSystem
+        {
+            Id = Guid.Parse($"00000000-0000-0000-0000-{index + 1:D12}"),
+            Name = name,
+            Description = "description-only",
+            CreatedAt = time.AddDays(Math.Floor(index / 2d))
+        }));
+        await db.SaveChangesAsync();
+        return await db.GameSystems.AsNoTracking().ToListAsync();
+    }
+}

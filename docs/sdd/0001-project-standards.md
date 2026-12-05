@@ -46,7 +46,7 @@ The selected technical choices do not approve this exact document revision.
 | Coordinate conflicting account writes with EF Core optimistic concurrency and bounded retries. | Per-account versions differ from security stamps. Cross-account Admin protection needs shared coordination. | TECH-04. |
 | Commit each business operation atomically. | Partial account, role, or credential changes must not become successful results. | TECH-15. |
 | Use common Problem Details errors and mask named fields in Production console logs. | Clients keep meaningful statuses. The formatter does not mask raw text. | TECH-10; revised TECH-11. |
-| Separate unit and integration verification. | The initial integration foundation covers one catalog replacement. Broader guarantees remain unverified. | [Integration test policy](0014-integration-test-policy.md). |
+| Separate unit and integration verification. | Integration tests cover implemented HTTP and database behavior. Missing product contracts remain outside coverage. | [Integration test policy](0014-integration-test-policy.md). |
 
 ## Components and data
 

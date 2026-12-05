@@ -14,9 +14,9 @@ internal sealed class PostgresRun : IAsyncDisposable
     private static PostgresRun? s_current;
     private readonly string _dataDirectory;
 
-    public PostgresRun()
+    public PostgresRun(string? rootDirectory = null)
     {
-        RootDirectory = Path.Combine(Path.GetTempPath(), $"uit-{Guid.NewGuid():N}");
+        RootDirectory = rootDirectory ?? Path.Combine(Path.GetTempPath(), $"uit-{Guid.NewGuid():N}");
         _dataDirectory = Path.Combine(RootDirectory, "data");
     }
 
@@ -26,6 +26,8 @@ internal sealed class PostgresRun : IAsyncDisposable
     public string RootDirectory { get; }
 
     public bool PreserveDiagnostics { get; set; }
+
+    public Func<Task>? AfterStart { get; set; }
 
     public static AppDbContext CreateDbContext(string connectionString) => new(
         new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options);
@@ -42,7 +44,11 @@ internal sealed class PostgresRun : IAsyncDisposable
         IncludeErrorDetail = false
     }.ConnectionString;
 
-    public async Task InitializeAsync()
+    public Task InitializeAsync() => InitializeCoreAsync(publish: true);
+
+    public Task InitializeIsolatedAsync() => InitializeCoreAsync(publish: false);
+
+    private async Task InitializeCoreAsync(bool publish)
     {
         if (!OperatingSystem.IsLinux())
         {
@@ -78,6 +84,8 @@ internal sealed class PostgresRun : IAsyncDisposable
                 "unix_socket_permissions = 0700\nport = 5432\n");
             await RunToolAsync("pg_ctl", "-D", _dataDirectory, "-l", Path.Combine(RootDirectory, "postgres.log"),
                 "-w", "-t", "20", "start");
+            if (AfterStart is { } callback)
+                await callback();
             await ExecuteAsync($"CREATE DATABASE {TemplateName}");
             await using (var db = CreateDbContext(ConnectionString(TemplateName)))
             {
@@ -85,7 +93,8 @@ internal sealed class PostgresRun : IAsyncDisposable
             }
 
             await ExecuteAsync($"ALTER DATABASE {TemplateName} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false");
-            s_current = this;
+            if (publish)
+                s_current = this;
         }
         catch
         {
@@ -94,8 +103,8 @@ internal sealed class PostgresRun : IAsyncDisposable
         }
     }
 
-    public Task CreateDatabaseAsync(string databaseName) => ExecuteAsync(
-        $"CREATE DATABASE {QuoteDatabaseName(databaseName)} TEMPLATE {TemplateName}");
+    public Task CreateDatabaseAsync(string databaseName, bool empty = false) => ExecuteAsync(
+        $"CREATE DATABASE {QuoteDatabaseName(databaseName)} TEMPLATE {(empty ? "template0" : TemplateName)}");
 
     public Task DropDatabaseAsync(string databaseName) => ExecuteAsync(
         $"DROP DATABASE IF EXISTS {QuoteDatabaseName(databaseName)} WITH (FORCE)");
@@ -103,7 +112,8 @@ internal sealed class PostgresRun : IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        s_current = null;
+        if (ReferenceEquals(s_current, this))
+            s_current = null;
         try
         {
             string pidFile = Path.Combine(_dataDirectory, "postmaster.pid");
