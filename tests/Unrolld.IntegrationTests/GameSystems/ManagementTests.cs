@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.GameSystem;
 using Unrolld.Data.Entities;
-using Unrolld.IntegrationTests.Infrastructure;
 using Xunit;
 
 namespace Unrolld.IntegrationTests.GameSystems;

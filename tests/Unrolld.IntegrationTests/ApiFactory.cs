@@ -5,7 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
-namespace Unrolld.IntegrationTests.Infrastructure;
+namespace Unrolld.IntegrationTests;
 
 internal sealed class ApiFactory(
     IReadOnlyDictionary<string, string?> settings,

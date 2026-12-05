@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
 
-namespace Unrolld.IntegrationTests.Infrastructure;
+namespace Unrolld.IntegrationTests;
 
 internal sealed class FormattedLogCapture(
     IEnumerable<ConsoleFormatter> formatters,

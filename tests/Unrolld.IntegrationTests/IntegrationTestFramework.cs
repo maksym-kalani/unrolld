@@ -3,9 +3,9 @@ using Xunit;
 using Xunit.Abstractions;
 using Xunit.Sdk;
 
-[assembly: TestFramework("Unrolld.IntegrationTests.Infrastructure.IntegrationTestFramework", "Unrolld.IntegrationTests")]
+[assembly: TestFramework("Unrolld.IntegrationTests.IntegrationTestFramework", "Unrolld.IntegrationTests")]
 
-namespace Unrolld.IntegrationTests.Infrastructure;
+namespace Unrolld.IntegrationTests;
 
 public sealed class IntegrationTestFramework(IMessageSink messageSink) : XunitTestFramework(messageSink)
 {

@@ -12,7 +12,7 @@ using Unrolld.Business.Models.Auth;
 using Unrolld.Data;
 using Unrolld.Data.Entities;
 
-namespace Unrolld.IntegrationTests.Infrastructure;
+namespace Unrolld.IntegrationTests;
 
 internal sealed class IntegrationEnvironment : IAsyncDisposable
 {

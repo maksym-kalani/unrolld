@@ -2,7 +2,7 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
-namespace Unrolld.IntegrationTests.Infrastructure;
+namespace Unrolld.IntegrationTests;
 
 internal sealed class SaveProbe : SaveChangesInterceptor
 {

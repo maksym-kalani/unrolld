@@ -6,7 +6,6 @@ using Microsoft.EntityFrameworkCore;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Users;
 using Unrolld.Data.Entities;
-using Unrolld.IntegrationTests.Infrastructure;
 using Xunit;
 
 namespace Unrolld.IntegrationTests.Users;

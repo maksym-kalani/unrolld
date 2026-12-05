@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace Unrolld.IntegrationTests.Infrastructure;
+namespace Unrolld.IntegrationTests;
 
 public abstract class IntegrationTestBase : IAsyncLifetime, IAsyncDisposable
 {

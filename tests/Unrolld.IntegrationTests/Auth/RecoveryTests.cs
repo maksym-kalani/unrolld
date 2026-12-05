@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Unrolld.Business.Models.Auth;
-using Unrolld.IntegrationTests.Infrastructure;
 using Xunit;
 
 namespace Unrolld.IntegrationTests.Auth;

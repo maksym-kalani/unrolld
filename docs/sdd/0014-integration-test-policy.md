@@ -43,7 +43,8 @@ Use isolated signing material and DataProtection keys. Do not change process-wid
 
 Use xUnit `Assert.*`, typed requests, and `Method_OnCondition_DoesThat` names.
 Mark Arrange, Act, and Assert stages with matching comments.
-Group tests by feature; keep reusable setup and lifecycle code in `Infrastructure`.
+Group tests by feature. Keep reusable setup, lifecycle, and helper files in the `Unrolld.IntegrationTests` project root.
+Keep only test files in `Infrastructure`.
 Fixture controls may inspect host configuration, database lifecycle, and resource permissions directly.
 
 ### Cleanup

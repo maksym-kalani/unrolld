@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Unrolld.Business.Models.Auth;
 using Unrolld.Data.Entities;
-using Unrolld.IntegrationTests.Infrastructure;
 using Xunit;
 
 namespace Unrolld.IntegrationTests.Auth;

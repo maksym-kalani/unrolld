@@ -1,4 +1,4 @@
-namespace Unrolld.IntegrationTests.Infrastructure;
+namespace Unrolld.IntegrationTests;
 
 internal sealed class TestActor(string id, string userName, string email, string password)
 {
