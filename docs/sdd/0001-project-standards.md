@@ -46,7 +46,7 @@ The selected technical choices do not approve this exact document revision.
 | Coordinate conflicting account writes with EF Core optimistic concurrency and bounded retries. | Per-account versions differ from security stamps. Cross-account Admin protection needs shared coordination. | TECH-04. |
 | Commit each business operation atomically. | Partial account, role, or credential changes must not become successful results. | TECH-15. |
 | Use common Problem Details errors and mask named fields in Production console logs. | Clients keep meaningful statuses. The formatter does not mask raw text. | TECH-10; revised TECH-11. |
-| Defer integration tests. | Provider, real Identity, and full HTTP behavior remain unverified. | [Integration test draft](0014-integration-test-policy.md). |
+| Separate unit and integration verification. | Integration tests cover implemented HTTP and database behavior. Missing product contracts remain outside coverage. | [Integration test policy](0014-integration-test-policy.md). |
 
 ## Components and data
 
@@ -210,7 +210,8 @@ Story SDDs own their business-criterion coverage.
 ### Test conventions
 
 [SDD 0013](0013-unit-test-policy.md) is the only standard for unit tests in the solution.
-[SDD 0014](0014-integration-test-policy.md) records deferred integration checks. It does not authorize integration tests.
+[SDD 0014](0014-integration-test-policy.md) defines integration test rules and remaining coverage.
+Keep integration tests in `Unrolld.IntegrationTests`. Do not add infrastructure or HTTP scenarios to the unit projects.
 
 ### Sources
 

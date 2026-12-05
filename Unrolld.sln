@@ -14,6 +14,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Unrolld.Business.Tests", "t
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Unrolld.Api.Tests", "tests\Unrolld.Api.Tests\Unrolld.Api.Tests.csproj", "{ACD4EF0D-DA44-4289-AD1E-28DA620310C7}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Unrolld.IntegrationTests", "tests\Unrolld.IntegrationTests\Unrolld.IntegrationTests.csproj", "{9CAA8B3F-BDA6-46DB-BEE1-51DAC03A4CFB}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -84,6 +86,18 @@ Global
 		{ACD4EF0D-DA44-4289-AD1E-28DA620310C7}.Release|x64.Build.0 = Release|Any CPU
 		{ACD4EF0D-DA44-4289-AD1E-28DA620310C7}.Release|x86.ActiveCfg = Release|Any CPU
 		{ACD4EF0D-DA44-4289-AD1E-28DA620310C7}.Release|x86.Build.0 = Release|Any CPU
+		{9CAA8B3F-BDA6-46DB-BEE1-51DAC03A4CFB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9CAA8B3F-BDA6-46DB-BEE1-51DAC03A4CFB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9CAA8B3F-BDA6-46DB-BEE1-51DAC03A4CFB}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{9CAA8B3F-BDA6-46DB-BEE1-51DAC03A4CFB}.Debug|x64.Build.0 = Debug|Any CPU
+		{9CAA8B3F-BDA6-46DB-BEE1-51DAC03A4CFB}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{9CAA8B3F-BDA6-46DB-BEE1-51DAC03A4CFB}.Debug|x86.Build.0 = Debug|Any CPU
+		{9CAA8B3F-BDA6-46DB-BEE1-51DAC03A4CFB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9CAA8B3F-BDA6-46DB-BEE1-51DAC03A4CFB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9CAA8B3F-BDA6-46DB-BEE1-51DAC03A4CFB}.Release|x64.ActiveCfg = Release|Any CPU
+		{9CAA8B3F-BDA6-46DB-BEE1-51DAC03A4CFB}.Release|x64.Build.0 = Release|Any CPU
+		{9CAA8B3F-BDA6-46DB-BEE1-51DAC03A4CFB}.Release|x86.ActiveCfg = Release|Any CPU
+		{9CAA8B3F-BDA6-46DB-BEE1-51DAC03A4CFB}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -94,5 +108,6 @@ Global
 		{221CFA73-8319-4AB0-BC36-BEEE8CA79BB4} = {3A56405F-3E46-4D2A-A3F3-A44778002586}
 		{D2D000B9-7BE6-483A-B762-F274F7A44FA2} = {17AD9375-27B8-404D-B157-B2817E4899BF}
 		{ACD4EF0D-DA44-4289-AD1E-28DA620310C7} = {17AD9375-27B8-404D-B157-B2817E4899BF}
+		{9CAA8B3F-BDA6-46DB-BEE1-51DAC03A4CFB} = {17AD9375-27B8-404D-B157-B2817E4899BF}
 	EndGlobalSection
 EndGlobal

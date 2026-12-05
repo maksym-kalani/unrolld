@@ -22,6 +22,7 @@ in
   packages = [ 
     new-migration
     pkgs.nodejs
+    pkgs.postgresql_16
   ];
 
   languages.dotnet = {

@@ -931,21 +931,10 @@ This requirement does not claim those failure cases have been reproduced.
 
 ### TECH-16 — Which future verification scope is approved?
 
-**Current disposition:** [SDD 0013](sdd/0013-unit-test-policy.md) is the only unit test standard. The user deferred integration tests. Do not add them.
-[SDD 0014](sdd/0014-integration-test-policy.md) records the deferred scope. The earlier answer below is historical.
-
-**Evidence at the review:** Existing tests used substituted Identity services, EF InMemory, and direct controller calls.
-
-**Choices:**
-
-- A: Approve planned automated PostgreSQL, real Identity, and complete HTTP tests for the selected target; include delivery-adapter and secret-safe logging checks.
-- B: Keep the existing test scope and define separate manual/provider gates. Record all unverified target guarantees accurately.
-
-**Recommendation:** A for concurrency, transaction, revocation, directory isolation, and recovery contracts.
-The user approved this planned verification scope, not implementation during this documentation task.
-The revised feature SDDs must record the PostgreSQL-test approval required by SDD 0001.
-
-**Answer:** Confirmed option A. Approve planned automated PostgreSQL, real Identity, and complete HTTP verification of the selected target. Include concurrency, transactions, stamp revocation, directory isolation, email-adapter behavior, and secret-safe logging checks. SMTP details remain deferred under TECH-12. This approves a future test scope only; do not implement tests or send real email during this documentation task.
+**Answer:** PostgreSQL, real Identity, and complete HTTP verification are approved under [SDD 0014](sdd/0014-integration-test-policy.md).
+The integration suite covers implemented behavior. Missing product contracts remain outside that coverage.
+SMTP details depend on TECH-12.
+[SDD 0013](sdd/0013-unit-test-policy.md) defines unit tests.
 
 ## Final approval
 
@@ -1006,43 +995,9 @@ They remain visible even after all policy choices have answers.
 
 ## Verification evidence
 
-The source audit covered all eight PRDs and ten SDDs against the stated baseline.
-All seven revised feature SDDs bind to the exact current PRD blobs.
-The application and test source trees match the current develop base. This revision changes documentation only.
-The previously recorded tests below remain historical evidence, separate from verification of the revised documents.
-
-A real project-devenv run on December 2, 2026 executed the following commands:
-
-```sh
-dotnet restore Unrolld.sln
-dotnet test Unrolld.sln --no-restore --logger "trx;LogFilePrefix=spec-register" --results-directory <local-results-directory>
-```
-
-The Business suite passed 99 tests. The API suite passed 42 tests. There were no failures or skipped tests.
-These are unit-test results, not PostgreSQL, complete HTTP, email, or live-system verification.
-The run used .NET SDK 10.0.201 from the project shell.
-The devenv CLI reported version 2.4.0 and a newer version than the locked devenv input.
-No lock update or PostgreSQL service startup was performed.
-
-The original PRD questions and all SDD risk bullets are mapped below.
-The tables below preserve baseline questions and risk wording as historical source coverage.
-They do not override the revised target bodies or the final confirmed answers.
-Baseline line numbers must not be interpreted as current line numbers.
-### Target revision checks
-
-The revised documents have complete criterion-to-design mappings and exact PRD blob bindings.
-All original criterion IDs remain. The existing product backlog remains intact.
-The decision traceability table covers every confirmed decision and baseline engineering finding.
-The alignment tasks remain unimplemented, including explicitly deferred SMTP work.
-The user approved question-free documents. Three documents with unresolved recovery details remain Draft.
-
-A new project-devenv run on December 2, 2026 completed restore, Release build, both unit suites, and full-solution format verification.
-The build reported zero warnings and zero errors. The Business suite passed 99 tests; the API suite passed 42.
-No tests failed or were skipped. These are existing unit tests, not the planned PostgreSQL or complete HTTP suites.
-The final documentation diff adds no application, test, environment, or CI changes relative to develop.
-Approved PRD 0008 and the inherited Approved StyleCop SDD remain unchanged.
-Structural and sentence-length checks do not certify complete ASD-STE100 vocabulary or grammar compliance.
-No SMTP delivery, database migration, production inspection, or deployment was performed.
+Unit tests follow [SDD 0013](sdd/0013-unit-test-policy.md).
+The [integration suite](../tests/Unrolld.IntegrationTests/Unrolld.IntegrationTests.csproj) covers implemented HTTP, Identity, and PostgreSQL behavior.
+[SDD 0014](sdd/0014-integration-test-policy.md#requirements-coverage-and-verification) lists remaining feature checks.
 
 ## Source-question coverage
 

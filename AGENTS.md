@@ -28,6 +28,10 @@
 
 - Follow [SDD 0013](docs/sdd/0013-unit-test-policy.md). It is the only unit test standard for this solution.
 
+## Integration tests
+
+- Follow [SDD 0014](docs/sdd/0014-integration-test-policy.md). Keep integration tests in `Unrolld.IntegrationTests`.
+
 ## Logging
 
 CA1873 is intentionally disabled. Use standard structured `ILogger.Log*` calls.
