@@ -16,6 +16,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<IBansService, BansService>();
         services.AddScoped<IUsersService, UsersService>();
+        services.AddScoped<IAccountWriteCoordinator, AccountWriteCoordinator>();
         services.AddScoped<INotificationService, ConsoleNotificationService>();
         return services;
     }

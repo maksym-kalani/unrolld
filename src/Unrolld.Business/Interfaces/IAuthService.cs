@@ -31,7 +31,7 @@ public interface IAuthService
     Task<AuthResponse> RefreshTokenAsync(RefreshTokenRequest request);
 
     /// <summary>
-    /// Changes the current account's security stamp and revokes all active refresh tokens atomically.
+    /// Changes the current account security stamp and revokes all active refresh tokens atomically.
     /// </summary>
     /// <returns>A task that completes after account-wide termination commits.</returns>
     Task RevokeRefreshTokenAsync();

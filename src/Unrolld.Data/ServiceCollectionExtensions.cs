@@ -15,6 +15,7 @@ public static class ServiceCollectionExtensions
 
         services.AddIdentity<AppUser, IdentityRole>()
             .AddEntityFrameworkStores<AppDbContext>()
+            .AddUserStore<AccountUserStore>()
             .AddDefaultTokenProviders();
 
         services.Configure<IdentityOptions>(options =>

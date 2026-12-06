@@ -7,7 +7,6 @@ public static class StringConstants
     // Authentication
     public const string EmailAlreadyInUse = "Email is already in use.";
     public const string UsernameAlreadyInUse = "Username is already in use.";
-    public const string AccountWriteConflict = "The account changed. Please try again.";
     public const string AccountLockedOut = "Account is locked out. Please try again later.";
     public const string InvalidUsernameOrPassword = "Invalid username or password.";
     public const string TokenReuseDetected = "Token reuse detected. All sessions have been revoked.";
@@ -60,4 +59,6 @@ public static class StringConstants
     // User deletion
     public const string CannotDeleteSelf = "You cannot delete your own account.";
     public const string UserAlreadyDeleted = "User is already deleted.";
+    public const string AccountWriteConflict = "Account changed concurrently. Please retry.";
+    public const string LastWorkingAdmin = "Another working Admin is required.";
 }

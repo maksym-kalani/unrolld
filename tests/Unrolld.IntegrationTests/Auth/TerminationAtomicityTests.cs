@@ -94,9 +94,65 @@ public sealed class TerminationAtomicityTests : IntegrationTestBase
     }
 
     [Theory]
+    [InlineData("save")]
+    [InlineData("commit")]
+    public async Task Login_OnPersistenceFault_RollsBackSuccessfulProofAndNonzeroFailedCounter(string failure)
+    {
+        var actor = await Environment.CreateActorAsync("User");
+        var original = await Environment.LoginAsync(actor);
+        await Environment.WithIdentityAsync(async manager =>
+        {
+            var user = await manager.FindByIdAsync(actor.Id);
+            Assert.NotNull(user);
+            user.AccessFailedCount = 3;
+            Assert.True((await manager.UpdateAsync(user)).Succeeded);
+        });
+        await using var baseline = Environment.CreateDbContext();
+        var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        Assert.Equal(3, before.AccessFailedCount);
+        int reached = 0;
+        _save.BeforeSave = db =>
+        {
+            if (failure == "save" && db.ChangeTracker.Entries<RefreshToken>().Any(x => x.State == EntityState.Added))
+            {
+                Interlocked.Increment(ref reached);
+                throw new InvalidOperationException("injected-login-save-failure");
+            }
+            return Task.CompletedTask;
+        };
+        _commit.Fail = failure == "commit";
+        using var client = Environment.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest
+        {
+            UserName = actor.UserName,
+            Password = actor.Password
+        });
+        _save.BeforeSave = null;
+        _commit.Fail = false;
+
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.InternalServerError);
+        Assert.Equal(failure == "save" ? 1 : 0, reached);
+        await using var verify = Environment.CreateDbContext();
+        var after = await verify.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        Assert.Equal(before.AccessFailedCount, after.AccessFailedCount);
+        Assert.Equal(before.LockoutEnd, after.LockoutEnd);
+        Assert.Equal(before.WriteRevision, after.WriteRevision);
+        Assert.True(before.SecurityStamp == after.SecurityStamp);
+        Assert.True(before.ConcurrencyStamp == after.ConcurrencyStamp);
+        Assert.True(before.PasswordHash == after.PasswordHash);
+        var token = await verify.RefreshTokens.AsNoTracking().SingleAsync(x => x.UserId == actor.Id);
+        Assert.True(AccountAccessTests.Hash(original.RefreshToken) == token.Token);
+        Assert.Null(token.RevokedAt);
+        using var bearer = Environment.CreateBearerClient(original);
+        using var read = await bearer.GetAsync("/api/game-systems");
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+    }
+
+    [Theory]
     [InlineData("refresh")]
     [InlineData("logout")]
-    public async Task Write_OnThreeRealIdentityConflicts_ReturnsSafeConflictWithoutPartialCredentials(string operation)
+    public async Task Write_OnTwelveRealIdentityConflicts_ReturnsSafeConflictWithoutPartialCredentials(string operation)
     {
         // Arrange
         var actor = await Environment.CreateActorAsync("User");
@@ -129,7 +185,7 @@ public sealed class TerminationAtomicityTests : IntegrationTestBase
         _save.BeforeSave = null;
 
         // Assert
-        Assert.Equal(3, attempts);
+        Assert.Equal(12, attempts);
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
         var body = await response.Content.ReadAsStringAsync();
         Assert.DoesNotContain("Concurrency", body, StringComparison.Ordinal);

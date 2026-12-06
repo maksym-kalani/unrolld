@@ -42,15 +42,18 @@ internal sealed class QueryProbe : DbCommandInterceptor
 internal sealed class CommitProbe : DbTransactionInterceptor
 {
     public bool Fail { get; set; }
+    public Func<Task>? BeforeCommit { get; set; }
 
     /// <inheritdoc />
-    public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+    public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
         DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
         CancellationToken cancellationToken = default)
     {
+        if (BeforeCommit is { } callback)
+            await callback();
         if (Fail)
             throw new InvalidOperationException("injected-commit-failure");
-        return ValueTask.FromResult(result);
+        return result;
     }
 }
 

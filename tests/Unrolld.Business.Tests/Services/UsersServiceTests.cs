@@ -23,7 +23,14 @@ public sealed class UsersServiceTests
     public UsersServiceTests()
     {
         var context = Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>());
-        sut = new UsersService(context, userManager, authContext, Substitute.For<ILogger<UsersService>>());
+        var coordinator = Substitute.For<IAccountWriteCoordinator>();
+        coordinator.ExecuteAsync(Arg.Any<Func<Task>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<Func<Task>>()());
+        var actor = new AppUser { Id = "actor" };
+        coordinator.GetActorAsync(Arg.Any<CancellationToken>()).Returns(actor);
+        userManager.IsInRoleAsync(actor, "Admin").Returns(true);
+        sut = new UsersService(context, userManager, authContext,
+            Substitute.For<ILogger<UsersService>>(), coordinator);
     }
 
     public static TheoryData<string?, string?> InvalidFilters => new()
@@ -76,10 +83,10 @@ public sealed class UsersServiceTests
         authContext.UserId.Returns("actor");
 
         // Act
-        var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.DeleteAsync("actor"));
+        var error = await Assert.ThrowsAsync<AuthorizationException>(() => sut.DeleteAsync("actor"));
 
         // Assert
-        Assert.Equal(StringConstants.CannotDeleteSelf, error.Message);
+        Assert.Equal(StringConstants.InsufficientPermissions, error.Message);
         Assert.Empty(userManager.ReceivedCalls());
     }
 

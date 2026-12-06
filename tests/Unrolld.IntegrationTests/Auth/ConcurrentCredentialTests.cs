@@ -168,6 +168,89 @@ public sealed class ConcurrentCredentialTests : IntegrationTestBase
     }
 
     [Theory]
+    [InlineData("logout", true)]
+    [InlineData("logout", false)]
+    [InlineData("replay", true)]
+    [InlineData("replay", false)]
+    public async Task Login_OnOverlappingTermination_RespectsCommittedCutoff(string operation, bool loginFirst)
+    {
+        var actor = await Environment.CreateActorAsync("User");
+        var control = await Environment.CreateActorAsync("User");
+        var original = await Environment.LoginAsync(actor);
+        var second = await Environment.LoginAsync(actor);
+        var unaffected = await Environment.LoginAsync(control);
+        using var client = Environment.CreateClient();
+        if (operation == "replay")
+        {
+            using var rotation = await client.PostAsJsonAsync("/api/auth/refresh",
+                new RefreshTokenRequest { RefreshToken = original.RefreshToken });
+            Assert.Equal(HttpStatusCode.OK, rotation.StatusCode);
+        }
+        await using var baseline = Environment.CreateDbContext();
+        var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        var countBefore = await baseline.RefreshTokens.CountAsync(x => x.UserId == actor.Id);
+        using var bearer = Environment.CreateBearerClient(second);
+        var overlap = new SaveOverlap(actor.Id);
+        _save.BeforeSave = overlap.BeforeSaveAsync;
+        Task<HttpResponseMessage> LoginAsync() => client.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest { UserName = actor.UserName, Password = actor.Password });
+        Task<HttpResponseMessage> TerminateAsync() => operation == "logout"
+            ? bearer.PostAsync("/api/auth/revoke", null)
+            : client.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = original.RefreshToken });
+
+        AuthResponse? issued = null;
+        var first = loginFirst ? LoginAsync() : TerminateAsync();
+        try
+        {
+            await overlap.FirstArrived;
+            var competing = loginFirst ? TerminateAsync() : LoginAsync();
+            await overlap.SecondArrived;
+            Assert.False(first.IsCompleted);
+            using var completed = await competing;
+            var terminationStatus = operation == "logout" ? HttpStatusCode.NoContent : HttpStatusCode.Unauthorized;
+            Assert.Equal(loginFirst ? terminationStatus : HttpStatusCode.OK, completed.StatusCode);
+            await using var cutoff = Environment.CreateDbContext();
+            var user = await cutoff.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+            Assert.Equal(loginFirst, before.SecurityStamp != user.SecurityStamp);
+            Assert.Equal(countBefore + (loginFirst ? 0 : 1),
+                await cutoff.RefreshTokens.CountAsync(x => x.UserId == actor.Id));
+            if (loginFirst)
+                Assert.False(await cutoff.RefreshTokens.AnyAsync(x => x.UserId == actor.Id && x.RevokedAt == null));
+            else
+                issued = await completed.Content.ReadFromJsonAsync<AuthResponse>();
+        }
+        finally
+        {
+            overlap.Release();
+        }
+        using var result = await first;
+        _save.BeforeSave = null;
+
+        Assert.Equal(2, overlap.Participants);
+        Assert.Equal(loginFirst || operation == "replay" ? HttpStatusCode.Unauthorized : HttpStatusCode.NoContent,
+            result.StatusCode);
+        if (!loginFirst)
+            Assert.NotNull(issued);
+        await using var verify = Environment.CreateDbContext();
+        Assert.False(before.SecurityStamp == (await verify.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id)).SecurityStamp);
+        Assert.Equal(countBefore + (loginFirst ? 0 : 1),
+            await verify.RefreshTokens.CountAsync(x => x.UserId == actor.Id));
+        Assert.False(await verify.RefreshTokens.AnyAsync(x => x.UserId == actor.Id && x.RevokedAt == null));
+        foreach (var pair in issued is null ? new[] { original, second } : new[] { original, second, issued })
+        {
+            using var terminated = Environment.CreateBearerClient(pair);
+            using var read = await terminated.GetAsync("/api/game-systems");
+            Assert.Equal(HttpStatusCode.Unauthorized, read.StatusCode);
+            using var refresh = await client.PostAsJsonAsync("/api/auth/refresh",
+                new RefreshTokenRequest { RefreshToken = pair.RefreshToken });
+            Assert.Equal(HttpStatusCode.Unauthorized, refresh.StatusCode);
+        }
+        using var controlBearer = Environment.CreateBearerClient(unaffected);
+        using var controlRead = await controlBearer.GetAsync("/api/game-systems");
+        Assert.Equal(HttpStatusCode.OK, controlRead.StatusCode);
+    }
+
+    [Theory]
     [InlineData("refresh")]
     [InlineData("logout")]
     [InlineData("replay")]

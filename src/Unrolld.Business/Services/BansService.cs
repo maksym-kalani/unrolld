@@ -19,7 +19,8 @@ public class BansService(
     UserManager<AppUser> userManager,
     AppDbContext dbContext,
     ILogger<BansService> logger,
-    IAuthContext authContext) : IBansService
+    IAuthContext authContext,
+    IAccountWriteCoordinator coordinator) : IBansService
 {
     private static readonly SortMap<UserBan> SortMap =
         new SortMap<UserBan>(nameof(UserBan.BannedAt), SortDirection.Desc, b => b.Id)
@@ -36,54 +37,45 @@ public class BansService(
 
         if (request.UserId == actingUserId)
             throw new BusinessValidationException(StringConstants.CannotBanSelf);
-
-        var now = DateTime.UtcNow;
-        var bannedUntil = request.BannedUntil is { } until
-            ? DateTime.SpecifyKind(until, DateTimeKind.Utc)
-            : (DateTime?)null;
-        if (bannedUntil is not null && bannedUntil <= now)
+        if (request.BannedUntil <= DateTime.UtcNow)
             throw new BusinessValidationException(StringConstants.BannedUntilMustBeFuture);
 
-        var actor = await GetUserAsync(actingUserId);
-        var target = await userManager.FindByIdAsync(request.UserId)
-            ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
-
-        await EnsureCanActOnAsync(actor, target);
-
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
-
-        var activeBan = await dbContext.UserBans
-            .ActiveForUser(target.Id, now)
-            .OrderByDescending(b => b.BannedAt)
-            .FirstOrDefaultAsync(ct);
-
-        if (activeBan is not null)
+        await coordinator.ExecuteAsync(async () =>
         {
-            activeBan.UnbannedAt = now;
-            activeBan.UnbannedByUserId = actor.Id;
-            activeBan.UnbanReason = StringConstants.SupersededByNewBan;
-        }
+            var actor = await coordinator.GetActorAsync(ct);
+            var target = await userManager.FindByIdAsync(request.UserId)
+                ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
+            await coordinator.TouchAsync(target, affectsAdminAvailability: true, ct);
+            await EnsureCanActOnAsync(actor, target);
+            await dbContext.SaveChangesAsync(ct);
 
-        dbContext.UserBans.Add(new UserBan
-        {
-            Id = Guid.NewGuid(),
-            UserId = target.Id,
-            BannedAt = now,
-            BannedUntil = bannedUntil,
-            Reason = request.Reason,
-            BannedByUserId = actor.Id,
-        });
-
-        await EnsureSucceededAsync(await userManager.SetLockoutEnabledAsync(target, true));
-        await EnsureSucceededAsync(await userManager.SetLockoutEndDateAsync(
-            target, bannedUntil is null
-                ? DateTimeOffset.MaxValue
-                : new DateTimeOffset(bannedUntil.Value)));
-        await EnsureSucceededAsync(await userManager.UpdateSecurityStampAsync(target));
-        await RefreshTokenOps.RevokeAllActiveAsync(dbContext, target.Id, ct);
-        await dbContext.SaveChangesAsync(ct);
-
-        await transaction.CommitAsync(ct);
+            var now = DateTime.UtcNow;
+            var bannedUntil = request.BannedUntil is { } until
+                ? DateTime.SpecifyKind(until, DateTimeKind.Utc)
+                : (DateTime?)null;
+            if (bannedUntil is not null && bannedUntil <= now)
+                throw new BusinessValidationException(StringConstants.BannedUntilMustBeFuture);
+            var activeBans = await dbContext.UserBans.ActiveForUser(target.Id, now).ToListAsync(ct);
+            if (activeBans.Count > 1)
+                throw new ConflictException(StringConstants.AccountWriteConflict);
+            foreach (var activeBan in activeBans)
+            {
+                activeBan.UnbannedAt = now;
+                activeBan.UnbannedByUserId = actor.Id;
+                activeBan.UnbanReason = StringConstants.SupersededByNewBan;
+            }
+            dbContext.UserBans.Add(new UserBan
+            {
+                Id = Guid.NewGuid(),
+                UserId = target.Id,
+                BannedAt = now,
+                BannedUntil = bannedUntil,
+                Reason = request.Reason,
+                BannedByUserId = actor.Id,
+            });
+            AccountWriteCoordinator.EnsureSucceeded(await userManager.UpdateSecurityStampAsync(target));
+            await RefreshTokenOps.RevokeAllActiveAsync(dbContext, target.Id, ct);
+        }, ct);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Banned user {UserId}", request.UserId);
     }
@@ -94,30 +86,28 @@ public class BansService(
         RequestValidationHelper.Validate(request);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Unbanning user {UserId}", request.UserId);
-        var actingUserId = authContext.GetUserIdOrThrow();
-        var actor = await GetUserAsync(actingUserId);
-        var target = await userManager.FindByIdAsync(request.UserId)
-            ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
-
-        await EnsureCanActOnAsync(actor, target);
-
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
-        var now = DateTime.UtcNow;
-        var activeBan = await dbContext.UserBans
-            .ActiveForUser(target.Id, now)
-            .OrderByDescending(b => b.BannedAt)
-            .FirstOrDefaultAsync(ct)
-            ?? throw new BusinessValidationException(StringConstants.UserNotCurrentlyBanned);
-
-        activeBan.UnbannedAt = now;
-        activeBan.UnbannedByUserId = actor.Id;
-        activeBan.UnbanReason = request.UnbanReason;
-
-        await EnsureSucceededAsync(await userManager.SetLockoutEndDateAsync(target, null));
-        await EnsureSucceededAsync(await userManager.ResetAccessFailedCountAsync(target));
-        await dbContext.SaveChangesAsync(ct);
-
-        await transaction.CommitAsync(ct);
+        await coordinator.ExecuteAsync(async () =>
+        {
+            var actor = await coordinator.GetActorAsync(ct);
+            var target = await userManager.FindByIdAsync(request.UserId)
+                ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
+            await coordinator.TouchAsync(target, affectsAdminAvailability: true, ct);
+            await EnsureCanActOnAsync(actor, target);
+            await dbContext.SaveChangesAsync(ct);
+            var now = DateTime.UtcNow;
+            var activeBans = await dbContext.UserBans.ActiveForUser(target.Id, now).ToListAsync(ct);
+            if (activeBans.Count == 0)
+                throw new BusinessValidationException(StringConstants.UserNotCurrentlyBanned);
+            if (activeBans.Count > 1)
+                throw new ConflictException(StringConstants.AccountWriteConflict);
+            foreach (var activeBan in activeBans)
+            {
+                activeBan.UnbannedAt = now;
+                activeBan.UnbannedByUserId = actor.Id;
+                activeBan.UnbanReason = request.UnbanReason;
+            }
+            AccountWriteCoordinator.EnsureSucceeded(await userManager.ResetAccessFailedCountAsync(target));
+        }, ct);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Unbanned user {UserId}", request.UserId);
     }
@@ -147,12 +137,10 @@ public class BansService(
         return result;
     }
 
-    private async Task<AppUser> GetUserAsync(string userId) =>
-        await userManager.FindByIdAsync(userId)
-        ?? throw new AuthenticationException(StringConstants.UserIdNotFoundInToken);
-
     private async Task EnsureCanActOnAsync(AppUser actor, AppUser target)
     {
+        if (target.IsDeleted)
+            throw new ConflictException(StringConstants.UserAlreadyDeleted);
         var actorRoles = await userManager.GetRolesAsync(actor);
         var targetRoles = await userManager.GetRolesAsync(target);
 
@@ -160,11 +148,4 @@ public class BansService(
             throw new AuthorizationException(StringConstants.InsufficientPrivilegeToBan);
     }
 
-    private static Task EnsureSucceededAsync(IdentityResult result)
-    {
-        if (result.Succeeded)
-            return Task.CompletedTask;
-
-        throw new BusinessValidationException(string.Join(", ", result.Errors.Select(e => e.Description)));
-    }
 }
