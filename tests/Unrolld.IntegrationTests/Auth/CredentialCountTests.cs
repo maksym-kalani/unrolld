@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -28,11 +29,17 @@ public sealed class CredentialCountTests : IntegrationTestBase
         var earlier = new List<AuthResponse>();
         for (int i = 0; i < 5; i++)
             earlier.Add(await Environment.LoginAsync(actor));
+        await using var baseline = Environment.CreateDbContext();
+        var userBefore = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
         var gate = new AsyncGate(6);
+        var requests = new ConcurrentDictionary<Guid, Guid>();
         int arrivals = 0;
         _save.BeforeSave = db =>
         {
-            if (!db.ChangeTracker.Entries<RefreshToken>().Any(x => x.State == EntityState.Added))
+            var entry = db.ChangeTracker.Entries<AppUser>().FirstOrDefault(x => x.Entity.Id == actor.Id
+                && x.State == EntityState.Modified);
+            if (entry is null || !requests.TryAdd(db.ContextId.InstanceId,
+                    entry.OriginalValues.GetValue<Guid>(nameof(AppUser.WriteRevision))))
                 return Task.CompletedTask;
             Interlocked.Increment(ref arrivals);
             return gate.EnterAsync();
@@ -57,6 +64,8 @@ public sealed class CredentialCountTests : IntegrationTestBase
         {
             await gate.Arrived;
             Assert.Equal(6, Volatile.Read(ref arrivals));
+            Assert.Equal(6, requests.Count);
+            Assert.All(requests.Values, revision => Assert.Equal(userBefore.WriteRevision, revision));
             Assert.All(pending, task => Assert.False(task.IsCompleted));
         }
         finally

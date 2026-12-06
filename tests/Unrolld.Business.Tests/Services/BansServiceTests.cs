@@ -23,7 +23,13 @@ public sealed class BansServiceTests
     public BansServiceTests()
     {
         var context = Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>());
-        sut = new BansService(userManager, context, Substitute.For<ILogger<BansService>>(), authContext);
+        var coordinator = Substitute.For<IAccountWriteCoordinator>();
+        coordinator.ExecuteAsync(Arg.Any<Func<Task>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<Func<Task>>()());
+        coordinator.GetActorAsync(Arg.Any<CancellationToken>()).Returns(async _ =>
+            await userManager.FindByIdAsync(authContext.UserId!)
+            ?? throw new AuthenticationException(StringConstants.AuthenticationRequired));
+        sut = new BansService(userManager, context, Substitute.For<ILogger<BansService>>(), authContext, coordinator);
     }
 
     public static TheoryData<string?, string?> InvalidBanText => new()

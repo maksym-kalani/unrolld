@@ -6,6 +6,7 @@ using Unrolld.Business.Exceptions;
 using Unrolld.Business.Helpers;
 using Unrolld.Business.Interfaces;
 using Unrolld.Business.Mappers;
+using Unrolld.Business.Models.Auth;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Users;
 using Unrolld.Data;
@@ -17,7 +18,8 @@ public class UsersService(
     AppDbContext dbContext,
     UserManager<AppUser> userManager,
     IAuthContext authContext,
-    ILogger<UsersService> logger) : IUsersService
+    ILogger<UsersService> logger,
+    IAccountWriteCoordinator coordinator) : IUsersService
 {
     private static readonly SortMap<AppUser> SortMap =
         new SortMap<AppUser>(nameof(AppUser.UserName), SortDirection.Asc, u => u.Id)
@@ -59,8 +61,8 @@ public class UsersService(
             false => [],
             null => (await dbContext.UserBans
                     .Active(now)
-                    .Where(b => userIds.Contains(b.UserId))
-                    .Select(b => b.UserId)
+                    .Where(b => b.UserId != null && userIds.Contains(b.UserId))
+                    .Select(b => b.UserId!)
                     .Distinct()
                     .ToListAsync(ct))
                 .ToHashSet(),
@@ -90,44 +92,72 @@ public class UsersService(
         var actingUserId = authContext.GetUserIdOrThrow();
 
         if (id == actingUserId)
-            throw new BusinessValidationException(StringConstants.CannotDeleteSelf);
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
 
-        var user = await userManager.FindByIdAsync(id)
-            ?? throw new NotFoundException(StringConstants.UserNotFound.Format(id));
-
-        if (user.DeletedAt is not null)
-            throw new ConflictException(StringConstants.UserAlreadyDeleted);
-
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
-
-        var roles = await userManager.GetRolesAsync(user);
-        if (roles.Count > 0)
-            await EnsureSucceededAsync(await userManager.RemoveFromRolesAsync(user, roles));
-
-        await EnsureSucceededAsync(await userManager.RemovePasswordAsync(user));
-        await EnsureSucceededAsync(await userManager.SetUserNameAsync(user, $"deleted-user-{user.Id}"));
-        await EnsureSucceededAsync(await userManager.SetEmailAsync(user, $"deleted-{user.Id}@deleted.invalid"));
-        await EnsureSucceededAsync(await userManager.SetLockoutEnabledAsync(user, true));
-        await EnsureSucceededAsync(await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue));
-
-        user.PhoneNumber = null;
-        user.PhoneNumberConfirmed = false;
-        user.TwoFactorEnabled = false;
-        user.DeletedAt = DateTime.UtcNow;
-        await EnsureSucceededAsync(await userManager.UpdateAsync(user));
-
-        await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id, ct);
-
-        await transaction.CommitAsync(ct);
+        await coordinator.ExecuteAsync(async () =>
+        {
+            var actor = await coordinator.GetActorAsync(ct);
+            if (!await userManager.IsInRoleAsync(actor, AppRoles.Admin))
+                throw new AuthorizationException(StringConstants.InsufficientPermissions);
+            var user = await userManager.FindByIdAsync(id)
+                ?? throw new NotFoundException(StringConstants.UserNotFound.Format(id));
+            await coordinator.TouchAsync(user, affectsAdminAvailability: true, ct);
+            if (user.IsDeleted)
+                throw new ConflictException(StringConstants.UserAlreadyDeleted);
+            if (await userManager.IsInRoleAsync(user, AppRoles.Admin))
+                throw new AuthorizationException(StringConstants.InsufficientPermissions);
+            await RemoveAccountAsync(user, ct);
+        }, ct);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Deleted user {UserId}", id);
     }
 
-    private static Task EnsureSucceededAsync(IdentityResult result)
+    /// <inheritdoc />
+    public Task DeleteSelfAsync(CancellationToken ct = default) => coordinator.ExecuteAsync(async () =>
     {
-        if (result.Succeeded)
-            return Task.CompletedTask;
+        var actor = await coordinator.GetActorAsync(ct);
+        var roles = await userManager.GetRolesAsync(actor);
+        if (!roles.Any(role => role is AppRoles.User or AppRoles.Moderator or AppRoles.Admin))
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
+        await coordinator.TouchAsync(actor, affectsAdminAvailability: true, ct);
+        if (roles.Contains(AppRoles.Admin) && !await HasAnotherWorkingAdminAsync(actor.Id, ct))
+            throw new ConflictException(StringConstants.LastWorkingAdmin);
+        await RemoveAccountAsync(actor, ct);
+    }, ct);
 
-        throw new BusinessValidationException(string.Join(", ", result.Errors.Select(e => e.Description)));
+    private async Task<bool> HasAnotherWorkingAdminAsync(string actorId, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var evaluationTime = now.UtcDateTime;
+        var candidates = await dbContext.Users.AsNoTracking().Where(user => user.Id != actorId
+            && user.DeletedAt == null && user.PasswordHash != null && user.PasswordHash != ""
+            && user.UserName != null && user.UserName != "" && user.Email != null
+            && (!user.LockoutEnabled || user.LockoutEnd == null || user.LockoutEnd <= now)
+            && user.UserRoles.Any(link => link.Role.Name == AppRoles.Admin)
+            && !dbContext.UserBans.Active(evaluationTime).Any(ban => ban.UserId == user.Id)).ToListAsync(ct);
+        foreach (var candidate in candidates)
+        {
+            if (!candidate.TwoFactorEnabled || (await userManager.GetValidTwoFactorProvidersAsync(candidate)).Count == 0)
+                return true;
+        }
+        return false;
+    }
+
+    private async Task RemoveAccountAsync(AppUser user, CancellationToken ct)
+    {
+        var bans = await dbContext.UserBans.Where(ban => ban.UserId == user.Id
+            || ban.BannedByUserId == user.Id || ban.UnbannedByUserId == user.Id).ToListAsync(ct);
+        foreach (var ban in bans)
+        {
+            if (ban.UserId == user.Id)
+                ban.UserId = null;
+            if (ban.BannedByUserId == user.Id)
+                ban.BannedByUserId = null;
+            if (ban.UnbannedByUserId == user.Id)
+                ban.UnbannedByUserId = null;
+        }
+        var tokens = await dbContext.RefreshTokens.Where(token => token.UserId == user.Id).ToListAsync(ct);
+        dbContext.RefreshTokens.RemoveRange(tokens);
+        AccountWriteCoordinator.EnsureSucceeded(await userManager.DeleteAsync(user));
     }
 }

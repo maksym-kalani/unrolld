@@ -18,12 +18,20 @@ public interface IUsersService
     Task<PagedResponse<UserResponse>> QueryAsync(UserQueryRequest request, CancellationToken ct = default);
 
     /// <summary>
-    /// Marks another account as deleted and replaces its identity details.
-    /// Removes roles and password, locks the account, and revokes active refresh tokens.
-    /// Rejects self-deletion and repeat deletion.
+    /// Removes another non-Admin account, credentials, and identity links.
+    /// Retains associated resource content with anonymous attribution.
+    /// Requires a current Admin and rejects administrative self-deletion.
     /// </summary>
     /// <param name="id">The target account ID.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>A task that completes when account deletion is committed.</returns>
     Task DeleteAsync(string id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Removes the authenticated account and credentials without a client-selected target.
+    /// Requires a recognized role and preserves another working Admin for Admin self-deletion.
+    /// </summary>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>A task that completes after deletion commits.</returns>
+    Task DeleteSelfAsync(CancellationToken ct = default);
 }
