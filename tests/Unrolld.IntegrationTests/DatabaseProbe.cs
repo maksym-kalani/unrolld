@@ -41,10 +41,15 @@ internal sealed class QueryProbe : DbCommandInterceptor
 
 internal sealed class CommitProbe : DbTransactionInterceptor
 {
+    private int _startedTransactions;
+    private int _commitAttempts;
+
     public bool Fail { get; set; }
     public Exception? AfterCommitFailure { get; set; }
     public Func<Task>? BeforeCommit { get; set; }
     public Func<Task>? BeforeStart { get; set; }
+    public int StartedTransactions => _startedTransactions;
+    public int CommitAttempts => _commitAttempts;
 
     /// <inheritdoc />
     public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
@@ -54,6 +59,15 @@ internal sealed class CommitProbe : DbTransactionInterceptor
         if (BeforeStart is { } callback)
             await callback();
         return result;
+    }
+
+    /// <inheritdoc />
+    public override ValueTask<DbTransaction> TransactionStartedAsync(
+        DbConnection connection, TransactionEndEventData eventData, DbTransaction result,
+        CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref _startedTransactions);
+        return ValueTask.FromResult(result);
     }
 
     /// <inheritdoc />
@@ -67,6 +81,7 @@ internal sealed class CommitProbe : DbTransactionInterceptor
         DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
         CancellationToken cancellationToken = default)
     {
+        Interlocked.Increment(ref _commitAttempts);
         if (BeforeCommit is { } callback)
             await callback();
         if (Fail)

@@ -354,22 +354,6 @@ public class AuthService(
 
     private async Task<(RefreshToken Entity, string RawToken)> GenerateRefreshTokenAsync(AppUser user)
     {
-        var maxSessions = _jwtSettings.MaxActiveSessionsPerUser;
-        var activeTokens = await dbContext.RefreshTokens
-            .Where(r => r.UserId == user.Id && r.RevokedAt == null && r.ExpiresAt > DateTime.UtcNow)
-            .OrderByDescending(r => r.CreatedAt)
-            .ToListAsync();
-
-        if (activeTokens.Count >= maxSessions)
-        {
-            var tokensToRevoke = activeTokens.Skip(maxSessions - 1);
-            foreach (var token in tokensToRevoke)
-            {
-                token.RevokedAt = DateTime.UtcNow;
-                token.RevokeReason = RevokeReason.SecurityRevocation;
-            }
-        }
-
         var rawToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
         var refreshToken = new RefreshToken
         {

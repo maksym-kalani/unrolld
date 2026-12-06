@@ -1,8 +1,10 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Unrolld.Business.Constants;
 using Unrolld.Business.Models.Auth;
 using Unrolld.Business.Models.Bans;
 using Unrolld.Business.Models.Common;
@@ -285,6 +287,158 @@ public sealed class AccountCoordinationTests : IntegrationTestBase
         Assert.True(await db.Users.AsNoTracking().AnyAsync(x => x.Id == other.Id));
         using var read = await working.GetAsync("/api/users");
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteSelf_OnOverlappingOtherAdminFifthFailure_RechecksAvailabilityWithoutUndoingLockout(bool lockoutFirst)
+    {
+        // Arrange
+        var actor = await Environment.CreateActorAsync(AppRoles.Admin);
+        var other = await Environment.CreateActorAsync(AppRoles.Admin);
+        var auth = await Environment.LoginAsync(actor);
+        var otherAuth = await Environment.LoginAsync(other);
+        using var client = Environment.CreateBearerClient(auth);
+        using var anonymous = Environment.CreateClient();
+        var wrongPassword = new LoginRequest { UserName = other.UserName, Password = "Wrong-password1!" };
+        for (int index = 0; index < 4; index++)
+        {
+            using var failure = await anonymous.PostAsJsonAsync("/api/auth/login", wrongPassword);
+            await HttpAssert.ProblemAsync(failure, HttpStatusCode.Unauthorized);
+        }
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            var seeded = await arrange.Users.SingleAsync(x => x.Id != actor.Id && x.Id != other.Id);
+            seeded.PasswordHash = null;
+            await arrange.SaveChangesAsync();
+        }
+        await using var baseline = Environment.CreateDbContext();
+        var actorBefore = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        var otherBefore = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == other.Id);
+        var availabilityBefore = await baseline.AdminAvailability.AsNoTracking().SingleAsync();
+        Assert.Equal(4, otherBefore.AccessFailedCount);
+        Assert.Null(otherBefore.LockoutEnd);
+        var deletionGate = new AsyncGate();
+        var lockoutGate = new AsyncGate();
+        var revisions = new ConcurrentDictionary<Guid, Guid>();
+        int deletionSaves = 0;
+        int lockoutSaves = 0;
+        _save.BeforeSave = db =>
+        {
+            bool deleting = db.ChangeTracker.Entries<AppUser>().Any(x => x.Entity.Id == actor.Id
+                && x.State == EntityState.Deleted);
+            bool locking = db.ChangeTracker.Entries<AppUser>().Any(x => x.Entity.Id == other.Id
+                && x.State == EntityState.Modified && x.Entity.LockoutEnd > DateTimeOffset.UtcNow);
+            if (!deleting && !locking)
+                return Task.CompletedTask;
+            int saves = deleting ? Interlocked.Increment(ref deletionSaves) : Interlocked.Increment(ref lockoutSaves);
+            if (saves != 1)
+                return Task.CompletedTask;
+            var availability = Assert.Single(db.ChangeTracker.Entries<AdminAvailability>(), x => x.State == EntityState.Modified);
+            Assert.True(revisions.TryAdd(db.ContextId.InstanceId,
+                availability.OriginalValues.GetValue<Guid>(nameof(AdminAvailability.Revision))));
+            return deleting ? deletionGate.EnterAsync() : lockoutGate.EnterAsync();
+        };
+        var started = DateTimeOffset.UtcNow;
+
+        // Act & Assert
+        var deleting = client.DeleteAsync("/api/users/me");
+        var locking = anonymous.PostAsJsonAsync("/api/auth/login", wrongPassword);
+        try
+        {
+            await Task.WhenAll(deletionGate.Arrived, lockoutGate.Arrived);
+            Assert.False(deleting.IsCompleted);
+            Assert.False(locking.IsCompleted);
+            Assert.Equal(2, revisions.Count);
+            Assert.All(revisions.Values, revision => Assert.Equal(availabilityBefore.Revision, revision));
+            if (lockoutFirst)
+            {
+                lockoutGate.Release();
+                var committed = await locking;
+                await HttpAssert.ProblemAsync(committed, HttpStatusCode.Unauthorized);
+                Assert.False(deleting.IsCompleted);
+                await using var intermediate = Environment.CreateDbContext();
+                Assert.NotNull((await intermediate.Users.AsNoTracking().SingleAsync(x => x.Id == other.Id)).LockoutEnd);
+                Assert.True(await intermediate.Users.AsNoTracking().AnyAsync(x => x.Id == actor.Id));
+                deletionGate.Release();
+            }
+            else
+            {
+                deletionGate.Release();
+                var committed = await deleting;
+                Assert.Equal(HttpStatusCode.NoContent, committed.StatusCode);
+                Assert.False(locking.IsCompleted);
+                await using var intermediate = Environment.CreateDbContext();
+                Assert.False(await intermediate.Users.AsNoTracking().AnyAsync(x => x.Id == actor.Id));
+                Assert.Equal(4, (await intermediate.Users.AsNoTracking().SingleAsync(x => x.Id == other.Id)).AccessFailedCount);
+                lockoutGate.Release();
+            }
+            using var deleted = await deleting;
+            using var locked = await locking;
+            await HttpAssert.ProblemAsync(locked, HttpStatusCode.Unauthorized);
+            if (lockoutFirst)
+            {
+                await HttpAssert.ProblemAsync(deleted, HttpStatusCode.Conflict);
+                Assert.Contains(StringConstants.LastWorkingAdmin, await deleted.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            }
+            else
+                Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        }
+        finally
+        {
+            deletionGate.Release();
+            lockoutGate.Release();
+            _save.BeforeSave = null;
+        }
+
+        // Assert
+        Assert.Equal(1, deletionSaves);
+        Assert.Equal(lockoutFirst ? 1 : 2, lockoutSaves);
+        await using var db = Environment.CreateDbContext();
+        var otherAfter = await db.Users.AsNoTracking().SingleAsync(x => x.Id == other.Id);
+        Assert.Equal(0, otherAfter.AccessFailedCount);
+        Assert.NotNull(otherAfter.LockoutEnd);
+        Assert.InRange(otherAfter.LockoutEnd.Value, started.AddMinutes(15), DateTimeOffset.UtcNow.AddMinutes(15));
+        Assert.True(otherBefore.PasswordHash == otherAfter.PasswordHash);
+        Assert.True(otherBefore.SecurityStamp == otherAfter.SecurityStamp);
+        Assert.NotEqual(otherBefore.WriteRevision, otherAfter.WriteRevision);
+        var availabilityAfter = await db.AdminAvailability.AsNoTracking().SingleAsync();
+        Assert.NotEqual(availabilityBefore.Revision, availabilityAfter.Revision);
+        Assert.Single(await db.UserRoles.AsNoTracking().Where(x => x.UserId == other.Id).ToListAsync());
+        Assert.Single(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == other.Id && x.RevokedAt == null).ToListAsync());
+        Assert.Empty(await db.UserBans.AsNoTracking().ToListAsync());
+        if (lockoutFirst)
+        {
+            var actorAfter = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+            Assert.True(actorBefore.PasswordHash == actorAfter.PasswordHash);
+            Assert.True(actorBefore.SecurityStamp == actorAfter.SecurityStamp);
+            Assert.Equal(actorBefore.WriteRevision, actorAfter.WriteRevision);
+            Assert.Null(actorAfter.DeletedAt);
+            Assert.Null(actorAfter.LockoutEnd);
+            Assert.Single(await db.UserRoles.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync());
+            Assert.Single(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id && x.RevokedAt == null).ToListAsync());
+        }
+        else
+        {
+            Assert.False(await db.Users.AsNoTracking().AnyAsync(x => x.Id == actor.Id));
+            Assert.False(await db.UserRoles.AsNoTracking().AnyAsync(x => x.UserId == actor.Id));
+            Assert.False(await db.RefreshTokens.AsNoTracking().AnyAsync(x => x.UserId == actor.Id));
+        }
+        using var read = await client.GetAsync("/api/users");
+        Assert.Equal(lockoutFirst ? HttpStatusCode.OK : HttpStatusCode.Unauthorized, read.StatusCode);
+        using var retry = await anonymous.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest { UserName = other.UserName, Password = other.Password });
+        await HttpAssert.ProblemAsync(retry, HttpStatusCode.Unauthorized);
+        using var refresh = await anonymous.PostAsJsonAsync("/api/auth/refresh",
+            new RefreshTokenRequest { RefreshToken = otherAuth.RefreshToken });
+        await HttpAssert.ProblemAsync(refresh, HttpStatusCode.Unauthorized);
+        await using var settled = Environment.CreateDbContext();
+        var stillLocked = await settled.Users.AsNoTracking().SingleAsync(x => x.Id == other.Id);
+        Assert.Equal(otherAfter.LockoutEnd, stillLocked.LockoutEnd);
+        Assert.Equal(otherAfter.AccessFailedCount, stillLocked.AccessFailedCount);
+        Assert.True(otherAfter.SecurityStamp == stillLocked.SecurityStamp);
+        Assert.True(otherAfter.PasswordHash == stillLocked.PasswordHash);
     }
 
     [Fact]
