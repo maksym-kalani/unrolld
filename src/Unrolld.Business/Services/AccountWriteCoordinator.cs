@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Helpers;
@@ -34,20 +35,19 @@ public sealed class AccountWriteCoordinator(
                     await dbContext.SaveChangesAsync(ct);
                     await transaction.CommitAsync(ct);
                 }
-                catch (DbUpdateConcurrencyException) when (number < MaximumAttempts)
-                {
-                    await transaction.RollbackAsync(ct);
-                    continue;
-                }
                 catch (DbUpdateConcurrencyException)
                 {
-                    await transaction.RollbackAsync(ct);
+                    bool rolledBack = await TryRollbackAsync(transaction, ct);
                     dbContext.ChangeTracker.Clear();
+                    if (!rolledBack)
+                        throw;
+                    if (number < MaximumAttempts)
+                        continue;
                     throw new ConflictException(StringConstants.AccountWriteConflict);
                 }
                 catch
                 {
-                    await transaction.RollbackAsync(ct);
+                    await TryRollbackAsync(transaction, ct);
                     dbContext.ChangeTracker.Clear();
                     throw;
                 }
@@ -102,6 +102,19 @@ public sealed class AccountWriteCoordinator(
     /// <inheritdoc />
     public async Task<bool> IsRecoveryEligibleAsync(AppUser user, CancellationToken ct = default) =>
         !user.IsDeleted && !await dbContext.UserBans.ActiveForUser(user.Id, DateTime.UtcNow).AnyAsync(ct);
+
+    private static async Task<bool> TryRollbackAsync(IDbContextTransaction transaction, CancellationToken ct)
+    {
+        try
+        {
+            await transaction.RollbackAsync(ct);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
 
     public static void EnsureSucceeded(IdentityResult result)
     {
