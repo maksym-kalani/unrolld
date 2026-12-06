@@ -24,18 +24,17 @@ public interface IAuthService
 
     /// <summary>
     /// Replaces an active refresh token and issues new tokens.
-    /// Reuse of a rotated token revokes the account's active refresh tokens.
+    /// Reuse before a rotated token's original expiry terminates account-wide access.
     /// </summary>
     /// <param name="request">The refresh token to replace.</param>
     /// <returns>The issued tokens and access-token expiry time.</returns>
     Task<AuthResponse> RefreshTokenAsync(RefreshTokenRequest request);
 
     /// <summary>
-    /// Revokes an active refresh token owned by the current account.
+    /// Changes the current account's security stamp and revokes all active refresh tokens atomically.
     /// </summary>
-    /// <param name="request">The refresh token to revoke.</param>
-    /// <returns>A task that completes when the token is revoked.</returns>
-    Task RevokeRefreshTokenAsync(RefreshTokenRequest request);
+    /// <returns>A task that completes after account-wide termination commits.</returns>
+    Task RevokeRefreshTokenAsync();
 
     /// <summary>
     /// Adds a recognized role to an account that does not already have it.

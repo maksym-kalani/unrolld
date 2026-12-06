@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Unrolld.Business.Configuration;
@@ -23,7 +24,9 @@ public class AuthService(
     AppDbContext dbContext,
     IOptions<JwtSettings> jwtSettings,
     INotificationService notificationService,
-    IAuthContext authContext) : IAuthService
+    IAuthContext authContext,
+    ILogger<AuthService> logger,
+    TimeProvider timeProvider) : IAuthService
 {
     private readonly JwtSettings _jwtSettings = jwtSettings.Value;
 
@@ -66,6 +69,8 @@ public class AuthService(
     {
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.UserName), nameof(request.UserName));
+        var originalUser = await userManager.FindByNameAsync(request.UserName);
+        var originalStamp = originalUser?.SecurityStamp;
         var result = await signInManager.PasswordSignInAsync(
             request.UserName, request.Password, isPersistent: false, lockoutOnFailure: true);
 
@@ -95,7 +100,18 @@ public class AuthService(
         var user = await userManager.FindByNameAsync(request.UserName)
             ?? throw new AuthenticationException(StringConstants.InvalidUsernameOrPassword);
 
-        return await GenerateAuthResponseAsync(user);
+        var originalPasswordHash = user.PasswordHash;
+        return await WriteCredentialsAsync(async () =>
+        {
+            var current = await userManager.FindByIdAsync(user.Id)
+                ?? throw new AuthenticationException(StringConstants.InvalidUsernameOrPassword);
+            if (originalUser is null || current.SecurityStamp != originalStamp
+                || current.PasswordHash != originalPasswordHash)
+                throw new AuthenticationException(StringConstants.InvalidUsernameOrPassword);
+            await EnsureEligibleAsync(current, revealBan: true);
+            EnsureCredentialWrite(await userManager.UpdateAsync(current));
+            return await GenerateAuthResponseAsync(current);
+        });
     }
 
     /// <inheritdoc />
@@ -103,58 +119,79 @@ public class AuthService(
     {
         RequestValidationHelper.Validate(request);
         var tokenHash = HashToken(request.RefreshToken);
-        var storedToken = await dbContext.RefreshTokens
-            .Include(r => r.User)
-            .FirstOrDefaultAsync(r => r.Token == tokenHash);
-
-        if (storedToken is not null && storedToken.IsRevoked && storedToken.RevokeReason == RevokeReason.Rotated)
+        string? userId = null;
+        string? originalStamp = null;
+        var response = await WriteCredentialsAsync<AuthResponse?>(async () =>
         {
-            await RefreshTokenOps.RevokeAllActiveAsync(dbContext, storedToken.UserId);
+            var storedToken = await dbContext.RefreshTokens
+                .Include(r => r.User)
+                .FirstOrDefaultAsync(r => r.Token == tokenHash);
+
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            if (storedToken is not null && now < storedToken.ExpiresAt && storedToken.IsRevoked
+                && storedToken.RevokeReason == RevokeReason.Rotated)
+            {
+                EnsureCredentialWrite(await userManager.UpdateSecurityStampAsync(storedToken.User));
+                await RefreshTokenOps.RevokeAllActiveAsync(dbContext, storedToken.UserId);
+                return null;
+            }
+
+            if (storedToken is null || now >= storedToken.ExpiresAt || storedToken.IsRevoked)
+                throw new AuthenticationException(StringConstants.InvalidOrExpiredRefreshToken);
+
+            originalStamp ??= storedToken.User.SecurityStamp;
+            if (storedToken.User.SecurityStamp != originalStamp)
+                throw new AuthenticationException(StringConstants.InvalidOrExpiredRefreshToken);
+            await EnsureEligibleAsync(storedToken.User);
+            userId = storedToken.UserId;
+            storedToken.RevokedAt = now;
+            storedToken.RevokeReason = RevokeReason.Rotated;
+            EnsureCredentialWrite(await userManager.UpdateAsync(storedToken.User));
+            return await GenerateAuthResponseAsync(storedToken.User);
+        });
+
+        if (response is null)
             throw new AuthenticationException(StringConstants.TokenReuseDetected);
+
+        try
+        {
+            using var cleanupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            var staleTokens = await dbContext.RefreshTokens
+                .Where(r => r.UserId == userId &&
+                    (r.ExpiresAt <= now ||
+                     (r.RevokedAt != null && r.RevokeReason != RevokeReason.Rotated)))
+                .OrderBy(r => r.ExpiresAt).ThenBy(r => r.Id).Take(100)
+                .ToListAsync(cleanupTimeout.Token);
+            dbContext.RefreshTokens.RemoveRange(staleTokens);
+            await dbContext.SaveChangesAsync(cleanupTimeout.Token);
         }
-
-        if (storedToken is null || !storedToken.IsActive)
-            throw new AuthenticationException(StringConstants.InvalidOrExpiredRefreshToken);
-
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
-
-        storedToken.RevokedAt = DateTime.UtcNow;
-        storedToken.RevokeReason = RevokeReason.Rotated;
-        await dbContext.SaveChangesAsync();
-
-        var response = await GenerateAuthResponseAsync(storedToken.User);
-
-        await transaction.CommitAsync();
-
-        var staleTokens = await dbContext.RefreshTokens
-            .Where(r => r.UserId == storedToken.UserId &&
-                (r.ExpiresAt <= DateTime.UtcNow ||
-                 (r.RevokedAt != null && r.RevokeReason != RevokeReason.Rotated)))
-            .ToListAsync();
-        dbContext.RefreshTokens.RemoveRange(staleTokens);
-        await dbContext.SaveChangesAsync();
+        catch (Exception exception)
+        {
+            dbContext.ChangeTracker.Clear();
+            logger.LogWarning(exception, "Refresh credential cleanup failed for account {UserId}", userId);
+        }
 
         return response;
     }
 
     /// <inheritdoc />
-    public async Task RevokeRefreshTokenAsync(RefreshTokenRequest request)
+    public async Task RevokeRefreshTokenAsync()
     {
-        RequestValidationHelper.Validate(request);
-        var tokenHash = HashToken(request.RefreshToken);
-        var storedToken = await dbContext.RefreshTokens
-            .FirstOrDefaultAsync(r => r.Token == tokenHash);
-
-        if (storedToken is null || !storedToken.IsActive)
-            throw new AuthenticationException(StringConstants.InvalidOrExpiredRefreshToken);
-
-        var user = await GetCurrentUserAsync();
-        if (storedToken.UserId != user.Id)
-            throw new AuthorizationException(StringConstants.TokenDoesNotBelongToUser);
-
-        storedToken.RevokedAt = DateTime.UtcNow;
-        storedToken.RevokeReason = RevokeReason.UserRevoked;
-        await dbContext.SaveChangesAsync();
+        var userId = authContext.GetUserIdOrThrow();
+        RequestValidationHelper.ValidateId(userId);
+        string? originalStamp = null;
+        await WriteCredentialsAsync(async () =>
+        {
+            var user = await userManager.FindByIdAsync(userId)
+                ?? throw new AuthenticationException(StringConstants.UserIdNotFoundInToken);
+            originalStamp ??= user.SecurityStamp;
+            if (originalStamp != user.SecurityStamp)
+                throw new AuthenticationException(StringConstants.AuthenticationRequired);
+            EnsureCredentialWrite(await userManager.UpdateSecurityStampAsync(user));
+            await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id);
+            return true;
+        });
     }
 
     /// <inheritdoc />
@@ -251,6 +288,51 @@ public class AuthService(
         await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id);
 
         await transaction.CommitAsync();
+    }
+
+    private async Task EnsureEligibleAsync(AppUser user, bool revealBan = false)
+    {
+        if (user.DeletedAt is not null || await userManager.IsLockedOutAsync(user))
+            throw new AuthenticationException(StringConstants.AuthenticationRequired);
+        var activeBan = await dbContext.UserBans.ActiveForUser(user.Id, DateTime.UtcNow)
+            .OrderByDescending(b => b.BannedAt).FirstOrDefaultAsync();
+        if (activeBan is null)
+            return;
+        if (!revealBan)
+            throw new AuthenticationException(StringConstants.AuthenticationRequired);
+        throw new AuthenticationException(activeBan.BannedUntil is null
+            ? StringConstants.BannedPermanently.Format(activeBan.Reason)
+            : StringConstants.BannedTemporarily.Format(activeBan.BannedUntil, activeBan.Reason));
+    }
+
+    private async Task<T> WriteCredentialsAsync<T>(Func<Task<T>> write)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            dbContext.ChangeTracker.Clear();
+            await using var transaction = await dbContext.Database.BeginTransactionAsync();
+            try
+            {
+                var response = await write();
+                await transaction.CommitAsync();
+                return response;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                await transaction.RollbackAsync();
+            }
+        }
+
+        throw new ConflictException(StringConstants.AccountWriteConflict);
+    }
+
+    private static void EnsureCredentialWrite(IdentityResult result)
+    {
+        if (result.Succeeded)
+            return;
+        if (result.Errors.Any(error => error.Code == "ConcurrencyFailure"))
+            throw new DbUpdateConcurrencyException();
+        throw new ConflictException(StringConstants.AccountWriteConflict);
     }
 
     private async Task<AppUser> GetCurrentUserAsync() =>

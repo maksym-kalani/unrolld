@@ -2,13 +2,15 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Unrolld.Api.Errors;
 using Unrolld.Business.Constants;
+using Unrolld.Data;
 using Unrolld.Data.Entities;
 
 namespace Unrolld.Api.Auth;
 
-public class ProblemDetailsJwtBearerEvents(UserManager<AppUser> userManager) : JwtBearerEvents
+public class ProblemDetailsJwtBearerEvents(UserManager<AppUser> userManager, AppDbContext dbContext) : JwtBearerEvents
 {
     /// <inheritdoc />
     public override async Task TokenValidated(TokenValidatedContext context)
@@ -24,7 +26,10 @@ public class ProblemDetailsJwtBearerEvents(UserManager<AppUser> userManager) : J
         }
 
         var user = await userManager.FindByIdAsync(userId);
-        if (user is null || user.SecurityStamp != stampInToken)
+        var now = DateTime.UtcNow;
+        if (user is null || user.DeletedAt is not null || user.SecurityStamp != stampInToken
+            || await dbContext.UserBans.AnyAsync(b => b.UserId == userId && b.UnbannedAt == null
+                && (b.BannedUntil == null || b.BannedUntil > now), context.HttpContext.RequestAborted))
         {
             context.Fail("Security stamp mismatch.");
         }

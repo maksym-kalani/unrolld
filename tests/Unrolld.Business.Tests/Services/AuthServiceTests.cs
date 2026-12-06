@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Unrolld.Business.Configuration;
@@ -33,7 +34,7 @@ public sealed class AuthServiceTests
         signInManager = Substitute.For<SignInManager<AppUser>>(userManager, Substitute.For<IHttpContextAccessor>(),
             Substitute.For<IUserClaimsPrincipalFactory<AppUser>>(), null, null, null, null);
         var context = Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>());
-        sut = new AuthService(userManager, signInManager, context, Options.Create(new JwtSettings()), notifications, authContext);
+        sut = new AuthService(userManager, signInManager, context, Options.Create(new JwtSettings()), notifications, authContext, Substitute.For<ILogger<AuthService>>(), TimeProvider.System);
     }
 
     public static TheoryData<string?, string?, string?> InvalidRegistration => new()
@@ -217,10 +218,10 @@ public sealed class AuthServiceTests
     public async Task RevokeRefreshTokenAsync_OnInvalidUserId_RejectsBeforeStorage()
     {
         // Arrange
-        var request = new RefreshTokenRequest { RefreshToken = "valid-token", UserId = "canary\0" };
+        authContext.UserId.Returns("canary\0");
 
         // Act
-        var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.RevokeRefreshTokenAsync(request));
+        var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.RevokeRefreshTokenAsync());
 
         // Assert
         Assert.DoesNotContain("canary", error.Message);
