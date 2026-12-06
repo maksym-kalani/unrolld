@@ -181,8 +181,13 @@ public sealed class ResetExpiryTests : IntegrationTestBase
     protected override void ConfigureEnvironment() => Environment.ConfigureServices = services =>
         services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = TimeSpan.FromMilliseconds(1));
 
-    [Fact]
-    public async Task ResetPassword_OnExpiredRealProviderProof_RejectsWithoutWrites()
+    [Theory]
+    [InlineData("minimum")]
+    [InlineData("uppercase")]
+    [InlineData("lowercase")]
+    [InlineData("digit")]
+    [InlineData("special")]
+    public async Task ResetPassword_OnExpiredRealProviderProof_RejectsWithoutWrites(string category)
     {
         // Arrange
         var actor = await Environment.CreateActorAsync("User");
@@ -197,11 +202,27 @@ public sealed class ResetExpiryTests : IntegrationTestBase
         {
             Email = actor.Email,
             Token = proof,
-            NewPassword = AccountAccessTests.Password("minimum")
+            NewPassword = AccountAccessTests.Password(category)
+        });
+        using var missing = await client.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordRequest
+        {
+            Email = "missing@example.test",
+            Token = proof,
+            NewPassword = AccountAccessTests.Password(category)
         });
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
+        await HttpAssert.ProblemAsync(missing, HttpStatusCode.BadRequest);
+        using var actual = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        using var expected = System.Text.Json.JsonDocument.Parse(await missing.Content.ReadAsStringAsync());
+        Assert.Equal(expected.RootElement.GetProperty("title").GetString(), actual.RootElement.GetProperty("title").GetString());
+        bool actualHasErrors = actual.RootElement.TryGetProperty("errors", out var actualErrors);
+        bool expectedHasErrors = expected.RootElement.TryGetProperty("errors", out var expectedErrors);
+        Assert.Equal(category != "minimum", actualHasErrors);
+        Assert.Equal(expectedHasErrors, actualHasErrors);
+        if (actualHasErrors)
+            Assert.Equal(expectedErrors.GetRawText(), actualErrors.GetRawText());
         await using var db = Environment.CreateDbContext();
         var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
         Assert.True(before.PasswordHash == after.PasswordHash);

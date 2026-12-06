@@ -105,7 +105,7 @@ public sealed class LoggingTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task ForgotPassword_OnProductionNotifier_MasksRealRecoveryProofInConsoleOutput()
+    public async Task ForgotPassword_OnProductionNotifier_DoesNotRecordRecoveryProofInConsoleOutput()
     {
         // Arrange
         var actor = await Environment.CreateActorAsync("User");
@@ -121,7 +121,7 @@ public sealed class LoggingTests : IntegrationTestBase
         try
         {
             var notification = Assert.Single(lines, line => line.RootElement.GetProperty("Category").GetString()!.EndsWith("ConsoleNotificationService", StringComparison.Ordinal));
-            Assert.True(notification.RootElement.GetProperty("State").GetProperty("Token").GetString() == "[REDACTED]");
+            Assert.False(notification.RootElement.GetProperty("State").TryGetProperty("Token", out _));
             Assert.False(notification.RootElement.GetProperty("Message").GetString()!.Contains(actor.Email, StringComparison.Ordinal));
         }
         finally

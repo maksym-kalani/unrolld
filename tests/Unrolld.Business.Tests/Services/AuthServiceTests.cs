@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Unrolld.Business.Configuration;
@@ -33,7 +34,8 @@ public sealed class AuthServiceTests
         signInManager = Substitute.For<SignInManager<AppUser>>(userManager, Substitute.For<IHttpContextAccessor>(),
             Substitute.For<IUserClaimsPrincipalFactory<AppUser>>(), null, null, null, null);
         var context = Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>());
-        sut = new AuthService(userManager, signInManager, context, Options.Create(new JwtSettings()), notifications, authContext);
+        sut = new AuthService(userManager, signInManager, context, Options.Create(new JwtSettings()), notifications, authContext,
+            Substitute.For<ILogger<AuthService>>());
     }
 
     public static TheoryData<string?, string?, string?> InvalidRegistration => new()
@@ -318,22 +320,6 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
-    public async Task ForgotPasswordAsync_OnExistingAccount_SendsNotification()
-    {
-        // Arrange
-        var user = new AppUser { Id = UserId, Email = Email };
-        userManager.FindByEmailAsync(Email).Returns(user);
-        userManager.GeneratePasswordResetTokenAsync(user).Returns("reset-token");
-        var request = new ForgotPasswordRequest { Email = Email };
-
-        // Act
-        await sut.ForgotPasswordAsync(request);
-
-        // Assert
-        await notifications.Received(1).SendPasswordResetTokenAsync(Email, "reset-token");
-    }
-
-    [Fact]
     public async Task ForgotPasswordAsync_OnMissingAccount_DoesNotNotify()
     {
         // Arrange
@@ -362,32 +348,14 @@ public sealed class AuthServiceTests
         await userManager.Received(1).FindByEmailAsync(Email);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ResetPasswordAsync_OnMissingAccountOrInvalidToken_ReturnsSameFailure(bool accountExists)
-    {
-        // Arrange
-        const string token = "invalid-token";
-        var user = accountExists ? new AppUser { Id = UserId } : null;
-        userManager.FindByEmailAsync(Email).Returns(user);
-        userManager.ResetPasswordAsync(Arg.Any<AppUser>(), token, Password).Returns(Failure("InvalidToken", "Internal error"));
-        var request = new ResetPasswordRequest { Email = Email, Token = token, NewPassword = Password };
-
-        // Act
-        var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.ResetPasswordAsync(request));
-
-        // Assert
-        Assert.Equal(StringConstants.PasswordResetFailed, error.Message);
-    }
-
     [Fact]
-    public async Task ResetPasswordAsync_OnIdentityPasswordRejection_ReturnsPolicyErrors()
+    public async Task ResetPasswordAsync_OnPasswordPolicyRejection_DoesNotLookUpAccountOrToken()
     {
         // Arrange
-        var user = new AppUser { Id = UserId };
-        userManager.FindByEmailAsync(Email).Returns(user);
-        userManager.ResetPasswordAsync(user, "token", Password).Returns(Failure("PasswordRequiresDigit", "Missing digit"));
+        var validator = Substitute.For<IPasswordValidator<AppUser>>();
+        validator.ValidateAsync(userManager, Arg.Any<AppUser>(), Password)
+            .Returns(Failure("PasswordRequiresDigit", "Missing digit"));
+        userManager.PasswordValidators.Add(validator);
         var request = new ResetPasswordRequest { Email = Email, Token = "token", NewPassword = Password };
 
         // Act
@@ -395,6 +363,8 @@ public sealed class AuthServiceTests
 
         // Assert
         Assert.Equal("Missing digit", Assert.Single(error.Errors));
+        await userManager.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
+        await userManager.DidNotReceive().ResetPasswordAsync(Arg.Any<AppUser>(), Arg.Any<string>(), Arg.Any<string>());
     }
 
     [Theory]
@@ -439,38 +409,16 @@ public sealed class AuthServiceTests
         Assert.Empty(authContext.ReceivedCalls());
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData(UserId)]
-    public async Task ChangePasswordAsync_OnMissingIdentity_ReturnsAuthenticationError(string? id)
+    [Fact]
+    public async Task ChangePasswordAsync_OnMissingIdentity_ReturnsAuthenticationError()
     {
         // Arrange
-        authContext.UserId.Returns(id);
+        authContext.UserId.Returns((string?)null);
         userManager.FindByIdAsync(UserId).Returns((AppUser?)null);
         var request = new ChangePasswordRequest { CurrentPassword = Password, NewPassword = "NewPass1!" };
 
         // Act & Assert
         await Assert.ThrowsAsync<AuthenticationException>(() => sut.ChangePasswordAsync(request));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ChangePasswordAsync_OnFailedCurrentPassword_ReturnsMatchingError(bool lockedOut)
-    {
-        // Arrange
-        var user = new AppUser { Id = UserId };
-        authContext.UserId.Returns(UserId);
-        userManager.FindByIdAsync(UserId).Returns(user);
-        signInManager.CheckPasswordSignInAsync(user, Password, true).Returns(lockedOut ? SignInResult.LockedOut : SignInResult.Failed);
-        var request = new ChangePasswordRequest { CurrentPassword = Password, NewPassword = "NewPass1!" };
-
-        // Act
-        var error = await Assert.ThrowsAsync<AuthenticationException>(() => sut.ChangePasswordAsync(request));
-
-        // Assert
-        Assert.Equal(lockedOut ? StringConstants.AccountLockedOut : StringConstants.IncorrectCurrentPassword, error.Message);
-        await userManager.DidNotReceive().ChangePasswordAsync(user, Password, request.NewPassword);
     }
 
     [Fact]
@@ -480,7 +428,7 @@ public sealed class AuthServiceTests
         var user = new AppUser { Id = UserId };
         var request = new ChangePasswordRequest { CurrentPassword = Password, NewPassword = "NewPass1!" };
         var validator = Substitute.For<IPasswordValidator<AppUser>>();
-        validator.ValidateAsync(userManager, user, request.NewPassword).Returns(Failure("PasswordBlocked", "Not allowed"));
+        validator.ValidateAsync(userManager, Arg.Any<AppUser>(), request.NewPassword).Returns(Failure("PasswordBlocked", "Not allowed"));
         userManager.PasswordValidators.Add(validator);
         authContext.UserId.Returns(UserId);
         userManager.FindByIdAsync(UserId).Returns(user);

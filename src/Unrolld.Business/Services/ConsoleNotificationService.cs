@@ -8,8 +8,7 @@ public class ConsoleNotificationService(ILogger<ConsoleNotificationService> logg
     /// <inheritdoc />
     public Task SendPasswordResetTokenAsync(string email, string token)
     {
-        if (logger.IsEnabled(LogLevel.Information))
-            logger.LogInformation("Password reset token for {Email}: {Token}", email, token);
+        logger.LogInformation("Password reset notification requested for {Email}; delivery is not configured", email);
         return Task.CompletedTask;
     }
 }

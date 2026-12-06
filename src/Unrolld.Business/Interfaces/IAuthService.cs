@@ -45,25 +45,26 @@ public interface IAuthService
     Task AssignRoleAsync(AssignRoleRequest request);
 
     /// <summary>
-    /// Sends a password-reset token through the notification service for a known email address.
-    /// Returns without notification when the address is unknown.
+    /// Requests synchronous notification only for a known account without a ban or deletion.
+    /// Unknown, restricted, and notification-failure outcomes return without disclosure.
     /// </summary>
     /// <param name="request">The account email address.</param>
     /// <returns>A task that completes after the recovery request is processed.</returns>
     Task ForgotPasswordAsync(ForgotPasswordRequest request);
 
     /// <summary>
-    /// Resets an account password with a valid reset token and revokes active refresh tokens.
+    /// Validates password policy before lookup and resets an eligible account with valid proof.
+    /// Atomically clears failed-password lockout and ends all access without new credentials.
     /// </summary>
     /// <param name="request">The email address, reset token, and new password.</param>
-    /// <returns>A task for the password reset and refresh-token revocation.</returns>
+    /// <returns>A task that completes after the reset and termination commit.</returns>
     Task ResetPasswordAsync(ResetPasswordRequest request);
 
     /// <summary>
-    /// Changes the current account's password and revokes its active refresh tokens.
-    /// Failed current-password checks count toward account lockout.
+    /// Atomically changes the eligible current account's password and ends all access.
+    /// Failed current-password checks persist before failure. No new credentials are issued.
     /// </summary>
     /// <param name="request">The current password and replacement password.</param>
-    /// <returns>A task for the password change and refresh-token revocation.</returns>
+    /// <returns>A task that completes after the change and termination commit.</returns>
     Task ChangePasswordAsync(ChangePasswordRequest request);
 }
