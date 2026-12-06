@@ -45,8 +45,11 @@ internal sealed class CommitProbe : DbTransactionInterceptor
     private int _commitAttempts;
 
     public bool Fail { get; set; }
+    public bool FailAfterCommit { get; set; }
+    public int CommitFaults { get; private set; }
     public Exception? AfterCommitFailure { get; set; }
     public Func<Task>? BeforeCommit { get; set; }
+    public Func<Task>? AfterCommit { get; set; }
     public int StartedTransactions => _startedTransactions;
     public int CommitAttempts => _commitAttempts;
 
@@ -60,12 +63,6 @@ internal sealed class CommitProbe : DbTransactionInterceptor
     }
 
     /// <inheritdoc />
-    public override Task TransactionCommittedAsync(
-        DbTransaction transaction, TransactionEndEventData eventData,
-        CancellationToken cancellationToken = default) => AfterCommitFailure is { } failure
-            ? Task.FromException(failure) : Task.CompletedTask;
-
-    /// <inheritdoc />
     public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
         DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
         CancellationToken cancellationToken = default)
@@ -74,8 +71,26 @@ internal sealed class CommitProbe : DbTransactionInterceptor
         if (BeforeCommit is { } callback)
             await callback();
         if (Fail)
+        {
+            CommitFaults++;
             throw new InvalidOperationException("injected-commit-failure");
+        }
         return result;
+    }
+
+    /// <inheritdoc />
+    public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+        CancellationToken cancellationToken = default)
+    {
+        if (AfterCommitFailure is { } failure)
+            throw failure;
+        if (AfterCommit is { } callback)
+            await callback();
+        if (FailAfterCommit)
+        {
+            CommitFaults++;
+            throw new InvalidOperationException("injected-post-commit-failure");
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Unrolld.Middleware;
@@ -13,8 +14,13 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
         "Authorization", "Cookie", "Set-Cookie", "X-Api-Key", "X-Auth-Token"
     };
 
+    private static readonly HashSet<string> SensitiveBodyFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "password", "currentPassword", "newPassword", "token", "secret", "apiKey", "accessToken", "refreshToken"
+    };
+
     private static readonly Regex SensitiveBodyFieldsPattern = new(
-        @"(?<=""(?:password|token|secret|apiKey|accessToken|refreshToken)"":\s*)""[^""]*""",
+        @"(?<=""(?:password|currentPassword|newPassword|token|secret|apiKey|accessToken|refreshToken)"":\s*)""[^""]*""",
         RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     public async Task InvokeAsync(HttpContext context)
@@ -94,7 +100,33 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
 
     private static string SanitizeBody(string body)
     {
-        return SensitiveBodyFieldsPattern.Replace(body, @"""***""");
+        try
+        {
+            var utf8 = Encoding.UTF8.GetBytes(body);
+            var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = int.MaxValue });
+            var sanitized = new StringBuilder();
+            var start = 0;
+            while (reader.Read())
+            {
+                if (reader.TokenType != JsonTokenType.PropertyName
+                    || !SensitiveBodyFields.Contains(reader.GetString()!))
+                    continue;
+
+                reader.Read();
+                var valueStart = (int)reader.TokenStartIndex;
+                sanitized.Append(Encoding.UTF8.GetString(utf8.AsSpan(start, valueStart - start)));
+                sanitized.Append(@"""***""");
+                reader.Skip();
+                start = (int)reader.BytesConsumed;
+            }
+
+            sanitized.Append(Encoding.UTF8.GetString(utf8.AsSpan(start)));
+            return sanitized.ToString();
+        }
+        catch (JsonException)
+        {
+            return SensitiveBodyFieldsPattern.Replace(body, @"""***""");
+        }
     }
 
     private async Task LogResponseBody(MemoryStream responseBody, string traceId)

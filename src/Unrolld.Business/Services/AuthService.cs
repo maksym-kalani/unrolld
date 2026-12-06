@@ -221,13 +221,21 @@ public class AuthService(
             var user = await userManager.FindByEmailAsync(request.Email);
             if (user is null)
                 return new AccountWriteOutcome<string?>(null);
-            await coordinator.TouchAsync(user);
+            await coordinator.TouchAsync(user, affectsAdminAvailability: true);
             if (!await coordinator.IsRecoveryEligibleAsync(user))
                 return new AccountWriteOutcome<string?>(null);
             return new AccountWriteOutcome<string?>(await userManager.GeneratePasswordResetTokenAsync(user));
         });
-        if (token is not null)
+        if (token is null)
+            return;
+        try
+        {
             await notificationService.SendPasswordResetTokenAsync(request.Email, token);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Password reset notification failed");
+        }
     }
 
     /// <inheritdoc />
@@ -235,6 +243,7 @@ public class AuthService(
     {
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeEmail(request.Email), nameof(request.Email));
+        await ValidateNewPasswordAsync(new AppUser(), request.NewPassword);
         await coordinator.ExecuteAsync(async () =>
         {
             var user = await userManager.FindByEmailAsync(request.Email);
@@ -243,15 +252,10 @@ public class AuthService(
             await coordinator.TouchAsync(user, affectsAdminAvailability: true);
             if (!await coordinator.IsRecoveryEligibleAsync(user))
                 throw new BusinessValidationException(StringConstants.PasswordResetFailed);
-            var result = await userManager.ResetPasswordAsync(user, request.Token, request.NewPassword);
-            if (!result.Succeeded)
-            {
-                if (result.Errors.Any(e => e.Code.StartsWith("Password", StringComparison.Ordinal)))
-                    throw new PasswordValidationException(result.Errors.Select(e => e.Description));
-                if (result.Errors.Any(e => e.Code == "ConcurrencyFailure"))
-                    AccountWriteCoordinator.EnsureSucceeded(result);
-                throw new BusinessValidationException(StringConstants.PasswordResetFailed);
-            }
+
+            EnsurePasswordWriteSucceeded(await userManager.ResetPasswordAsync(user, request.Token, request.NewPassword));
+            EnsurePasswordWriteSucceeded(await userManager.ResetAccessFailedCountAsync(user));
+            EnsurePasswordWriteSucceeded(await userManager.SetLockoutEndDateAsync(user, null));
             await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id);
         });
     }
@@ -260,37 +264,50 @@ public class AuthService(
     public async Task ChangePasswordAsync(ChangePasswordRequest request)
     {
         RequestValidationHelper.Validate(request);
+        await ValidateNewPasswordAsync(new AppUser(), request.NewPassword);
         await coordinator.ExecuteAsync(async () =>
         {
             var user = await coordinator.GetActorAsync();
+            if (!await signInManager.CanSignInAsync(user))
+                throw new AuthenticationException(StringConstants.AuthenticationRequired);
             await coordinator.TouchAsync(user, affectsAdminAvailability: true);
-            var passwordErrors = new List<string>();
-            foreach (var validator in userManager.PasswordValidators)
+            if (!await userManager.CheckPasswordAsync(user, request.CurrentPassword))
             {
-                var validation = await validator.ValidateAsync(userManager, user, request.NewPassword);
-                if (!validation.Succeeded)
-                    passwordErrors.AddRange(validation.Errors.Select(e => e.Description));
+                EnsurePasswordWriteSucceeded(await userManager.AccessFailedAsync(user));
+                return new AccountWriteOutcome<bool>(false, new AuthenticationException(
+                    await userManager.IsLockedOutAsync(user)
+                        ? StringConstants.AccountLockedOut : StringConstants.IncorrectCurrentPassword));
             }
-            if (passwordErrors.Count > 0)
-                throw new PasswordValidationException(passwordErrors);
-            var signInResult = await signInManager.CheckPasswordSignInAsync(
-                user, request.CurrentPassword, lockoutOnFailure: true);
-            if (signInResult.IsLockedOut)
-                return new AccountWriteOutcome<bool>(false,
-                    new AuthenticationException(StringConstants.AccountLockedOut));
-            if (!signInResult.Succeeded)
-                return new AccountWriteOutcome<bool>(false,
-                    new AuthenticationException(StringConstants.IncorrectCurrentPassword));
-            var result = await userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
-            if (!result.Succeeded)
-            {
-                if (result.Errors.Any(error => error.Code == "ConcurrencyFailure"))
-                    AccountWriteCoordinator.EnsureSucceeded(result);
-                throw new PasswordValidationException(result.Errors.Select(error => error.Description));
-            }
+
+            EnsurePasswordWriteSucceeded(await userManager.ChangePasswordAsync(
+                user, request.CurrentPassword, request.NewPassword));
+            EnsurePasswordWriteSucceeded(await userManager.ResetAccessFailedCountAsync(user));
             await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id);
             return new AccountWriteOutcome<bool>(true);
         });
+    }
+
+    private static void EnsurePasswordWriteSucceeded(IdentityResult result)
+    {
+        if (result.Succeeded)
+            return;
+        if (result.Errors.Any(error => error.Code == "ConcurrencyFailure"))
+            throw new DbUpdateConcurrencyException();
+        throw new BusinessValidationException(StringConstants.PasswordResetFailed);
+    }
+
+    private async Task ValidateNewPasswordAsync(AppUser user, string password)
+    {
+        var errors = new List<string>();
+        foreach (var validator in userManager.PasswordValidators)
+        {
+            var result = await validator.ValidateAsync(userManager, user, password);
+            if (!result.Succeeded)
+                errors.AddRange(result.Errors.Select(error => error.Description));
+        }
+
+        if (errors.Count > 0)
+            throw new PasswordValidationException(errors);
     }
 
     private async Task<AuthResponse> GenerateAuthResponseAsync(AppUser user)
