@@ -105,8 +105,15 @@ public sealed class PasswordOperationAtomicityTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(response, HttpStatusCode.InternalServerError);
         Assert.Equal(fault is "revocation" or "lockout" or "lockout-end", writeFaultReached);
         Assert.Equal(fault is "commit" or "post-commit" ? 1 : 0, _commit.CommitFaults);
-        Assert.Contains(Environment.Logs.Entries, x => x.Exception is InvalidOperationException
-            && x.Exception.Message.StartsWith("injected-", StringComparison.Ordinal));
+        Assert.Contains(Environment.Logs.Entries, x =>
+        {
+            if (x.Exception is null)
+                return false;
+            var exceptions = x.Exception is AggregateException aggregate
+                ? aggregate.Flatten().InnerExceptions : [x.Exception];
+            return exceptions.Any(exception => exception is InvalidOperationException
+                && exception.Message.StartsWith("injected-", StringComparison.Ordinal));
+        });
         string body = await response.Content.ReadAsStringAsync();
         Assert.DoesNotContain("injected-", body, StringComparison.Ordinal);
         Assert.False(body.Contains(proof, StringComparison.Ordinal));
@@ -136,6 +143,18 @@ public sealed class PasswordOperationAtomicityTests : IntegrationTestBase
                 }
             }
             Assert.Null((await db.RefreshTokens.AsNoTracking().SingleAsync(x => x.UserId == other.Id)).RevokedAt);
+        }
+        if (operation == "reset" && fault != "post-commit")
+        {
+            using var restricted = await anonymous.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest
+            {
+                RefreshToken = pairs[0].RefreshToken
+            });
+            await HttpAssert.ProblemAsync(restricted, HttpStatusCode.Unauthorized);
+            await using var arrange = Environment.CreateDbContext();
+            var user = await arrange.Users.SingleAsync(x => x.Id == actor.Id);
+            user.LockoutEnd = null;
+            await arrange.SaveChangesAsync();
         }
         foreach (var pair in pairs)
         {
@@ -256,7 +275,7 @@ public sealed class PasswordOperationAtomicityTests : IntegrationTestBase
         });
         await HttpAssert.ProblemAsync(locked, HttpStatusCode.Unauthorized);
         using var lockedBody = System.Text.Json.JsonDocument.Parse(await locked.Content.ReadAsStringAsync());
-        Assert.Equal(StringConstants.AccountLockedOut, lockedBody.RootElement.GetProperty("title").GetString());
+        Assert.Equal(StringConstants.AuthenticationRequired, lockedBody.RootElement.GetProperty("title").GetString());
         await using var verification = Environment.CreateDbContext();
         var lockedUser = await verification.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
         Assert.Equal(0, lockedUser.AccessFailedCount);

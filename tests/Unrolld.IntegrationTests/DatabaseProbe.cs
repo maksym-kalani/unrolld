@@ -44,30 +44,35 @@ internal sealed class CommitProbe : DbTransactionInterceptor
     public bool Fail { get; set; }
     public bool FailAfterCommit { get; set; }
     public int CommitFaults { get; private set; }
+    public Func<Task>? BeforeCommit { get; set; }
+    public Func<Task>? AfterCommit { get; set; }
 
     /// <inheritdoc />
-    public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+    public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
         DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
         CancellationToken cancellationToken = default)
     {
+        if (BeforeCommit is { } callback)
+            await callback();
         if (Fail)
         {
             CommitFaults++;
             throw new InvalidOperationException("injected-commit-failure");
         }
-        return ValueTask.FromResult(result);
+        return result;
     }
 
     /// <inheritdoc />
-    public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+    public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
         CancellationToken cancellationToken = default)
     {
+        if (AfterCommit is { } callback)
+            await callback();
         if (FailAfterCommit)
         {
             CommitFaults++;
             throw new InvalidOperationException("injected-post-commit-failure");
         }
-        return Task.CompletedTask;
     }
 }
 

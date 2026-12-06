@@ -29,7 +29,6 @@ public static class StringConstants
 
     // Authorization / JWT
     public const string AuthenticationRequired = "Authentication required.";
-    public const string AccountWriteConflict = "The account changed. Please try again.";
     public const string InsufficientPermissions = "Insufficient permissions.";
     public const string JwtKeyTooShort = "JWT key must be at least 32 bytes in production.";
     public const string DevJwtKeyInProduction = "Development JWT key must not be used in production.";
@@ -60,4 +59,6 @@ public static class StringConstants
     // User deletion
     public const string CannotDeleteSelf = "You cannot delete your own account.";
     public const string UserAlreadyDeleted = "User is already deleted.";
+    public const string AccountWriteConflict = "Account changed concurrently. Please retry.";
+    public const string LastWorkingAdmin = "Another working Admin is required.";
 }

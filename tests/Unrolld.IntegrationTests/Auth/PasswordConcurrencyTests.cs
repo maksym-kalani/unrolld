@@ -41,7 +41,8 @@ public sealed class PasswordConcurrencyTests : IntegrationTestBase
         };
         _save.BeforeSave = async db =>
         {
-            if (db.ChangeTracker.Entries<AppUser>().Any(x => x.Entity.Id == actor.Id && x.State == EntityState.Modified)
+            if (db.ChangeTracker.Entries<AppUser>().Any(x => x.Entity.Id == actor.Id
+                && x.State is EntityState.Modified or EntityState.Deleted)
                 && Interlocked.Increment(ref restrictionArrivals) == 1)
                 await restrictionGate.EnterAsync();
         };
@@ -74,16 +75,25 @@ public sealed class PasswordConcurrencyTests : IntegrationTestBase
         Assert.True(restrictionArrivals >= 1);
         Assert.DoesNotContain(Environment.Logs.Entries, x => x.Category.EndsWith("ConsoleNotificationService", StringComparison.Ordinal));
         await using var db = Environment.CreateDbContext();
-        var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
-        Assert.Equal(restriction == "deletion", after.DeletedAt is not null);
-        Assert.True(after.LockoutEnd > DateTimeOffset.UtcNow);
+        var after = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == actor.Id);
+        if (restriction == "deletion")
+        {
+            Assert.Null(after);
+            Assert.Empty(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync());
+        }
+        else
+        {
+            Assert.NotNull(after);
+            Assert.Null(after.DeletedAt);
+            Assert.Null(after.LockoutEnd);
+        }
         Assert.Equal(restriction == "ban" ? 1 : 0, await db.UserBans.CountAsync(x => x.UserId == actor.Id));
     }
 
     [Theory]
     [InlineData("reset")]
     [InlineData("change")]
-    public async Task PasswordOperation_OnExhaustedIdentityConflicts_ReturnsSafeConflictAfterThreeAttempts(string operation)
+    public async Task PasswordOperation_OnExhaustedIdentityConflicts_ReturnsSafeConflictAfterTwelveAttempts(string operation)
     {
         // Arrange
         var actor = await Environment.CreateActorAsync("User");
@@ -126,12 +136,12 @@ public sealed class PasswordConcurrencyTests : IntegrationTestBase
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
-        Assert.Equal(3, conflicts);
+        Assert.Equal(12, conflicts);
         await using var db = Environment.CreateDbContext();
         var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
         Assert.True(before.PasswordHash == after.PasswordHash);
         Assert.True(before.SecurityStamp == after.SecurityStamp);
-        Assert.Equal(3, after.AccessFailedCount);
+        Assert.Equal(12, after.AccessFailedCount);
         Assert.Null(after.LockoutEnd);
         Assert.Null((await db.RefreshTokens.AsNoTracking().SingleAsync(x => x.UserId == actor.Id)).RevokedAt);
     }
@@ -191,8 +201,10 @@ public sealed class PasswordConcurrencyTests : IntegrationTestBase
         Assert.Null((await db.RefreshTokens.AsNoTracking().SingleAsync(x => x.UserId == actor.Id)).RevokedAt);
     }
 
-    [Fact]
-    public async Task ChangePassword_OnResetKeepingSamePassword_RejectsRevokedProofOnRetry()
+    [Theory]
+    [InlineData("change")]
+    [InlineData("reset")]
+    public async Task PasswordOperation_OnResetKeepingSamePassword_RejectsRevokedProofOnRetry(string operation)
     {
         // Arrange
         var actor = await Environment.CreateActorAsync("User");
@@ -218,11 +230,18 @@ public sealed class PasswordConcurrencyTests : IntegrationTestBase
         using var anonymous = Environment.CreateClient();
 
         // Act
-        var changeTask = caller.PostAsJsonAsync("/api/auth/change-password", new ChangePasswordRequest
-        {
-            CurrentPassword = actor.Password,
-            NewPassword = AccountAccessTests.Password("minimum")
-        });
+        var changeTask = operation == "change"
+            ? caller.PostAsJsonAsync("/api/auth/change-password", new ChangePasswordRequest
+            {
+                CurrentPassword = actor.Password,
+                NewPassword = AccountAccessTests.Password("minimum")
+            })
+            : anonymous.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordRequest
+            {
+                Email = actor.Email,
+                Token = proof,
+                NewPassword = AccountAccessTests.Password("minimum")
+            });
         await changeGate.Arrived;
         var resetTask = anonymous.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordRequest
         {
@@ -247,7 +266,7 @@ public sealed class PasswordConcurrencyTests : IntegrationTestBase
         _save.BeforeSave = null;
 
         // Assert
-        await HttpAssert.ProblemAsync(change, HttpStatusCode.Unauthorized);
+        await HttpAssert.ProblemAsync(change, operation == "change" ? HttpStatusCode.Unauthorized : HttpStatusCode.BadRequest);
         await Environment.WithIdentityAsync(async manager =>
         {
             var user = await manager.FindByIdAsync(actor.Id);
@@ -362,7 +381,8 @@ public sealed class PasswordConcurrencyTests : IntegrationTestBase
         int restrictionArrivals = 0;
         _save.BeforeSave = async db =>
         {
-            var entry = db.ChangeTracker.Entries<AppUser>().SingleOrDefault(x => x.Entity.Id == actor.Id && x.State == EntityState.Modified);
+            var entry = db.ChangeTracker.Entries<AppUser>().SingleOrDefault(x => x.Entity.Id == actor.Id
+                && x.State is EntityState.Modified or EntityState.Deleted);
             if (entry is null)
                 return;
             bool password = entry.Entity.PasswordHash is not null && entry.Entity.PasswordHash != before.PasswordHash;
@@ -409,11 +429,20 @@ public sealed class PasswordConcurrencyTests : IntegrationTestBase
         Assert.Equal(1, passwordArrivals);
         Assert.True(restrictionArrivals >= 1);
         await using var db = Environment.CreateDbContext();
-        var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
-        Assert.Equal(restriction == "deletion", after.DeletedAt is not null);
-        Assert.True(after.LockoutEnd > DateTimeOffset.UtcNow);
+        var after = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == actor.Id);
+        if (restriction == "deletion")
+        {
+            Assert.Null(after);
+            Assert.Empty(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync());
+        }
+        else
+        {
+            Assert.NotNull(after);
+            Assert.Null(after.DeletedAt);
+            Assert.Equal(before.LockoutEnd, after.LockoutEnd);
+            Assert.True(before.PasswordHash == after.PasswordHash);
+        }
         Assert.Equal(restriction == "ban" ? 1 : 0, await db.UserBans.CountAsync(x => x.UserId == actor.Id));
-        Assert.True(restriction == "deletion" ? after.PasswordHash is null : before.PasswordHash == after.PasswordHash);
         Assert.All(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync(), x => Assert.NotNull(x.RevokedAt));
         using var oldRead = await caller.GetAsync("/api/game-systems");
         await HttpAssert.ProblemAsync(oldRead, HttpStatusCode.Unauthorized);

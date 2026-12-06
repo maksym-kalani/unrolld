@@ -216,11 +216,20 @@ public sealed class AccountAccessTests : IntegrationTestBase
         Assert.Equal(status == HttpStatusCode.OK ? 1 : 0, await db.RefreshTokens.CountAsync(x => x.UserId == actor.Id));
     }
 
-    [Fact]
-    public async Task Login_OnFiveWrongPasswords_PersistsFifteenMinuteLockoutAndRestrictsDisclosure()
+    [Theory]
+    [InlineData("User")]
+    [InlineData("Admin")]
+    public async Task Login_OnFiveWrongPasswords_PersistsFifteenMinuteLockoutAndRestrictsDisclosure(string role)
     {
         // Arrange
-        var actor = await Environment.CreateActorAsync("User");
+        var actor = await Environment.CreateActorAsync(role);
+        if (role == AppRoles.Admin)
+        {
+            await using var arrange = Environment.CreateDbContext();
+            var seeded = await arrange.Users.SingleAsync(x => x.Id != actor.Id);
+            seeded.PasswordHash = null;
+            await arrange.SaveChangesAsync();
+        }
         using var client = Environment.CreateClient();
         var before = DateTimeOffset.UtcNow;
 
