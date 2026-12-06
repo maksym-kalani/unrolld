@@ -21,10 +21,10 @@ public class UsersControllerTests
     public async Task Query_OnSuccess_ReturnsServiceEnvelope()
     {
         // Arrange
-        var request = new UserQueryRequest { Search = "alice", Role = "Moderator", IsBanned = false };
+        var request = new UserQueryRequest { Search = "alice" };
         var expected = new PagedResponse<UserResponse>
         {
-            Items = [new() { Id = "user-1", UserName = "alice", Email = "alice@example.com" }],
+            Items = [new() { Id = "user-1", UserName = "alice" }],
             Page = 1,
             PageSize = 20,
             TotalCount = 1,
@@ -37,6 +37,30 @@ public class UsersControllerTests
         // Assert
         Assert.Same(expected, result.Value);
         await _service.Received(1).QueryAsync(request, CancellationToken.None);
+        await _service.DidNotReceive().QueryStaffAsync(Arg.Any<StaffUserQueryRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task QueryStaff_OnSuccess_ReturnsStaffServiceEnvelope()
+    {
+        // Arrange
+        var request = new StaffUserQueryRequest { Search = "alice", Role = "Moderator", IsBanned = false };
+        var expected = new PagedResponse<StaffUserResponse>
+        {
+            Items = [new() { Id = "user-1", UserName = "alice", Email = "alice@example.com" }],
+            Page = 1,
+            PageSize = 20,
+            TotalCount = 1,
+        };
+        _service.QueryStaffAsync(request, CancellationToken.None).Returns(expected);
+
+        // Act
+        var result = await sut.QueryStaff(request, CancellationToken.None);
+
+        // Assert
+        Assert.Same(expected, result.Value);
+        await _service.Received(1).QueryStaffAsync(request, CancellationToken.None);
+        await _service.DidNotReceive().QueryAsync(Arg.Any<UserQueryRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

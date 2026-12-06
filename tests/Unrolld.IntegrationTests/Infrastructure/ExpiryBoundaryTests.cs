@@ -54,7 +54,7 @@ public sealed class ExpiryBoundaryTests : IntegrationTestBase
         int count;
         if (route == "users")
         {
-            var page = await client.GetFromJsonAsync<PagedResponse<UserResponse>>($"/api/users?Search={target.UserName}&IsBanned=true");
+            var page = await client.GetFromJsonAsync<PagedResponse<StaffUserResponse>>($"/api/users/staff?Search={target.UserName}&IsBanned=true");
             Assert.NotNull(page);
             Assert.All(page.Items, item => Assert.True(item.IsBanned));
             count = page.TotalCount;

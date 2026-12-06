@@ -8,11 +8,4 @@ public class UserQueryRequest : PagedRequest
     [MaxLength(256)]
     [NoNullByte]
     public string? Search { get; set; }
-
-    [MaxLength(256)]
-    [NoNullByte]
-    public string? Role { get; set; }
-
-    public bool? IsBanned { get; set; }
-    public bool? IsDeleted { get; set; }
 }
