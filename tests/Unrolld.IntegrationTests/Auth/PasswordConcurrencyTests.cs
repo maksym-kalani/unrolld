@@ -91,6 +91,88 @@ public sealed class PasswordConcurrencyTests : IntegrationTestBase
     }
 
     [Theory]
+    [InlineData("login", "change")]
+    [InlineData("login", "reset")]
+    [InlineData("refresh", "change")]
+    [InlineData("refresh", "reset")]
+    public async Task Issue_OnOverlappingPasswordTermination_RejectsOriginalProofOnRetry(
+        string issuance, string termination)
+    {
+        var actor = await Environment.CreateActorAsync(AppRoles.User);
+        var original = await Environment.LoginAsync(actor);
+        string proof = await RecoveryTests.ResetTokenAsync(Environment, actor);
+        await using var baseline = Environment.CreateDbContext();
+        var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        var overlap = new SaveOverlap(actor.Id);
+        _save.BeforeSave = overlap.BeforeSaveAsync;
+        using var anonymous = Environment.CreateClient();
+        using var caller = Environment.CreateBearerClient(original);
+
+        var pending = issuance == "login"
+            ? anonymous.PostAsJsonAsync("/api/auth/login", new LoginRequest
+            {
+                UserName = actor.UserName,
+                Password = actor.Password
+            })
+            : anonymous.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest
+            {
+                RefreshToken = original.RefreshToken
+            });
+        try
+        {
+            await overlap.FirstArrived;
+            var terminating = termination == "change"
+                ? caller.PostAsJsonAsync("/api/auth/change-password", new ChangePasswordRequest
+                {
+                    CurrentPassword = actor.Password,
+                    NewPassword = actor.Password
+                })
+                : anonymous.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordRequest
+                {
+                    Email = actor.Email,
+                    Token = proof,
+                    NewPassword = actor.Password
+                });
+            await overlap.SecondArrived;
+            Assert.False(pending.IsCompleted);
+            using var terminated = await terminating.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(termination == "change" ? HttpStatusCode.NoContent : HttpStatusCode.OK,
+                terminated.StatusCode);
+            Assert.False(pending.IsCompleted);
+        }
+        finally
+        {
+            overlap.Release();
+        }
+        using var result = await pending.WaitAsync(TimeSpan.FromSeconds(15));
+        _save.BeforeSave = null;
+
+        Assert.Equal(2, overlap.Participants);
+        await HttpAssert.ProblemAsync(result, HttpStatusCode.Unauthorized);
+        await using var db = Environment.CreateDbContext();
+        var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        Assert.True(before.SecurityStamp != after.SecurityStamp);
+        Assert.NotEqual(before.WriteRevision, after.WriteRevision);
+        Assert.Equal(0, after.AccessFailedCount);
+        Assert.Null(after.LockoutEnd);
+        var credential = Assert.Single(await db.RefreshTokens.AsNoTracking()
+            .Where(x => x.UserId == actor.Id).ToListAsync());
+        Assert.NotNull(credential.RevokedAt);
+        Assert.Equal(RevokeReason.SecurityRevocation, credential.RevokeReason);
+        using var read = await caller.GetAsync("/api/game-systems");
+        await HttpAssert.ProblemAsync(read, HttpStatusCode.Unauthorized);
+        using var refresh = await anonymous.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest
+        {
+            RefreshToken = original.RefreshToken
+        });
+        await HttpAssert.ProblemAsync(refresh, HttpStatusCode.Unauthorized);
+        var fresh = await Environment.LoginAsync(actor);
+        using var bearer = Environment.CreateBearerClient(fresh);
+        using var freshRead = await bearer.GetAsync("/api/game-systems");
+        Assert.Equal(HttpStatusCode.OK, freshRead.StatusCode);
+    }
+
+    [Theory]
     [InlineData("reset")]
     [InlineData("change")]
     public async Task PasswordOperation_OnExhaustedIdentityConflicts_ReturnsSafeConflictAfterTwelveAttempts(string operation)

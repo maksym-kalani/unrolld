@@ -54,9 +54,9 @@ public class AuthController(IAuthService authService) : ControllerBase
 
     [Authorize]
     [HttpPost("revoke")]
-    public async Task<IActionResult> Revoke([FromBody] RefreshTokenRequest request)
+    public async Task<IActionResult> Revoke()
     {
-        await authService.RevokeRefreshTokenAsync(request);
+        await authService.RevokeRefreshTokenAsync();
         return NoContent();
     }
 

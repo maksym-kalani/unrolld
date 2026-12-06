@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -97,6 +98,30 @@ internal sealed class IntegrationEnvironment : IAsyncDisposable
         });
         client.Timeout = TimeSpan.FromSeconds(30);
         return client;
+    }
+
+    public HttpClient CreateClient(IPAddress localAddress)
+    {
+        using var client = CreateClient();
+        var handler = new SocketsHttpHandler
+        {
+            ConnectCallback = async (context, ct) =>
+            {
+                var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                try
+                {
+                    socket.Bind(new IPEndPoint(localAddress, 0));
+                    await socket.ConnectAsync(context.DnsEndPoint, ct);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            }
+        };
+        return new HttpClient(handler) { BaseAddress = client.BaseAddress, Timeout = client.Timeout };
     }
 
     public async Task<HttpClient> CreateRoleClientAsync(string? role)

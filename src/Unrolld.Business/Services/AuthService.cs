@@ -24,8 +24,9 @@ public class AuthService(
     AppDbContext dbContext,
     IOptions<JwtSettings> jwtSettings,
     INotificationService notificationService,
+    IAccountWriteCoordinator coordinator,
     ILogger<AuthService> logger,
-    IAccountWriteCoordinator coordinator) : IAuthService
+    TimeProvider timeProvider) : IAuthService
 {
     private readonly JwtSettings _jwtSettings = jwtSettings.Value;
 
@@ -91,7 +92,7 @@ public class AuthService(
                 return new AccountWriteOutcome<AuthResponse>(null,
                     new AuthenticationException(StringConstants.InvalidUsernameOrPassword));
 
-            var activeBan = await dbContext.UserBans.ActiveForUser(user.Id, DateTime.UtcNow)
+            var activeBan = await dbContext.UserBans.ActiveForUser(user.Id, timeProvider.GetUtcNow().UtcDateTime)
                 .OrderByDescending(ban => ban.BannedAt).FirstOrDefaultAsync();
             if (activeBan is not null)
                 return new AccountWriteOutcome<AuthResponse>(null, new AuthenticationException(
@@ -110,53 +111,76 @@ public class AuthService(
     {
         RequestValidationHelper.Validate(request);
         var tokenHash = HashToken(request.RefreshToken);
-        return await coordinator.ExecuteAsync(async () =>
+        string? userId = null;
+        string? originalStamp = null;
+        var response = await coordinator.ExecuteAsync(async () =>
         {
-            var storedToken = await dbContext.RefreshTokens.Include(token => token.User)
-                .FirstOrDefaultAsync(token => token.Token == tokenHash);
+            var storedToken = await dbContext.RefreshTokens
+                .Include(r => r.User)
+                .FirstOrDefaultAsync(r => r.Token == tokenHash);
+
+            var now = timeProvider.GetUtcNow().UtcDateTime;
             if (storedToken is null)
                 throw new AuthenticationException(StringConstants.InvalidOrExpiredRefreshToken);
             await coordinator.TouchAsync(storedToken.User);
             await coordinator.EnsureEligibleAsync(storedToken.User);
-
-            if (storedToken.IsRevoked && storedToken.RevokeReason == RevokeReason.Rotated)
+            if (now < storedToken.ExpiresAt && storedToken.IsRevoked
+                && storedToken.RevokeReason == RevokeReason.Rotated)
             {
+                AccountWriteCoordinator.EnsureSucceeded(await userManager.UpdateSecurityStampAsync(storedToken.User));
                 await RefreshTokenOps.RevokeAllActiveAsync(dbContext, storedToken.UserId);
                 return new AccountWriteOutcome<AuthResponse>(null,
                     new AuthenticationException(StringConstants.TokenReuseDetected));
             }
-            if (!storedToken.IsActive)
+
+            if (now >= storedToken.ExpiresAt || storedToken.IsRevoked)
                 throw new AuthenticationException(StringConstants.InvalidOrExpiredRefreshToken);
 
-            storedToken.RevokedAt = DateTime.UtcNow;
+            originalStamp ??= storedToken.User.SecurityStamp;
+            if (storedToken.User.SecurityStamp != originalStamp)
+                throw new AuthenticationException(StringConstants.InvalidOrExpiredRefreshToken);
+            userId = storedToken.UserId;
+            storedToken.RevokedAt = now;
             storedToken.RevokeReason = RevokeReason.Rotated;
-            await dbContext.SaveChangesAsync();
-            var response = await GenerateAuthResponseAsync(storedToken.User);
-            var staleTokens = await dbContext.RefreshTokens
-                .Where(token => token.UserId == storedToken.UserId &&
-                    (token.ExpiresAt <= DateTime.UtcNow ||
-                     (token.RevokedAt != null && token.RevokeReason != RevokeReason.Rotated)))
-                .ToListAsync();
-            dbContext.RefreshTokens.RemoveRange(staleTokens);
-            return new AccountWriteOutcome<AuthResponse>(response);
+            return new AccountWriteOutcome<AuthResponse>(await GenerateAuthResponseAsync(storedToken.User));
         });
+
+        try
+        {
+            using var cleanupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await coordinator.ExecuteAsync(async () =>
+            {
+                var user = await dbContext.Users.SingleOrDefaultAsync(x => x.Id == userId, cleanupTimeout.Token);
+                if (user is null)
+                    return;
+                await coordinator.TouchAsync(user, ct: cleanupTimeout.Token);
+                var now = timeProvider.GetUtcNow().UtcDateTime;
+                var staleTokens = await dbContext.RefreshTokens
+                    .Where(r => r.UserId == userId &&
+                        (r.ExpiresAt <= now ||
+                         (r.RevokedAt != null && r.RevokeReason != RevokeReason.Rotated)))
+                    .OrderBy(r => r.ExpiresAt).ThenBy(r => r.Id).Take(100)
+                    .ToListAsync(cleanupTimeout.Token);
+                dbContext.RefreshTokens.RemoveRange(staleTokens);
+            }, cleanupTimeout.Token);
+        }
+        catch (Exception exception)
+        {
+            dbContext.ChangeTracker.Clear();
+            logger.LogWarning(exception, "Refresh credential cleanup failed for account {UserId}", userId);
+        }
+
+        return response;
     }
 
     /// <inheritdoc />
-    public async Task RevokeRefreshTokenAsync(RefreshTokenRequest request)
+    public async Task RevokeRefreshTokenAsync()
     {
-        RequestValidationHelper.Validate(request);
-        var tokenHash = HashToken(request.RefreshToken);
         await coordinator.ExecuteAsync(async () =>
         {
             var user = await coordinator.GetActorAsync();
-            var storedToken = await dbContext.RefreshTokens.FirstOrDefaultAsync(token => token.Token == tokenHash);
-            if (storedToken is null || !storedToken.IsActive)
-                throw new AuthenticationException(StringConstants.InvalidOrExpiredRefreshToken);
-            if (storedToken.UserId != user.Id)
-                throw new AuthorizationException(StringConstants.TokenDoesNotBelongToUser);
-            storedToken.RevokedAt = DateTime.UtcNow;
-            storedToken.RevokeReason = RevokeReason.UserRevoked;
+            AccountWriteCoordinator.EnsureSucceeded(await userManager.UpdateSecurityStampAsync(user));
+            await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id);
         });
     }
 
@@ -334,22 +358,6 @@ public class AuthService(
 
     private async Task<(RefreshToken Entity, string RawToken)> GenerateRefreshTokenAsync(AppUser user)
     {
-        var maxSessions = _jwtSettings.MaxActiveSessionsPerUser;
-        var activeTokens = await dbContext.RefreshTokens
-            .Where(r => r.UserId == user.Id && r.RevokedAt == null && r.ExpiresAt > DateTime.UtcNow)
-            .OrderByDescending(r => r.CreatedAt)
-            .ToListAsync();
-
-        if (activeTokens.Count >= maxSessions)
-        {
-            var tokensToRevoke = activeTokens.Skip(maxSessions - 1);
-            foreach (var token in tokensToRevoke)
-            {
-                token.RevokedAt = DateTime.UtcNow;
-                token.RevokeReason = RevokeReason.SecurityRevocation;
-            }
-        }
-
         var rawToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
         var refreshToken = new RefreshToken
         {

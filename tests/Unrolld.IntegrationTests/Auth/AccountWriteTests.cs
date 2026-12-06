@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Unrolld.Business.Models.Auth;
 using Unrolld.Business.Models.Bans;
 using Unrolld.Data.Entities;
@@ -184,7 +185,7 @@ public sealed class AccountWriteTests : IntegrationTestBase
         _commit.BeforeCommit = null;
 
         // Assert
-        Assert.Equal(3, commits);
+        Assert.Equal(operation == "refresh" ? 4 : 3, commits);
         Assert.Equal(operation switch
         {
             "failed-login" => HttpStatusCode.Unauthorized,
@@ -198,6 +199,114 @@ public sealed class AccountWriteTests : IntegrationTestBase
         Assert.Equal(operation == "ban" ? 1 : 0, await db.UserBans.CountAsync(x => x.UserId == target.Id));
         var user = await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
         Assert.Equal(operation == "failed-login" ? 1 : 0, user.AccessFailedCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Login_OnPostCommitCallbackFailure_PreservesSingleCommittedOperationAndOriginalDiagnostic(bool concurrency)
+    {
+        // Arrange
+        var actor = await Environment.CreateActorAsync(AppRoles.User);
+        using var client = Environment.CreateClient();
+        await using var baseline = Environment.CreateDbContext();
+        var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        int startsBefore = _commit.StartedTransactions;
+        int commitsBefore = _commit.CommitAttempts;
+        Exception injected = concurrency
+            ? new DbUpdateConcurrencyException("injected-post-commit-concurrency")
+            : new InvalidOperationException("injected-post-commit-failure");
+        _commit.AfterCommitFailure = injected;
+
+        // Act
+        using var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest
+        {
+            UserName = actor.UserName,
+            Password = actor.Password
+        });
+
+        // Assert
+        Assert.Equal(1, _commit.StartedTransactions - startsBefore);
+        Assert.Equal(1, _commit.CommitAttempts - commitsBefore);
+        await using var db = Environment.CreateDbContext();
+        var token = Assert.Single(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync());
+        Assert.Null(token.RevokedAt);
+        var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        Assert.NotEqual(before.WriteRevision, after.WriteRevision);
+        Assert.True(before.PasswordHash == after.PasswordHash);
+        Assert.True(before.SecurityStamp == after.SecurityStamp);
+        Assert.Equal(before.AccessFailedCount, after.AccessFailedCount);
+        Assert.Equal(before.LockoutEnd, after.LockoutEnd);
+        Assert.Single(await db.UserRoles.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync());
+        await HttpAssert.ProblemAsync(response, concurrency ? HttpStatusCode.Conflict : HttpStatusCode.InternalServerError);
+        string body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("accessToken", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("refreshToken", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("injected-", body, StringComparison.Ordinal);
+        var diagnostic = Assert.Single(Environment.Logs.Entries, entry =>
+            entry.Category == "Unrolld.Middleware.ExceptionHandlingMiddleware" && entry.Level == LogLevel.Error);
+        Assert.True(ReferenceEquals(diagnostic.Exception, injected), "Middleware must log the original callback exception.");
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(12)]
+    public async Task Login_OnPreCommitConcurrency_RetriesOnlyRolledBackAttemptsWithinTwelveAttemptBudget(int failedAttempts)
+    {
+        // Arrange
+        var actor = await Environment.CreateActorAsync(AppRoles.User);
+        using var client = Environment.CreateClient();
+        await using var baseline = Environment.CreateDbContext();
+        var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        int startsBefore = _commit.StartedTransactions;
+        int commitsBefore = _commit.CommitAttempts;
+        int attempts = 0;
+        _commit.BeforeCommit = () =>
+        {
+            if (Interlocked.Increment(ref attempts) <= failedAttempts)
+                throw new DbUpdateConcurrencyException("injected-pre-commit-concurrency");
+            return Task.CompletedTask;
+        };
+
+        // Act
+        using var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest
+        {
+            UserName = actor.UserName,
+            Password = actor.Password
+        });
+        _commit.BeforeCommit = null;
+
+        // Assert
+        bool exhausted = failedAttempts == 12;
+        int expectedAttempts = exhausted ? 12 : 3;
+        Assert.Equal(expectedAttempts, attempts);
+        Assert.Equal(expectedAttempts, _commit.StartedTransactions - startsBefore);
+        Assert.Equal(expectedAttempts, _commit.CommitAttempts - commitsBefore);
+        await using var db = Environment.CreateDbContext();
+        var tokens = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync();
+        Assert.Equal(exhausted ? 0 : 1, tokens.Count);
+        var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        Assert.True(before.PasswordHash == after.PasswordHash);
+        Assert.True(before.SecurityStamp == after.SecurityStamp);
+        Assert.Equal(before.AccessFailedCount, after.AccessFailedCount);
+        Assert.Equal(before.LockoutEnd, after.LockoutEnd);
+        if (exhausted)
+        {
+            Assert.Equal(before.WriteRevision, after.WriteRevision);
+            await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
+            Assert.DoesNotContain("injected-", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.NotEqual(before.WriteRevision, after.WriteRevision);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var auth = await response.Content.ReadFromJsonAsync<AuthResponse>();
+            Assert.NotNull(auth);
+            Assert.True(AccountAccessTests.Hash(auth.RefreshToken) == Assert.Single(tokens).Token);
+            using var bearer = Environment.CreateBearerClient(auth);
+            using var read = await bearer.GetAsync("/api/game-systems");
+            Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        }
     }
 
     [Theory]

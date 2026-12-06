@@ -14,7 +14,8 @@ namespace Unrolld.Business.Services;
 public sealed class AccountWriteCoordinator(
     AppDbContext dbContext,
     UserManager<AppUser> userManager,
-    IAuthContext authContext) : IAccountWriteCoordinator
+    IAuthContext authContext,
+    TimeProvider timeProvider) : IAccountWriteCoordinator
 {
     public const int MaximumAttempts = 12;
     private readonly HashSet<string> _participants = [];
@@ -83,7 +84,9 @@ public sealed class AccountWriteCoordinator(
     /// <inheritdoc />
     public async Task<AppUser> GetActorAsync(CancellationToken ct = default)
     {
-        var user = await userManager.FindByIdAsync(authContext.GetUserIdOrThrow())
+        var userId = authContext.GetUserIdOrThrow();
+        RequestValidationHelper.ValidateId(userId);
+        var user = await userManager.FindByIdAsync(userId)
             ?? throw new AuthenticationException(StringConstants.UserIdNotFoundInToken);
         if (authContext.SecurityStamp is null || authContext.SecurityStamp != user.SecurityStamp)
             throw new AuthenticationException(StringConstants.AuthenticationRequired);
@@ -101,7 +104,7 @@ public sealed class AccountWriteCoordinator(
 
     /// <inheritdoc />
     public async Task<bool> IsRecoveryEligibleAsync(AppUser user, CancellationToken ct = default) =>
-        !user.IsDeleted && !await dbContext.UserBans.ActiveForUser(user.Id, DateTime.UtcNow).AnyAsync(ct);
+        !user.IsDeleted && !await dbContext.UserBans.ActiveForUser(user.Id, timeProvider.GetUtcNow().UtcDateTime).AnyAsync(ct);
 
     private static async Task<bool> TryRollbackAsync(IDbContextTransaction transaction, CancellationToken ct)
     {

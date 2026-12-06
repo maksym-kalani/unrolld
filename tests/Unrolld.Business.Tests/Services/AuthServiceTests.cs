@@ -46,14 +46,19 @@ public sealed class AuthServiceTests
         userManager.FindByNameAsync(UserName).Returns(new AppUser { Id = UserId });
         var actor = new AppUser { Id = "actor" };
         coordinator.GetActorAsync(Arg.Any<CancellationToken>()).Returns(async _ =>
-            !string.IsNullOrEmpty(authContext.UserId)
-                ? await userManager.FindByIdAsync(authContext.UserId)
-                    ?? throw new AuthenticationException(StringConstants.UserIdNotFoundInToken)
-                : actor);
+        {
+            if (!string.IsNullOrEmpty(authContext.UserId))
+            {
+                Unrolld.Business.Helpers.RequestValidationHelper.ValidateId(authContext.UserId);
+                return await userManager.FindByIdAsync(authContext.UserId)
+                    ?? throw new AuthenticationException(StringConstants.UserIdNotFoundInToken);
+            }
+            return actor;
+        });
         userManager.IsInRoleAsync(actor, AppRoles.Admin).Returns(true);
         coordinator.IsRecoveryEligibleAsync(Arg.Any<AppUser>(), Arg.Any<CancellationToken>()).Returns(true);
         sut = new AuthService(userManager, signInManager, context, Options.Create(new JwtSettings()),
-            notifications, Substitute.For<ILogger<AuthService>>(), coordinator);
+            notifications, coordinator, Substitute.For<ILogger<AuthService>>(), TimeProvider.System);
     }
 
     public static TheoryData<string?, string?, string?> InvalidRegistration => new()
@@ -237,10 +242,10 @@ public sealed class AuthServiceTests
     public async Task RevokeRefreshTokenAsync_OnInvalidUserId_RejectsBeforeStorage()
     {
         // Arrange
-        var request = new RefreshTokenRequest { RefreshToken = "valid-token", UserId = "canary\0" };
+        authContext.UserId.Returns("canary\0");
 
         // Act
-        var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.RevokeRefreshTokenAsync(request));
+        var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.RevokeRefreshTokenAsync());
 
         // Assert
         Assert.DoesNotContain("canary", error.Message);
@@ -338,6 +343,19 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
+    public async Task ForgotPasswordAsync_OnExistingAccount_SendsNotification()
+    {
+        var user = new AppUser { Id = UserId, Email = Email };
+        userManager.FindByEmailAsync(Email).Returns(user);
+        userManager.GeneratePasswordResetTokenAsync(user).Returns("reset-token");
+        var request = new ForgotPasswordRequest { Email = Email };
+
+        await sut.ForgotPasswordAsync(request);
+
+        await notifications.Received(1).SendPasswordResetTokenAsync(Email, "reset-token");
+    }
+
+    [Fact]
     public async Task ForgotPasswordAsync_OnMissingAccount_DoesNotNotify()
     {
         // Arrange
@@ -364,6 +382,23 @@ public sealed class AuthServiceTests
 
         // Assert
         await userManager.Received(1).FindByEmailAsync(Email);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResetPasswordAsync_OnMissingAccountOrInvalidToken_ReturnsSameFailure(bool accountExists)
+    {
+        const string token = "invalid-token";
+        var user = accountExists ? new AppUser { Id = UserId } : null;
+        userManager.FindByEmailAsync(Email).Returns(user);
+        userManager.ResetPasswordAsync(Arg.Any<AppUser>(), token, Password)
+            .Returns(Failure("InvalidToken", "Internal error"));
+        var request = new ResetPasswordRequest { Email = Email, Token = token, NewPassword = Password };
+
+        var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.ResetPasswordAsync(request));
+
+        Assert.Equal(StringConstants.PasswordResetFailed, error.Message);
     }
 
     [Fact]
@@ -427,11 +462,13 @@ public sealed class AuthServiceTests
         Assert.Empty(authContext.ReceivedCalls());
     }
 
-    [Fact]
-    public async Task ChangePasswordAsync_OnMissingIdentity_ReturnsAuthenticationError()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(UserId)]
+    public async Task ChangePasswordAsync_OnMissingIdentity_ReturnsAuthenticationError(string? id)
     {
         // Arrange
-        authContext.UserId.Returns((string?)null);
+        authContext.UserId.Returns(id);
         userManager.FindByIdAsync(UserId).Returns((AppUser?)null);
         coordinator.GetActorAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<AppUser>(
             new AuthenticationException(StringConstants.UserIdNotFoundInToken)));
@@ -439,6 +476,28 @@ public sealed class AuthServiceTests
 
         // Act & Assert
         await Assert.ThrowsAsync<AuthenticationException>(() => sut.ChangePasswordAsync(request));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangePasswordAsync_OnFailedCurrentPassword_ReturnsMatchingError(bool lockedOut)
+    {
+        var user = new AppUser { Id = UserId };
+        authContext.UserId.Returns(UserId);
+        userManager.FindByIdAsync(UserId).Returns(user);
+        signInManager.CanSignInAsync(user).Returns(true);
+        userManager.CheckPasswordAsync(user, Password).Returns(false);
+        userManager.AccessFailedAsync(user).Returns(IdentityResult.Success);
+        userManager.IsLockedOutAsync(user).Returns(lockedOut);
+        var request = new ChangePasswordRequest { CurrentPassword = Password, NewPassword = "NewPass1!" };
+
+        var error = await Assert.ThrowsAsync<AuthenticationException>(() => sut.ChangePasswordAsync(request));
+
+        Assert.Equal(lockedOut ? StringConstants.AccountLockedOut : StringConstants.IncorrectCurrentPassword,
+            error.Message);
+        await userManager.Received(1).AccessFailedAsync(user);
+        await userManager.DidNotReceive().ChangePasswordAsync(user, Password, request.NewPassword);
     }
 
     [Fact]
