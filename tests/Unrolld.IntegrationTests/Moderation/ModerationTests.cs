@@ -156,7 +156,7 @@ public sealed class ModerationTests : IntegrationTestBase
                 Assert.InRange((row.BannedUntil!.Value - until!.Value).Duration(), TimeSpan.Zero, TimeSpan.FromMilliseconds(1));
             Assert.Null(row.UnbannedAt);
             Assert.True(user.LockoutEnabled);
-            Assert.NotNull(user.LockoutEnd);
+            Assert.Equal(before.LockoutEnd, user.LockoutEnd);
             Assert.False(before.SecurityStamp == user.SecurityStamp);
             Assert.True(before.PasswordHash == user.PasswordHash);
             var credentials = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == target.Id).ToListAsync();
@@ -388,7 +388,7 @@ public sealed class ModerationTests : IntegrationTestBase
             var arrangedBan = await arrange.UserBans.SingleAsync(x => x.UserId == target.Id);
             var user = await arrange.Users.SingleAsync(x => x.Id == target.Id);
             Assert.Null(arrangedBan.UnbannedAt);
-            Assert.True(user.LockoutEnd > DateTimeOffset.UtcNow);
+            Assert.Null(user.LockoutEnd);
             end = DateTime.UtcNow.AddSeconds(1);
             arrangedBan.BannedUntil = end;
             user.LockoutEnd = new DateTimeOffset(end);

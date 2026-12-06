@@ -12,7 +12,7 @@ namespace Unrolld.IntegrationTests.Auth;
 
 public sealed class RegistrationMigrationTests : IntegrationTestBase
 {
-    private const string PriorMigration = "20260713173327_AddAppUserDeletedAt";
+    private const string PriorMigration = "20261205220943_AccountWriteCoordination";
 
     [Theory]
     [InlineData("duplicate@example.test", "DUPLICATE@EXAMPLE.TEST")]

@@ -193,6 +193,7 @@ public sealed class AssignmentTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
         Assert.True(before.SecurityStamp == after.SecurityStamp);
+        Assert.Equal(before.WriteRevision, after.WriteRevision);
         Assert.True(before.PasswordHash == after.PasswordHash);
         Assert.Equal(before.UserName, after.UserName);
         Assert.Equal(before.Email, after.Email);

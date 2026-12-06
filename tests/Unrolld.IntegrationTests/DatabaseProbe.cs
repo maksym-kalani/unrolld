@@ -42,22 +42,36 @@ internal sealed class QueryProbe : DbCommandInterceptor
 internal sealed class CommitProbe : DbTransactionInterceptor
 {
     public bool Fail { get; set; }
-    public bool FailAfterCommit { get; set; }
+    public Exception? AfterCommitFailure { get; set; }
+    public Func<Task>? BeforeCommit { get; set; }
+    public Func<Task>? BeforeStart { get; set; }
+
+    /// <inheritdoc />
+    public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+        DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
+        CancellationToken cancellationToken = default)
+    {
+        if (BeforeStart is { } callback)
+            await callback();
+        return result;
+    }
 
     /// <inheritdoc />
     public override Task TransactionCommittedAsync(
         DbTransaction transaction, TransactionEndEventData eventData,
-        CancellationToken cancellationToken = default) => FailAfterCommit
-            ? throw new InvalidOperationException("injected-post-commit-failure") : Task.CompletedTask;
+        CancellationToken cancellationToken = default) => AfterCommitFailure is { } failure
+            ? Task.FromException(failure) : Task.CompletedTask;
 
     /// <inheritdoc />
-    public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+    public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
         DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
         CancellationToken cancellationToken = default)
     {
+        if (BeforeCommit is { } callback)
+            await callback();
         if (Fail)
             throw new InvalidOperationException("injected-commit-failure");
-        return ValueTask.FromResult(result);
+        return result;
     }
 }
 

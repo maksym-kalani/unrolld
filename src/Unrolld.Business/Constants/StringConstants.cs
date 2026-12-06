@@ -59,4 +59,6 @@ public static class StringConstants
     // User deletion
     public const string CannotDeleteSelf = "You cannot delete your own account.";
     public const string UserAlreadyDeleted = "User is already deleted.";
+    public const string AccountWriteConflict = "Account changed concurrently. Please retry.";
+    public const string LastWorkingAdmin = "Another working Admin is required.";
 }

@@ -4,8 +4,8 @@ public class UserBan
 {
     public Guid Id { get; set; }
 
-    public string UserId { get; set; } = string.Empty;
-    public AppUser User { get; set; } = null!;
+    public string? UserId { get; set; }
+    public AppUser? User { get; set; }
 
     public DateTime BannedAt { get; set; }
     public DateTime? BannedUntil { get; set; }

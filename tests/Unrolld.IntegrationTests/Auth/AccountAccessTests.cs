@@ -23,9 +23,14 @@ namespace Unrolld.IntegrationTests.Auth;
 public sealed class AccountAccessTests : IntegrationTestBase
 {
     private readonly SaveProbe _save = new();
+    private readonly QueryProbe _query = new();
 
     /// <inheritdoc />
-    protected override void ConfigureEnvironment() => Environment.Interceptors.Add(_save);
+    protected override void ConfigureEnvironment()
+    {
+        Environment.Interceptors.Add(_save);
+        Environment.Interceptors.Add(_query);
+    }
 
     [Fact]
     public async Task Register_OnValidInput_PersistsIdentityMembershipAndHashedCredentials()
@@ -112,11 +117,13 @@ public sealed class AccountAccessTests : IntegrationTestBase
     }
 
     [Theory]
-    [InlineData("username", false)]
-    [InlineData("email", false)]
-    [InlineData("both", false)]
-    [InlineData("both", true)]
-    public async Task Register_OnConcurrentNormalizedIdentity_MapsDistinctUniqueConflict(string duplicate, bool emailIndexFirst)
+    [InlineData("username", false, false)]
+    [InlineData("email", false, false)]
+    [InlineData("both", false, false)]
+    [InlineData("both", true, false)]
+    [InlineData("email", false, true)]
+    public async Task Register_OnConcurrentNormalizedIdentity_MapsDistinctUniqueConflict(
+        string duplicate, bool emailIndexFirst, bool failLookup)
     {
         // Arrange
         if (emailIndexFirst)
@@ -144,6 +151,18 @@ public sealed class AccountAccessTests : IntegrationTestBase
         using var rightClient = Environment.CreateClient();
         var gate = new AsyncGate(2);
         int arrivals = 0;
+        int fallbackLookups = 0;
+        _query.BeforeCommand = command =>
+        {
+            if (failLookup && command.CommandText.Contains("SELECT EXISTS", StringComparison.Ordinal) &&
+                command.CommandText.Contains("NormalizedUserName", StringComparison.Ordinal))
+            {
+                Assert.Null(command.Transaction);
+                Interlocked.Increment(ref fallbackLookups);
+                throw new DbUpdateConcurrencyException("injected-registration-fallback-failure");
+            }
+            return Task.CompletedTask;
+        };
         _save.BeforeSave = db =>
         {
             if (!db.ChangeTracker.Entries<AppUser>().Any(x => x.State == EntityState.Added))
@@ -174,6 +193,8 @@ public sealed class AccountAccessTests : IntegrationTestBase
         var conflict = first.StatusCode == HttpStatusCode.Conflict ? first : second;
         Assert.Equal(HttpStatusCode.Created, success.StatusCode);
         await HttpAssert.ProblemAsync(conflict, HttpStatusCode.Conflict);
+        Assert.Equal(2, Volatile.Read(ref arrivals));
+        Assert.Equal(failLookup ? 1 : 0, Volatile.Read(ref fallbackLookups));
         string body = await conflict.Content.ReadAsStringAsync();
         Assert.Contains(duplicate == "email" ? "Email is already in use." : "Username is already in use.", body, StringComparison.Ordinal);
         Assert.DoesNotContain("23505", body, StringComparison.Ordinal);
@@ -277,11 +298,20 @@ public sealed class AccountAccessTests : IntegrationTestBase
         Assert.Equal(status == HttpStatusCode.OK ? 1 : 0, await db.RefreshTokens.CountAsync(x => x.UserId == actor.Id));
     }
 
-    [Fact]
-    public async Task Login_OnFiveWrongPasswords_PersistsFifteenMinuteLockoutAndRestrictsDisclosure()
+    [Theory]
+    [InlineData("User")]
+    [InlineData("Admin")]
+    public async Task Login_OnFiveWrongPasswords_PersistsFifteenMinuteLockoutAndRestrictsDisclosure(string role)
     {
         // Arrange
-        var actor = await Environment.CreateActorAsync("User");
+        var actor = await Environment.CreateActorAsync(role);
+        if (role == AppRoles.Admin)
+        {
+            await using var arrange = Environment.CreateDbContext();
+            var seeded = await arrange.Users.SingleAsync(x => x.Id != actor.Id);
+            seeded.PasswordHash = null;
+            await arrange.SaveChangesAsync();
+        }
         using var client = Environment.CreateClient();
         var before = DateTimeOffset.UtcNow;
 
