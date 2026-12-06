@@ -111,6 +111,23 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
+    public async Task RegisterAsync_OnBothIdentityConflicts_PreservesUsernamePrecedence()
+    {
+        // Arrange
+        userManager.CreateAsync(Arg.Any<AppUser>(), Password).Returns(IdentityResult.Failed(
+            new IdentityError { Code = "DuplicateEmail", Description = "Duplicate email" },
+            new IdentityError { Code = "DuplicateUserName", Description = "Duplicate name" }));
+        var request = new RegisterRequest { UserName = UserName, Email = Email, Password = Password };
+
+        // Act
+        var error = await Assert.ThrowsAsync<ConflictException>(() => sut.RegisterAsync(request));
+
+        // Assert
+        Assert.Equal(StringConstants.UsernameAlreadyInUse, error.Message);
+        await userManager.DidNotReceive().AddToRoleAsync(Arg.Any<AppUser>(), Arg.Any<string>());
+    }
+
+    [Fact]
     public async Task RegisterAsync_OnIdentityPasswordRejection_ReturnsPolicyErrors()
     {
         // Arrange

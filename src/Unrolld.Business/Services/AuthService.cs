@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 using Unrolld.Business.Configuration;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
@@ -33,31 +34,69 @@ public class AuthService(
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.UserName), nameof(request.UserName));
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeEmail(request.Email), nameof(request.Email));
-        return await coordinator.ExecuteAsync(async () =>
+        try
         {
-            var user = new AppUser
+            return await coordinator.ExecuteAsync(async () =>
             {
-                UserName = request.UserName,
-                Email = request.Email,
-                CreatedAt = DateTime.UtcNow,
-                WriteRevision = Guid.NewGuid()
-            };
-            var result = await userManager.CreateAsync(user, request.Password);
-            if (!result.Succeeded)
+                var user = new AppUser
+                {
+                    UserName = request.UserName,
+                    Email = request.Email,
+                    CreatedAt = DateTime.UtcNow,
+                    WriteRevision = Guid.NewGuid()
+                };
+                IdentityResult result;
+                try
+                {
+                    result = await userManager.CreateAsync(user, request.Password);
+                }
+                catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+                { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "UserNameIndex" or "EmailIndex" } provider)
+                {
+                    throw new ConflictException(provider.ConstraintName == "UserNameIndex"
+                        ? StringConstants.UsernameAlreadyInUse : StringConstants.EmailAlreadyInUse, exception);
+                }
+                if (!result.Succeeded)
+                {
+                    if (result.Errors.Any(e => e.Code == "DuplicateUserName"))
+                        throw new ConflictException(StringConstants.UsernameAlreadyInUse);
+                    if (result.Errors.Any(e => e.Code == "DuplicateEmail"))
+                        throw new ConflictException(StringConstants.EmailAlreadyInUse);
+                    if (result.Errors.Any(e => e.Code.StartsWith("Password", StringComparison.Ordinal)))
+                        throw new PasswordValidationException(result.Errors.Select(e => e.Description));
+                    if (result.Errors.Any(e => e.Code == "ConcurrencyFailure"))
+                        AccountWriteCoordinator.EnsureSucceeded(result);
+                    throw new BusinessValidationException(string.Join(" ", result.Errors.Select(e => e.Description)));
+                }
+                var membership = await userManager.AddToRoleAsync(user, AppRoles.User);
+                if (!membership.Succeeded)
+                {
+                    if (membership.Errors.Any(e => e.Code == "ConcurrencyFailure"))
+                        AccountWriteCoordinator.EnsureSucceeded(membership);
+                    throw new InvalidOperationException("Default User membership assignment failed: " +
+                        string.Join(", ", membership.Errors.Select(e => e.Code)));
+                }
+                return new AccountWriteOutcome<AuthResponse>(await GenerateAuthResponseAsync(user));
+            });
+        }
+        catch (ConflictException exception) when (exception.InnerException is DbUpdateException
+        { InnerException: PostgresException { ConstraintName: "EmailIndex" } })
+        {
+            bool duplicateName;
+            try
             {
-                if (result.Errors.Any(e => e.Code == "DuplicateUserName"))
-                    throw new ConflictException(StringConstants.UsernameAlreadyInUse);
-                if (result.Errors.Any(e => e.Code == "DuplicateEmail"))
-                    throw new ConflictException(StringConstants.EmailAlreadyInUse);
-                if (result.Errors.Any(e => e.Code.StartsWith("Password", StringComparison.Ordinal)))
-                    throw new PasswordValidationException(result.Errors.Select(e => e.Description));
-                if (result.Errors.Any(e => e.Code == "ConcurrencyFailure"))
-                    AccountWriteCoordinator.EnsureSucceeded(result);
-                throw new BusinessValidationException(string.Join(" ", result.Errors.Select(e => e.Description)));
+                var normalizedName = userManager.NormalizeName(request.UserName);
+                duplicateName = await dbContext.Users.AsNoTracking()
+                    .AnyAsync(user => user.NormalizedUserName == normalizedName);
             }
-            AccountWriteCoordinator.EnsureSucceeded(await userManager.AddToRoleAsync(user, AppRoles.User));
-            return new AccountWriteOutcome<AuthResponse>(await GenerateAuthResponseAsync(user));
-        });
+            catch (Exception)
+            {
+                throw new ConflictException(StringConstants.EmailAlreadyInUse, exception.InnerException);
+            }
+            if (duplicateName)
+                throw new ConflictException(StringConstants.UsernameAlreadyInUse, exception.InnerException);
+            throw;
+        }
     }
 
     /// <inheritdoc />

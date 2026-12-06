@@ -14,6 +14,8 @@ public sealed class MigrationTests : IntegrationTestBase
     public async Task Migrate_OnAccountCoordinationDowngrade_RejectsBeforeChangingSchemaOrAnonymousHistory()
     {
         // Arrange
+        await using (var frontier = Environment.CreateDbContext())
+            await frontier.GetService<IMigrator>().MigrateAsync("20261205220943_AccountWriteCoordination");
         var actor = await Environment.CreateActorAsync(AppRoles.User);
         using var client = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
         var historyId = Guid.NewGuid();
@@ -34,6 +36,7 @@ public sealed class MigrationTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         await using var baseline = Environment.CreateDbContext();
         var migrations = (await baseline.Database.GetAppliedMigrationsAsync()).ToArray();
+        Assert.Equal(12, migrations.Length);
         var users = await baseline.Users.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
         var availability = await baseline.AdminAvailability.AsNoTracking().SingleAsync();
         var history = await baseline.UserBans.AsNoTracking().SingleAsync(x => x.Id == historyId);
@@ -51,7 +54,7 @@ public sealed class MigrationTests : IntegrationTestBase
         // Assert
         await using var db = Environment.CreateDbContext();
         Assert.Equal(migrations, await db.Database.GetAppliedMigrationsAsync());
-        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+        Assert.Equal("20261205221403_UniqueNormalizedEmail", Assert.Single(await db.Database.GetPendingMigrationsAsync()));
         var after = await db.Users.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
         Assert.Equal(users.Select(x => x.Id), after.Select(x => x.Id));
         Assert.Equal(users.Select(x => x.WriteRevision), after.Select(x => x.WriteRevision));
@@ -82,7 +85,8 @@ public sealed class MigrationTests : IntegrationTestBase
         var seed = await baseline.Users.AsNoTracking().SingleAsync();
         var roles = await baseline.Roles.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
         var migrations = (await baseline.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.Equal(12, migrations.Length);
+        Assert.Equal(13, migrations.Length);
+        Assert.False(baseline.Database.HasPendingModelChanges());
         Assert.Empty(await baseline.Database.GetPendingMigrationsAsync());
         Assert.Equal(3, roles.Count);
         Assert.Single(await baseline.UserRoles.AsNoTracking().ToListAsync());
@@ -119,7 +123,7 @@ public sealed class EmptyDatabaseStartupTests : IntegrationTestBase
         Environment.PrepareDatabase = async db =>
         {
             Assert.Empty(await db.Database.GetAppliedMigrationsAsync());
-            Assert.Equal(12, (await db.Database.GetPendingMigrationsAsync()).Count());
+            Assert.Equal(13, (await db.Database.GetPendingMigrationsAsync()).Count());
             _verifiedEmpty = true;
         };
     }
@@ -137,7 +141,7 @@ public sealed class EmptyDatabaseStartupTests : IntegrationTestBase
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Unauthorized);
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(12, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(13, (await db.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.Single(await db.Users.AsNoTracking().ToListAsync());
         Assert.Equal(3, await db.Roles.CountAsync());
@@ -176,7 +180,7 @@ public sealed class UpgradeStartupTests : IntegrationTestBase
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Unauthorized);
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(12, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(13, (await db.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.Single(await db.Users.AsNoTracking().ToListAsync());
         Assert.Equal(3, await db.Roles.CountAsync());
