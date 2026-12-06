@@ -57,6 +57,7 @@ public static class StringConstants
     public const string SupersededByNewBan = "Superseded by new ban.";
 
     // User deletion
+    public const string DeletedUser = "deleted user";
     public const string CannotDeleteSelf = "You cannot delete your own account.";
     public const string UserAlreadyDeleted = "User is already deleted.";
 }

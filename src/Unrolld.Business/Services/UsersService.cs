@@ -6,6 +6,7 @@ using Unrolld.Business.Exceptions;
 using Unrolld.Business.Helpers;
 using Unrolld.Business.Interfaces;
 using Unrolld.Business.Mappers;
+using Unrolld.Business.Models.Auth;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Users;
 using Unrolld.Data;
@@ -19,7 +20,12 @@ public class UsersService(
     IAuthContext authContext,
     ILogger<UsersService> logger) : IUsersService
 {
-    private static readonly SortMap<AppUser> SortMap =
+    private static readonly SortMap<AppUser> OrdinarySortMap =
+        new SortMap<AppUser>(nameof(AppUser.UserName), SortDirection.Asc, u => u.Id)
+            .Add(nameof(AppUser.UserName), u => u.UserName!)
+            .Add(nameof(AppUser.CreatedAt), u => u.CreatedAt);
+
+    private static readonly SortMap<AppUser> StaffSortMap =
         new SortMap<AppUser>(nameof(AppUser.UserName), SortDirection.Asc, u => u.Id)
             .Add(nameof(AppUser.UserName), u => u.UserName!)
             .Add(nameof(AppUser.Email), u => u.Email!)
@@ -28,29 +34,61 @@ public class UsersService(
     /// <inheritdoc />
     public async Task<PagedResponse<UserResponse>> QueryAsync(UserQueryRequest request, CancellationToken ct = default)
     {
+        _ = authContext.GetUserIdOrThrow();
+        if (!authContext.HasRole(AppRoles.Admin) && !authContext.HasRole(AppRoles.Moderator)
+            && !authContext.HasRole(AppRoles.User))
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
         RequestValidationHelper.Validate(request);
-        logger.LogDebug("Querying users");
+        logger.LogDebug("Querying ordinary users");
+        var query = dbContext.Users.AsNoTracking().Where(u => u.DeletedAt == null);
+        if (PostgresLikePattern.ForLiteralSubstring(request.Search) is { } pattern)
+            query = query.Where(u => EF.Functions.ILike(u.UserName!, pattern, PostgresLikePattern.EscapeCharacter));
+
+        var result = await query.Select(u => new AppUser
+        {
+            Id = u.Id,
+            UserName = u.UserName,
+            CreatedAt = u.CreatedAt,
+        }).ToPagedResponseAsync(request, OrdinarySortMap, u => u.ToResponse(), ct);
+        logger.LogDebug("Retrieved {Count} of {Total} ordinary users", result.Items.Count, result.TotalCount);
+        return result;
+    }
+
+    /// <inheritdoc />
+    public async Task<PagedResponse<StaffUserResponse>> QueryStaffAsync(StaffUserQueryRequest request, CancellationToken ct = default)
+    {
+        _ = authContext.GetUserIdOrThrow();
+        if (!authContext.HasRole(AppRoles.Admin) && !authContext.HasRole(AppRoles.Moderator))
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
+        RequestValidationHelper.Validate(request);
+        logger.LogDebug("Querying staff users");
         var now = DateTime.UtcNow;
-        IQueryable<AppUser> query = dbContext.Users
-            .AsNoTracking()
-            .Include(u => u.UserRoles)
-            .ThenInclude(ur => ur.Role);
+        bool deletedOnly = request.IsDeleted == true;
+        IQueryable<AppUser> query = deletedOnly
+            ? dbContext.Users.AsNoTracking().Where(u => u.DeletedAt != null).Select(u => new AppUser
+            {
+                Id = u.Id,
+                UserName = StringConstants.DeletedUser,
+                Email = null,
+                CreatedAt = u.CreatedAt,
+                DeletedAt = u.DeletedAt,
+            })
+            : dbContext.Users.AsNoTracking().Where(u => u.DeletedAt == null)
+                .Include(u => u.UserRoles).ThenInclude(ur => ur.Role);
 
         if (PostgresLikePattern.ForLiteralSubstring(request.Search) is { } pattern)
             query = query.Where(u => EF.Functions.ILike(u.UserName!, pattern, PostgresLikePattern.EscapeCharacter)
                 || EF.Functions.ILike(u.Email!, pattern, PostgresLikePattern.EscapeCharacter));
 
         if (!string.IsNullOrWhiteSpace(request.Role))
-            query = query.Where(u => u.UserRoles.Any(ur => ur.Role.Name == request.Role));
+            query = deletedOnly
+                ? query.Where(u => false)
+                : query.Where(u => u.UserRoles.Any(ur => ur.Role.Name == request.Role));
 
         if (request.IsBanned is { } isBanned)
             query = query.Where(u => dbContext.UserBans.Active(now).Any(b => b.UserId == u.Id) == isBanned);
 
-        query = request.IsDeleted is { } isDeleted
-            ? query.Where(u => u.DeletedAt != null == isDeleted)
-            : query.Where(u => u.DeletedAt == null);
-
-        var page = await query.ToPagedResponseAsync(request, SortMap, u => u, ct);
+        var page = await query.ToPagedResponseAsync(request, StaffSortMap, u => u, ct);
         var userIds = page.Items.Select(u => u.Id).ToList();
 
         var bannedUserIds = request.IsBanned switch
@@ -66,18 +104,17 @@ public class UsersService(
                 .ToHashSet(),
         };
 
-        var result = new PagedResponse<UserResponse>
+        var result = new PagedResponse<StaffUserResponse>
         {
             Items = page.Items
-                .Select(u => u.ToResponse(bannedUserIds.Contains(u.Id)))
+                .Select(u => u.ToStaffResponse(bannedUserIds.Contains(u.Id)))
                 .ToList(),
             Page = page.Page,
             PageSize = page.PageSize,
             TotalCount = page.TotalCount,
         };
 
-        if (logger.IsEnabled(LogLevel.Debug))
-            logger.LogDebug("Retrieved {Count} of {Total} users", result.Items.Count, result.TotalCount);
+        logger.LogDebug("Retrieved {Count} of {Total} users", result.Items.Count, result.TotalCount);
         return result;
     }
 

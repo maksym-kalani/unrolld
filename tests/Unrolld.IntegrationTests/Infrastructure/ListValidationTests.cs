@@ -17,13 +17,13 @@ public sealed class ListValidationTests : IntegrationTestBase
         {
             var data = new TheoryData<string, string>();
             string[] common = ["Page=invalid", "Page=0", "Page=-1", "PageSize=0", "PageSize=101", "SortDirection=99", "SortDirection=invalid&SortBy=", "SortBy=%00", "SortBy=unknown", "SortBy=%20CreatedAt%20", "Page=2147483647&PageSize=100"];
-            foreach (string route in new[] { "users", "bans" })
+            foreach (string route in new[] { "users/staff", "bans" })
                 foreach (string query in common)
                     data.Add(route, query);
-            data.Add("users", "Search=%00");
-            data.Add("users", "Role=%00");
-            data.Add("users", "IsBanned=invalid");
-            data.Add("users", "IsDeleted=invalid");
+            data.Add("users/staff", "Search=%00");
+            data.Add("users/staff", "Role=%00");
+            data.Add("users/staff", "IsBanned=invalid");
+            data.Add("users/staff", "IsDeleted=invalid");
             data.Add("bans", "TargetUserId=%00");
             data.Add("bans", "IssuerUserId=%00");
             data.Add("bans", "ActiveOnly=invalid");
@@ -70,7 +70,7 @@ public sealed class ListValidationTests : IntegrationTestBase
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
 
         // Act
-        using var response = await staff.GetAsync($"/api/users?{field}={new string('x', length)}");
+        using var response = await staff.GetAsync($"/api/users/staff?{field}={new string('x', length)}");
 
         // Assert
         Assert.Equal(expected, response.StatusCode);

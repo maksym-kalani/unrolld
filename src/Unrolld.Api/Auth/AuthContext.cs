@@ -9,4 +9,9 @@ public class AuthContext(IHttpContextAccessor httpContextAccessor) : IAuthContex
     /// <inheritdoc />
     public string? UserId =>
         httpContextAccessor.HttpContext?.User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+
+    /// <inheritdoc />
+    public bool HasRole(string role) =>
+        httpContextAccessor.HttpContext?.User is { Identity.IsAuthenticated: true } principal
+        && principal.IsInRole(role);
 }

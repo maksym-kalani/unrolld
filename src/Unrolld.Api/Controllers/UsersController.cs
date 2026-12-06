@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Unrolld.Api.Filters;
 using Unrolld.Business.Interfaces;
 using Unrolld.Business.Models.Auth;
 using Unrolld.Business.Models.Common;
@@ -13,9 +14,17 @@ namespace Unrolld.Controllers;
 public class UsersController(IUsersService service) : ControllerBase
 {
     [HttpGet]
+    [TypeFilter(typeof(OrdinaryDirectoryQueryFilter))]
     public async Task<ActionResult<PagedResponse<UserResponse>>> Query([FromQuery] UserQueryRequest request, CancellationToken ct)
     {
         return await service.QueryAsync(request, ct);
+    }
+
+    [HttpGet("staff")]
+    [Authorize(Policy = AppPolicies.RequireModerator)]
+    public async Task<ActionResult<PagedResponse<StaffUserResponse>>> QueryStaff([FromQuery] StaffUserQueryRequest request, CancellationToken ct)
+    {
+        return await service.QueryStaffAsync(request, ct);
     }
 
     [HttpDelete("{id}")]

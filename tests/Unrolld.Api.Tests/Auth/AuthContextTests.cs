@@ -16,6 +16,35 @@ public class AuthContextTests
         sut = new AuthContext(_httpContextAccessor);
     }
 
+    [Theory]
+    [InlineData("Admin", "Admin", true, true)]
+    [InlineData("Moderator", "Moderator", true, true)]
+    [InlineData("User", "Admin", true, false)]
+    [InlineData("admin", "Admin", true, false)]
+    [InlineData("Admin", "Admin", false, false)]
+    public void HasRole_OnPrincipal_RequiresAuthenticatedExactRole(
+        string claimRole, string requestedRole, bool authenticated, bool expected)
+    {
+        // Arrange
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Role, claimRole)],
+            authenticated ? "Bearer" : null);
+        _httpContextAccessor.HttpContext.Returns(
+            new DefaultHttpContext { User = new ClaimsPrincipal(identity) });
+
+        // Act
+        bool result = sut.HasRole(requestedRole);
+
+        // Assert
+        Assert.Equal(expected, result);
+    }
+
+    [Fact]
+    public void HasRole_OnMissingContext_ReturnsFalse()
+    {
+        // Act & Assert
+        Assert.False(sut.HasRole("Admin"));
+    }
+
     [Fact]
     public void UserId_OnSubjectClaim_ReturnsClaimValue()
     {
