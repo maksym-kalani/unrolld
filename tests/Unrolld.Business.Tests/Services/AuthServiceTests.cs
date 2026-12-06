@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Unrolld.Business.Configuration;
@@ -33,6 +35,9 @@ public sealed class AuthServiceTests
         signInManager = Substitute.For<SignInManager<AppUser>>(userManager, Substitute.For<IHttpContextAccessor>(),
             Substitute.For<IUserClaimsPrincipalFactory<AppUser>>(), null, null, null, null);
         var context = Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>());
+        var database = Substitute.For<DatabaseFacade>(context);
+        context.Database.Returns(database);
+        database.BeginTransactionAsync(Arg.Any<CancellationToken>()).Returns(Substitute.For<IDbContextTransaction>());
         sut = new AuthService(userManager, signInManager, context, Options.Create(new JwtSettings()), notifications, authContext);
     }
 
@@ -89,6 +94,23 @@ public sealed class AuthServiceTests
 
         // Assert
         Assert.Equal(isUserName ? StringConstants.UsernameAlreadyInUse : StringConstants.EmailAlreadyInUse, error.Message);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_OnBothIdentityConflicts_PreservesUsernamePrecedence()
+    {
+        // Arrange
+        userManager.CreateAsync(Arg.Any<AppUser>(), Password).Returns(IdentityResult.Failed(
+            new IdentityError { Code = "DuplicateEmail", Description = "Duplicate email" },
+            new IdentityError { Code = "DuplicateUserName", Description = "Duplicate name" }));
+        var request = new RegisterRequest { UserName = UserName, Email = Email, Password = Password };
+
+        // Act
+        var error = await Assert.ThrowsAsync<ConflictException>(() => sut.RegisterAsync(request));
+
+        // Assert
+        Assert.Equal(StringConstants.UsernameAlreadyInUse, error.Message);
+        await userManager.DidNotReceive().AddToRoleAsync(Arg.Any<AppUser>(), Arg.Any<string>());
     }
 
     [Fact]

@@ -8,7 +8,8 @@ namespace Unrolld.Business.Interfaces;
 public interface IAuthService
 {
     /// <summary>
-    /// Creates an account and issues access and refresh tokens.
+    /// Creates an account, User membership, and credentials in one transaction.
+    /// Returns credentials only after the transaction commits.
     /// </summary>
     /// <param name="request">The account details and password.</param>
     /// <returns>The issued tokens and access-token expiry time.</returns>

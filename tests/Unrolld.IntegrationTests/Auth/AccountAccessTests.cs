@@ -6,8 +6,14 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Npgsql;
+using Unrolld.Business.Exceptions;
 using Unrolld.Business.Models.Auth;
 using Unrolld.Data.Entities;
 using Xunit;
@@ -65,6 +71,14 @@ public sealed class AccountAccessTests : IntegrationTestBase
         using var bearer = Environment.CreateBearerClient(auth);
         using var read = await bearer.GetAsync("/api/game-systems");
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        using var refresh = await client.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest
+        {
+            RefreshToken = auth.RefreshToken
+        });
+        Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
+        var renewed = await refresh.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.NotNull(renewed);
+        Assert.NotEqual(auth.RefreshToken, renewed.RefreshToken);
     }
 
     [Theory]
@@ -97,18 +111,46 @@ public sealed class AccountAccessTests : IntegrationTestBase
         Assert.Empty(await db.RefreshTokens.AsNoTracking().ToListAsync());
     }
 
-    [Fact]
-    public async Task Register_OnConcurrentNormalizedName_MapsUniqueIndexConflict()
+    [Theory]
+    [InlineData("username", false)]
+    [InlineData("email", false)]
+    [InlineData("both", false)]
+    [InlineData("both", true)]
+    public async Task Register_OnConcurrentNormalizedIdentity_MapsDistinctUniqueConflict(string duplicate, bool emailIndexFirst)
     {
         // Arrange
+        if (emailIndexFirst)
+        {
+            await using var schema = Environment.CreateDbContext();
+            MigrationOperation[] operations =
+            [
+                new DropIndexOperation { Name = "UserNameIndex", Table = "AspNetUsers" },
+                new CreateIndexOperation
+                {
+                    Name = "UserNameIndex", Table = "AspNetUsers", Columns = ["NormalizedUserName"], IsUnique = true
+                }
+            ];
+            var commands = schema.GetService<IMigrationsSqlGenerator>().Generate(operations);
+            await schema.GetService<IMigrationCommandExecutor>().ExecuteNonQueryAsync(
+                commands, schema.GetService<IRelationalConnection>());
+        }
         var request = Registration();
         var alternate = Registration();
-        alternate.UserName = request.UserName.ToUpperInvariant();
+        if (duplicate is "username" or "both")
+            alternate.UserName = request.UserName.ToUpperInvariant();
+        if (duplicate is "email" or "both")
+            alternate.Email = request.Email.ToUpperInvariant();
         using var leftClient = Environment.CreateClient();
         using var rightClient = Environment.CreateClient();
         var gate = new AsyncGate(2);
-        _save.BeforeSave = db => db.ChangeTracker.Entries<AppUser>().Any(x => x.State == EntityState.Added)
-            ? gate.EnterAsync() : Task.CompletedTask;
+        int arrivals = 0;
+        _save.BeforeSave = db =>
+        {
+            if (!db.ChangeTracker.Entries<AppUser>().Any(x => x.State == EntityState.Added))
+                return Task.CompletedTask;
+            Interlocked.Increment(ref arrivals);
+            return gate.EnterAsync();
+        };
 
         // Act
         var left = leftClient.PostAsJsonAsync("/api/auth/register", request);
@@ -116,6 +158,7 @@ public sealed class AccountAccessTests : IntegrationTestBase
         try
         {
             await gate.Arrived;
+            Assert.Equal(2, Volatile.Read(ref arrivals));
             Assert.False(left.IsCompleted);
             Assert.False(right.IsCompleted);
         }
@@ -131,9 +174,27 @@ public sealed class AccountAccessTests : IntegrationTestBase
         var conflict = first.StatusCode == HttpStatusCode.Conflict ? first : second;
         Assert.Equal(HttpStatusCode.Created, success.StatusCode);
         await HttpAssert.ProblemAsync(conflict, HttpStatusCode.Conflict);
+        string body = await conflict.Content.ReadAsStringAsync();
+        Assert.Contains(duplicate == "email" ? "Email is already in use." : "Username is already in use.", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("23505", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Index", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Npgsql", body, StringComparison.Ordinal);
+        Assert.Contains(Environment.Logs.Entries, entry => entry.Exception is ConflictException
+        {
+            InnerException: DbUpdateException
+            {
+                InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } provider
+            }
+        } && provider.ConstraintName == (duplicate == "email" || emailIndexFirst ? "EmailIndex" : "UserNameIndex"));
         await using var db = Environment.CreateDbContext();
         string normalizedName = request.UserName.ToUpperInvariant();
-        var user = await db.Users.AsNoTracking().SingleAsync(x => x.NormalizedUserName == normalizedName);
+        string normalizedEmail = request.Email.ToUpperInvariant();
+        var user = duplicate == "email"
+            ? await db.Users.AsNoTracking().SingleAsync(x => x.NormalizedEmail == normalizedEmail)
+            : await db.Users.AsNoTracking().SingleAsync(x => x.NormalizedUserName == normalizedName);
+        Assert.Equal(2, await db.Users.CountAsync());
+        Assert.Equal(2, await db.UserRoles.CountAsync());
+        Assert.Single(await db.RefreshTokens.AsNoTracking().ToListAsync());
         Assert.Single(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == user.Id).ToListAsync());
         Assert.Single(await db.UserRoles.AsNoTracking().Where(x => x.UserId == user.Id).ToListAsync());
     }

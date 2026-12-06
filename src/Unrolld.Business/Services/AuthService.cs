@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 using Unrolld.Business.Configuration;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
@@ -40,7 +41,22 @@ public class AuthService(
             CreatedAt = DateTime.UtcNow
         };
 
-        var result = await userManager.CreateAsync(user, request.Password);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        IdentityResult result;
+        try
+        {
+            result = await userManager.CreateAsync(user, request.Password);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+        { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "UserNameIndex" or "EmailIndex" } provider)
+        {
+            await transaction.RollbackAsync();
+            bool duplicateName = provider.ConstraintName == "UserNameIndex" ||
+                await dbContext.Users.AsNoTracking().AnyAsync(u => u.NormalizedUserName == user.NormalizedUserName);
+            throw new ConflictException(duplicateName
+                ? StringConstants.UsernameAlreadyInUse
+                : StringConstants.EmailAlreadyInUse, exception);
+        }
         if (!result.Succeeded)
         {
             if (result.Errors.Any(e => e.Code == "DuplicateUserName"))
@@ -56,9 +72,14 @@ public class AuthService(
             throw new BusinessValidationException(string.Join(" ", result.Errors.Select(e => e.Description)));
         }
 
-        await userManager.AddToRoleAsync(user, AppRoles.User);
+        var membership = await userManager.AddToRoleAsync(user, AppRoles.User);
+        if (!membership.Succeeded)
+            throw new InvalidOperationException("Default User membership assignment failed: " +
+                string.Join(", ", membership.Errors.Select(e => e.Code)));
 
-        return await GenerateAuthResponseAsync(user);
+        var response = await GenerateAuthResponseAsync(user);
+        await transaction.CommitAsync();
+        return response;
     }
 
     /// <inheritdoc />
