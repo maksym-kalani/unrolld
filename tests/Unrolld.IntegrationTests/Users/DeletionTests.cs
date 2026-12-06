@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Unrolld.Business.Models.Auth;
 using Unrolld.Data.Entities;
-using Unrolld.IntegrationTests.Auth;
 using Xunit;
 
 namespace Unrolld.IntegrationTests.Users;
@@ -51,29 +50,17 @@ public sealed class DeletionTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         await using (var db = Environment.CreateDbContext())
         {
-            var user = await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
-            Assert.NotNull(user.DeletedAt);
-            Assert.Null(user.PasswordHash);
-            Assert.Null(user.PhoneNumber);
-            Assert.False(user.PhoneNumberConfirmed);
-            Assert.False(user.TwoFactorEnabled);
-            Assert.True(user.LockoutEnabled);
-            Assert.NotNull(user.LockoutEnd);
+            Assert.False(await db.Users.AsNoTracking().AnyAsync(x => x.Id == target.Id));
             Assert.Empty(await db.UserRoles.AsNoTracking().Where(x => x.UserId == target.Id).ToListAsync());
             var credentials = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == target.Id).ToListAsync();
-            Assert.Equal(2, credentials.Count);
-            Assert.True(credentials.Select(x => x.Token).ToHashSet().SetEquals(
-                new[] { AccountAccessTests.Hash(auth.RefreshToken), AccountAccessTests.Hash(secondAuth.RefreshToken) }));
-            Assert.All(credentials, token =>
-            {
-                Assert.NotNull(token.RevokedAt);
-                Assert.Equal(RevokeReason.SecurityRevocation, token.RevokeReason);
-            });
+            Assert.Empty(credentials);
             Assert.Null((await db.RefreshTokens.AsNoTracking().SingleAsync(x => x.UserId == other.Id)).RevokedAt);
             var system = await db.GameSystems.AsNoTracking().SingleAsync();
             Assert.Equal("retained", system.Name);
             Assert.Equal("unchanged resource content", system.Description);
-            Assert.Equal("unchanged moderation text", (await db.UserBans.AsNoTracking().SingleAsync()).Reason);
+            var retainedBan = await db.UserBans.AsNoTracking().SingleAsync();
+            Assert.Equal("unchanged moderation text", retainedBan.Reason);
+            Assert.Null(retainedBan.UserId);
         }
         using var anonymous = Environment.CreateClient();
         foreach (var credential in new[] { auth, secondAuth })
@@ -90,7 +77,7 @@ public sealed class DeletionTests : IntegrationTestBase
         using var login = await anonymous.PostAsJsonAsync("/api/auth/login", new LoginRequest { UserName = target.UserName, Password = target.Password });
         await HttpAssert.ProblemAsync(login, HttpStatusCode.Unauthorized);
         using var repeated = await admin.DeleteAsync("/api/users/" + target.Id);
-        await HttpAssert.ProblemAsync(repeated, HttpStatusCode.Conflict);
+        await HttpAssert.ProblemAsync(repeated, HttpStatusCode.NotFound);
     }
 
     [Theory]
@@ -135,29 +122,18 @@ public sealed class DeletionTests : IntegrationTestBase
     [InlineData("identity")]
     [InlineData("credential")]
     [InlineData("commit")]
-    [InlineData("collision")]
     public async Task Delete_OnMultiwriteFailure_RollsBackEarlierIdentityAndCredentialChanges(string failure)
     {
         // Arrange
         var target = await Environment.CreateActorAsync("User");
         var auth = await Environment.LoginAsync(target);
         using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
-        if (failure == "collision")
-        {
-            var collision = await Environment.CreateActorAsync("User");
-            await Environment.WithIdentityAsync(async manager =>
-            {
-                var user = await manager.FindByIdAsync(collision.Id);
-                Assert.NotNull(user);
-                Assert.True((await manager.SetUserNameAsync(user, "deleted-user-" + target.Id)).Succeeded);
-            });
-        }
         await using var baseline = Environment.CreateDbContext();
         var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
         _save.BeforeSave = db =>
         {
-            bool identity = failure == "identity" && db.ChangeTracker.Entries<AppUser>().Any(x => x.Entity.DeletedAt is not null);
-            bool credential = failure == "credential" && db.ChangeTracker.Entries<RefreshToken>().Any(x => x.State == EntityState.Modified);
+            bool identity = failure == "identity" && db.ChangeTracker.Entries<AppUser>().Any(x => x.State == EntityState.Deleted);
+            bool credential = failure == "credential" && db.ChangeTracker.Entries<RefreshToken>().Any(x => x.State == EntityState.Deleted);
             if (identity || credential)
                 throw new InvalidOperationException("injected-deletion-write-failure");
             return Task.CompletedTask;
@@ -170,13 +146,39 @@ public sealed class DeletionTests : IntegrationTestBase
         _commit.Fail = false;
 
         // Assert
-        await HttpAssert.ProblemAsync(response, failure == "collision" ? HttpStatusCode.BadRequest : HttpStatusCode.InternalServerError);
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.InternalServerError);
         await AssertUnchangedAsync(target, before);
         await using var db = Environment.CreateDbContext();
         Assert.Null((await db.RefreshTokens.AsNoTracking().SingleAsync(x => x.UserId == target.Id)).RevokedAt);
         using var oldClient = Environment.CreateBearerClient(auth);
         using var read = await oldClient.GetAsync("/api/game-systems");
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_OnLegacyReplacementNameCollision_PreservesOtherAccountWithoutAllocatingTombstone()
+    {
+        // Arrange
+        var target = await Environment.CreateActorAsync("User");
+        var other = await Environment.CreateActorAsync("User");
+        await Environment.WithIdentityAsync(async manager =>
+        {
+            var user = await manager.FindByIdAsync(other.Id);
+            Assert.NotNull(user);
+            Assert.True((await manager.SetUserNameAsync(user, "deleted-user-" + target.Id)).Succeeded);
+        });
+        using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
+
+        // Act
+        using var response = await admin.DeleteAsync("/api/users/" + target.Id);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        await using var db = Environment.CreateDbContext();
+        Assert.False(await db.Users.AsNoTracking().AnyAsync(x => x.Id == target.Id));
+        var retained = await db.Users.AsNoTracking().SingleAsync(x => x.Id == other.Id);
+        Assert.Equal("deleted-user-" + target.Id, retained.UserName);
+        Assert.Equal(other.Email, retained.Email);
     }
 
     private async Task AssertUnchangedAsync(TestActor actor, AppUser before)
@@ -190,6 +192,7 @@ public sealed class DeletionTests : IntegrationTestBase
         Assert.True(before.PasswordHash == after.PasswordHash);
         Assert.True(before.SecurityStamp == after.SecurityStamp);
         Assert.Equal(before.LockoutEnd, after.LockoutEnd);
+        Assert.Equal(before.WriteRevision, after.WriteRevision);
         Assert.Null(after.DeletedAt);
         Assert.Single(await db.UserRoles.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync());
     }

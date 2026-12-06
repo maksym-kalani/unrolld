@@ -21,7 +21,7 @@ public class UserBanConfiguration : IEntityTypeConfiguration<UserBan>
         builder.HasOne(b => b.User)
             .WithMany()
             .HasForeignKey(b => b.UserId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.SetNull);
 
         builder.HasOne(b => b.BannedByUser)
             .WithMany()

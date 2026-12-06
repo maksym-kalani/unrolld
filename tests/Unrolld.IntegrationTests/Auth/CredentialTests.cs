@@ -115,6 +115,7 @@ public sealed class CredentialTests : IntegrationTestBase
             var user = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
             Assert.True(userBefore.PasswordHash == user.PasswordHash);
             Assert.True(userBefore.SecurityStamp == user.SecurityStamp);
+            Assert.Equal(userBefore.WriteRevision, user.WriteRevision);
         }
         using var retry = await client.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = auth.RefreshToken });
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
