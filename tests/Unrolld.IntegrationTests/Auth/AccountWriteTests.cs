@@ -185,7 +185,7 @@ public sealed class AccountWriteTests : IntegrationTestBase
         _commit.BeforeCommit = null;
 
         // Assert
-        Assert.Equal(3, commits);
+        Assert.Equal(operation == "refresh" ? 4 : 3, commits);
         Assert.Equal(operation switch
         {
             "failed-login" => HttpStatusCode.Unauthorized,

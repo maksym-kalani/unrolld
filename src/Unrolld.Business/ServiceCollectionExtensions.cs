@@ -13,6 +13,7 @@ public static class ServiceCollectionExtensions
         services.Configure<JwtSettings>(configuration.GetSection(JwtSettings.SectionName));
         services.AddScoped<IGameSystemService, GameSystemService>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddSingleton(TimeProvider.System);
         services.AddScoped<IBansService, BansService>();
         services.AddScoped<IUsersService, UsersService>();
         services.AddScoped<IAccountWriteCoordinator, AccountWriteCoordinator>();

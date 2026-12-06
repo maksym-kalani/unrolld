@@ -3,9 +3,11 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Unrolld.Api.Auth;
 using Unrolld.Business.Constants;
+using Unrolld.Data;
 using Unrolld.Data.Entities;
 
 namespace Unrolld.Api.Tests.Auth;
@@ -14,7 +16,8 @@ public sealed class ProblemDetailsJwtBearerEventsTests
 {
     private static readonly AuthenticationScheme Scheme = new("Bearer", null, typeof(JwtBearerHandler));
     private readonly ProblemDetailsJwtBearerEvents sut = new(Substitute.For<UserManager<AppUser>>(
-        Substitute.For<IUserStore<AppUser>>(), null, null, null, null, null, null, null, null));
+        Substitute.For<IUserStore<AppUser>>(), null, null, null, null, null, null, null, null),
+        Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>()));
 
     [Fact]
     public async Task Challenge_OnAuthenticationFailure_WritesSafeUnauthorizedProblem()
