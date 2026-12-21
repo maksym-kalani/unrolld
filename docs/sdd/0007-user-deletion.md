@@ -1,20 +1,21 @@
 # User deletion — SDD 0007
 
 - Feature: `user-deletion`
-- Status: Approved baseline; logging revision draft.
+- Status: Approved baseline and account ID revisions; logging revision in draft.
+- Approved visible account ID revision: Draft Git blob `32919035b114d8181e5b5b82825871001fff663a`, approved by the user.
+- Approved internal account ID revision: Draft Git blob `33b080f6590d464e89ab9ecfb85497f8c321444e`, approved by the user.
 - Approved baseline: Draft Git blob `388711045fd81aaf78493443634b3a0220df1b93`, approved by the user under REVIEW-01.
 - PRD: [User deletion PRD](../prd/0006-user-deletion.md)
-- PRD source revision: Approved PRD Git blob `903927369d20bbf5aaa11ea6fc1c624b93e9f7a5`.
-- Codebase inspected at: `4e76979d3fb6b8e6a7effe6363ae4258407d0809`
+- PRD source revision: Approved PRD Git blob `ed15b7a2eae385f0a36f060da75990dce1f2fcbf`.
+- Codebase inspected at: `4e76979` (baseline), `a5ae1785907a15242db491b56bcaf7efb0b5de0e` (internal account IDs).
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [Account access](0002-account-access.md); [Role administration](0003-role-administration.md); [API infrastructure](0010-api-infrastructure.md); [User discovery](0006-user-discovery.md); [User moderation](0008-user-moderation.md).
 
 ## Context and constraints
 
-This document defines administrative deletion and new self-service deletion from confirmed register answers.
-[USER-01 through USER-04](../specification-review.md#user-discovery-and-deletion) replace the earlier selected-field scrub and self-deletion refusal.
-The target removes all account PII and former-identity links while retaining reviews and all created or associated resources.
-It does not inspect retained content for PII or define log and backup retention.
-The user approved this question-free document under REVIEW-01. This revision authorizes documentation only, not implementation, migrations, or tests.
+Administrative deletion and self-service deletion keep the original account ID and all internal references in retained records.
+Deletion removes all other account PII and prevents further access.
+Authorized readers still see the original account ID. Username fields show the stored replacement, not the former username.
+Deletion does not inspect retained content for PII or define log and backup retention.
 
 ### Current-code evidence
 
@@ -33,30 +34,32 @@ The current transaction does not establish coordination with other account trans
 
 | Decision | Rationale and trade-offs | User-confirmed answer or explicitly adopted source |
 |---|---|---|
-| Remove all account PII and former-identity links. | Masking a few fields cannot satisfy deletion privacy. Resources must survive without identifying account attribution. | USER-01, USER-02; DEC-27 and DEC-28. |
+| Keep `AppUser.Id` and all internal account references in retained records. | Foreign keys stay valid without a replacement account. The ID can still link records internally. | [PRD 0006, rules 8 and 12–14](../prd/0006-user-deletion.md#business-rules). |
+| Keep visible IDs and assign a unique username at deletion. | Readers can still link records by ID. The replacement does not contain former profile details. | PRD 0006, AC-04 and AC-07–08. |
+| Use eight random lowercase letters or digits. Allow three attempts. | The unique index prevents duplicate names even when requests overlap. | The user selected the suffix and retry limit. |
+| Clear email after the last Identity operation. | Identity requires an email during validation. Active account validation stays unchanged. | The user selected a final tracked write in the deletion transaction. |
 | Keep content, logs, and backups outside account-field cleanup. | The selected scope excludes content inspection and specifies no log or backup retention period. | USER-02 full answer. |
 | Reject administrative deletion of any Admin target. | Additional User or Moderator memberships do not make an Admin eligible. | USER-03; DEC-29. |
 | Add authenticated self-service deletion for every recognized role. | The authenticated actor supplies the only self-service target. Restoration remains excluded. | USER-04; DEC-30. |
 | Coordinate the last working Admin across accounts. | Per-target version checks cannot prevent two Admins from deleting different accounts concurrently. | USER-04 and TECH-04. |
 | Use EF optimistic state with bounded retries. | Every conflicting writer participates. Handwritten SQL and independent session storage are not approved. | TECH-01 and TECH-04. |
-| Commit related changes atomically. | Partial Identity cleanup, revocation, or attribution rewriting would violate the target. Replacement names cannot collide. | TECH-15. |
+| Commit related changes atomically. | Identity cleanup, access revocation, and the deletion marker must commit together. Replacement names cannot collide. | TECH-15. |
 
 ## Components and data
 
 ### Deletion inventory and invariants
 
-The exact storage representation remains an implementation design task.
-This design does not select hard deletion, an account tombstone schema, or a fixed replacement-username format.
-The design must prove the following invariants before implementation acceptance.
+Keep the `AppUser` row and its original `Id`. Set `DeletedAt` to the UTC deletion time.
+Do not delete the row, reassign its resources, or clear participant foreign keys.
+A missing row identifies an unknown account. A non-null `DeletedAt` identifies an account that the product already deleted.
 
 | Data class | Required target invariant | Required inventory work |
 |---|---|---|
-| Account PII and normalized values | No former username, email, phone, or other identifying account value remains in live account data. | Inspect every inherited Identity field, normalized field, custom field, index, and copied account value. |
+| Account fields | Keep the original ID. Assign a unique replacement username. | Remove personal values, normalized copies, external identity links, and copied personal data. |
 | Credentials and recovery material | No usable password, authenticator key, recovery code, external login, or Identity credential remains. | Inventory claims, logins, tokens, key material, credential stores, and indirect identity references. |
-| Refresh records and security state | No usable refresh credential or retained former-identity bridge survives deletion. | Include active, expired, rotated, and previously revoked records; assess replay history without preserving a former-identity resolver. |
-| Reviews and all created or associated resources | Resources remain under their existing visibility rules; account attribution becomes exactly `deleted user`. | Inventory creator, owner, author, participant, membership, assignment, and other account relationships. |
-| Ban and administrative histories | Retain history without deleted participant IDs, old-email snapshots, or resolvable former-identity links. | Inspect target, issuer, lift actor, audit actor, audit target, and copied identity metadata. |
-| Anonymous operational records | Any retained key is non-identifying and cannot resolve to the former account ID or person. | Remove direct links, deterministic replacement identifiers, and retained mapping bridges. |
+| Refresh records and security state | No refresh credential permits access. | Check active, expired, rotated, and revoked records for credentials and copied PII. |
+| Reviews and other resources | Internal author, owner, and other account references stay unchanged. Visibility rules still apply. | Check each relationship, including reviews on hidden game systems. |
+| Bans, moderation history, and administrative audit | Keep original target, issuer, lift actor, and audit participant IDs. | Remove copied personal details, including old email addresses. Check each participant separately. |
 | Retained content | Do not inspect or edit resource content for embedded PII. | Separate account-attribution metadata from review text, reasons, descriptions, and other retained content. |
 | Logs and backups | No deletion or retention promise is invented by this operation. | Record separate operational work; apply shared secret-safe logging requirements to new requests. |
 
@@ -66,13 +69,22 @@ These are known inventory inputs, not a complete schema inventory or proof of cl
 Reviews are retained target resources even though the current context has no review entity.
 Future associated resource types must join the deletion inventory before their release.
 
-Response masking alone is insufficient. The live storage must not retain a bridge from anonymous attribution to the former account ID.
-Current `deleted-user-{user.Id}` and `deleted-{user.Id}@deleted.invalid` replacements violate that invariant.
-If storage requires replacement names, allocation must avoid former identifiers and normalized-name collisions.
-A detected collision requires a bounded safe retry or safe failure, never a partial deletion.
-The inventory must also reconcile already-deleted detection with removal of resolvable identity links.
-It must not preserve an identity-to-resource mapping merely to report repeated deletion.
-This is a storage design obligation, not approval of a particular tombstone or lookup scheme.
+### Replacement username and email
+
+Generate `deleted-user-` followed by eight random characters from `abcdefghijklmnopqrstuvwxyz0123456789`.
+Use the same stored username on subsequent reads. Do not derive the suffix from the account ID or former details.
+Reject a candidate that matches the former normalized username. Use Identity to set and normalize the new username.
+The unique `UserNameIndex` covers active and deleted accounts, including concurrent registrations.
+
+Treat Identity's duplicate username result and a PostgreSQL unique violation on `UserNameIndex` as name collisions.
+Roll back the attempt. Reload state, repeat authorization checks, and try a fresh suffix.
+Allow at most three name attempts across the operation, including the first attempt. Do not reset the shared concurrency retry budget.
+After three collisions, return 409 without partial changes. Do not classify unrelated failures as name collisions.
+
+[Identity configuration](../../src/Unrolld.Data/ServiceCollectionExtensions.cs) sets `RequireUniqueEmail` to true.
+Keep that setting for active accounts. Complete all Identity writes before clearing the deleted account's email.
+In the same transaction, set `Email` and `NormalizedEmail` to null and `EmailConfirmed` to false on the tracked account.
+Use `SaveChangesAsync` with the account concurrency check. Do not call Identity updates after clearing the email.
 
 ### Deletion flow
 
@@ -84,16 +96,14 @@ The administrative and self-service paths share one atomic deletion operation af
 4. Validate recognized roles, deletion eligibility, and administrative target restrictions.
 5. For Admin self-deletion, validate another working Admin through shared coordination.
 6. Revoke credentials and change the account security stamp within the same transaction.
-7. Remove account PII and former-identity links using the completed inventory.
-8. Rewrite retained account-attribution metadata without changing retained resource content.
-9. Remove roles, credential material, and unusable identity references.
-10. Save the account transition and any anonymous operational state atomically.
+7. Remove roles, credential material, claims, and external logins.
+8. Assign the replacement username through Identity.
+9. Remove remaining account PII except the ID, including email and copied personal fields.
+10. Save `DeletedAt` and the tracked changes without changing retained foreign keys or resource content.
 11. Commit before returning success.
 
-The final storage design determines whether a deleted marker or an anonymous replacement record remains.
-No design may cascade-delete reviews, ban history, or other created or associated resources.
-[UserBanConfiguration](../../src/Unrolld.Data/Configurations/UserBanConfiguration.cs) currently cascades hard deletion to target bans.
-A future account-row deletion must therefore change those relationships before relying on hard deletion.
+[UserBanConfiguration](../../src/Unrolld.Data/Configurations/UserBanConfiguration.cs) uses `Cascade` for the target and `SetNull` for the issuer and lift actor.
+Updating the account row avoids both effects.
 Deletion neither creates a new ban nor lifts an existing ban.
 Both later ban and lift actions reject the deleted target.
 
@@ -144,14 +154,13 @@ After a conflict, the losing attempt reloads the remaining Admin set and repeats
 If no other working Admin remains, reject with 409 before any deletion commits.
 Independent failed-password lockout and recovery rules remain unchanged; the safeguard cannot disable them to create a nominal working Admin.
 The shared state's exact entity and field inventory remain implementation details.
-Its storage must also satisfy deletion's no-former-identity-link requirement.
+This state must not contain copies of personal account details.
 
 ### Refresh tokens and access limits
 
 The target changes the security stamp and revokes all active refresh credentials atomically with deletion.
 Subsequent login, renewal, and bearer authentication after commit must fail for the deleted account.
-If storage removes the account row, a missing-account result must also reject old bearer credentials.
-Any retained anonymous operational record must not become an authenticatable replacement account.
+Reject authentication for a missing account or an account with a non-null `DeletedAt`.
 Authentication reads authoritative committed account state, without a lagging cache or replica that weakens the boundary.
 Login and refresh recheck deletion and active-ban state inside the shared account-write protocol before issuance commits.
 Concurrent issuance cannot create usable credentials after a completed deletion.
@@ -169,12 +178,11 @@ Successful permitted reset clears failed-password lockout only; it cannot clear 
 
 ### Attribution across retained histories
 
-Retained resources identify the former account exactly as `deleted user`.
-They must expose no original account ID, original account details, or resolvable former-identity link.
-This rule covers deleted targets and deleted actors in moderation and administrative histories.
-Non-deleted actors keep stable IDs and current display details, without old-email snapshots for attribution.
-History filters cannot use a former participant ID to reattach anonymous history to that person.
-Resource identifiers may remain stable if they do not retain a resolvable former-account link.
+Keep original account IDs in all existing participant ID fields, including authorized audit output and exports.
+Where a contract includes a username, return the stored replacement for each deleted participant. Never return former profile details.
+[Reviews](0016-game-system-ratings-and-reviews.md#contracts-and-access-control) return the original `authorId` without a username.
+Match existing participant ID filters against retained references, including deleted accounts. Apply the same predicates to totals and items.
+Ordinary account discovery still excludes deleted accounts. Deletion grants no new read permissions.
 Retained text can still contain PII because content inspection and rewriting are excluded.
 The operation makes no claim that copies already held by clients, logs, or backups disappear.
 
@@ -205,7 +213,7 @@ No restoration action is added.
 | Administrative caller lacks Admin, or administrative target has Admin membership | 403. |
 | Self-service caller lacks a recognized role or tries to substitute a target | 403 without changing another account. |
 | Missing target | 404. |
-| Already-deleted target, last-working-Admin safeguard, or exhausted write conflict | 409 without partial changes. |
+| Already-deleted target, last-working-Admin safeguard, three username collisions, or exhausted write conflict | 409 without partial changes. |
 | Ban or lift against deleted target | 409 through the moderation contract. |
 | Unexpected failure | 500 without internal details. |
 
@@ -218,43 +226,43 @@ No new deletion-audit product requirement or retention period is inferred from t
 ## Migration and rollout
 
 This documentation task performs no purge, migration, schema change, or production operation.
-The existing nullable `DeletedAt` migration supports only the current retained-row implementation.
-It does not establish full account-PII removal or anonymous relationships.
-Before implementation, complete the field/reference inventory and select a compliant storage transformation.
-Assess existing deterministically renamed accounts, historical Identity records, and foreign-key delete behavior.
-Any existing deleted records need the same privacy invariants as new deletions.
-Avoid deleting retained resources or introducing collision-prone replacement names during migration.
+The existing `DeletedAt` column and account key support this design. No key migration or reassignment of records is necessary.
+Check existing deleted accounts for ID-derived names, email addresses, credentials, and copies of personal data.
+Apply the same cleanup to those accounts without changing their IDs, deletion times, or retained references.
+Replace legacy ID-derived usernames once. Keep valid replacement usernames stable on later runs.
+Verify that participant IDs and filters continue to work without exposing former profile details.
 Use startup migrations under TECH-14; do not rewrite deployed migrations as if deployed data had changed.
 Log and backup work remains separate, without a selected retention schedule.
 
 ## Requirements coverage and verification
 
-The deferred checks for `US-0006-AC-01` through `US-0006-AC-12` are in [SDD 0014](0014-integration-test-policy.md#account-deletion).
-The register's earlier test results do not establish the revised deletion guarantees.
+[SDD 0014](0014-integration-test-policy.md#account-deletion) maps `US-0006-AC-01` through `US-0006-AC-12` to planned checks.
+
+| PRD criterion | Design section | Planned verification |
+|---|---|---|
+| US-0006-AC-04 | Deletion inventory and invariants. | Compare the saved ID before and after deletion. Check personal fields, normalized values, external logins, and replacement names. |
+| US-0006-AC-07 | Attribution across retained histories. | Verify unchanged resource IDs, author references, content, and visibility. Check unchanged account IDs and replacement usernames where applicable. |
+| US-0006-AC-08 | Attribution across retained histories. | Delete each participant in turn. Check that IDs, matches, totals, and text stay unchanged. Verify replacement usernames in applicable fields and exports. |
+| US-0006-AC-11 | Replacement username and email. | Force a normalized collision and a concurrent conflict. Check a new suffix, rollback after three collisions, and atomic email cleanup. |
 
 ### Existing verification evidence
 
-[UsersServiceTests](../../tests/Unrolld.Business.Tests/Services/UsersServiceTests.cs) tests the old selected-field scrub and self-deletion refusal.
-`DeleteAsync_ValidTarget_ScrubsPiiAndSetsDeletedAt` checks the deletion marker, null phone, and selected substituted Identity calls.
-It does not verify complete PII removal, exact replacement values, real password removal, or security-stamp persistence.
-Existing role-removal and refresh-revocation tests use EF InMemory and substituted `UserManager`.
-Transaction warnings are ignored, so those tests cannot prove rollback or relational constraints.
-[UsersControllerTests](../../tests/Unrolld.Api.Tests/Controllers/UsersControllerTests.cs) checks the Admin attribute and direct action forwarding.
-Those tests do not prove the full HTTP authorization or authentication pipeline.
-No existing test proves self-service deletion, cross-account Admin coordination, complete unlinking, or concurrent access cutoff.
+[UsersServiceTests](../../tests/Unrolld.Business.Tests/Services/UsersServiceTests.cs) covers invalid IDs, self-deletion refusal, missing accounts, and repeated deletion.
+[DeletionTests](../../tests/Unrolld.IntegrationTests/Users/DeletionTests.cs) reads the retained account by its original ID after administrative deletion.
+It checks selected credential changes, retained text, access denial, repeated deletion, and rollback.
+These tests do not establish complete PII removal or private attribution for every participant.
 
 ## Open questions and risks
 
-- No deletion question remains open. The user approved this question-free document under REVIEW-01.
-- The field/reference inventory and exact anonymous storage representation remain unfinished implementation design.
-- Repeated-deletion detection must not preserve a former identity-to-resource bridge.
+- The retained ID can link records to each other and to external copies of the ID. Deletion does not guarantee anonymity.
+- The inventory of personal fields and copied values is incomplete.
 - Current deletion still rejects self-service and permits peer-Admin deletion.
 - Per-account and cross-account administrative coordination are missing from the current operation.
 - The shared finite retry bound and complete writer participation require specification before implementation acceptance.
 - Current deterministic replacement values preserve linkage and can collide with existing normalized names.
 - Claims, login rows, Identity tokens, recovery material, and historic refresh rows need inventory-driven cleanup.
-- Existing hard-delete cascades can erase ban history if used without relationship changes.
-- Real Identity, PostgreSQL rollback, HTTP cutoff, and race guarantees remain unverified target behavior.
+- [UserMapper](../../src/Unrolld.Business/Mappers/UserMapper.cs) and [UserBanMapper](../../src/Unrolld.Business/Mappers/UserBanMapper.cs) can expose legacy ID-derived email addresses.
+- Concurrent access cutoff and the last working Admin safeguard still need verification.
 - Logs, backups, and embedded content remain separate scope limits, not promises of complete historical erasure.
 
 ## Implementation sequence
@@ -262,9 +270,9 @@ No existing test proves self-service deletion, cross-account Admin coordination,
 This sequence describes future dependencies, not authorization to implement them now.
 
 1. Inventory every account field, credential store, copied identity value, and resource relationship.
-2. Define compliant anonymous attribution and privacy-safe repeated-deletion detection.
+2. Preserve visible participant IDs and map stored replacement usernames where contracts include usernames.
 3. Specify the shared finite retry policy and cross-account working-Admin coordination.
 4. Add participating account, role, auth, lockout, and recovery transitions to that protocol.
 5. Define administrative and actor-derived self-service contracts without restoration.
-6. Implement atomic cleanup, stamp revocation, resource preservation, and attribution rewriting after separate authorization.
+6. Implement atomic cleanup and credential revocation without changing retained account references.
 7. Review migration safety, exact PRD binding, and final approval before release work.

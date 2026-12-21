@@ -1,11 +1,13 @@
 # User moderation — SDD 0008
 
 - Feature: `user-moderation`
-- Status: Approved baseline; logging revision draft.
+- Status: Approved baseline and account ID revisions; logging revision in draft.
+- Approved visible account ID revision: Draft Git blob `4163ffa13b86a768cccb6aeb446c72f4d08d74b8`, approved by the user.
+- Approved internal account ID revision: Draft Git blob `46e79d67f8cf802ffcbc0406f03b1780e5a81087`, approved by the user.
 - Approved baseline: Draft Git blob `78dd014a49ef116906cedd06975bfba2d27a5e6a`, approved by the user under REVIEW-01.
 - PRD: [User moderation PRD](../prd/0007-user-moderation.md)
-- PRD source revision: Approved PRD Git blob `07361f4be2448410db38af2c0f1af2261551e411`.
-- Codebase inspected at: `4e76979d3fb6b8e6a7effe6363ae4258407d0809`
+- PRD source revision: Approved PRD Git blob `54e4c25994a80b741b40a4562b489cf6f714dc8c`.
+- Codebase inspected at: `4e76979` (baseline), `a5ae178` (internal account IDs).
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [Account access](0002-account-access.md); [Role administration](0003-role-administration.md); [Shared list queries](0009-shared-list-queries.md); [API infrastructure](0010-api-infrastructure.md); [User discovery](0006-user-discovery.md); [User deletion](0007-user-deletion.md).
 
 ## Context and constraints
@@ -13,7 +15,7 @@
 This document defines the confirmed target for ban, lift, expiry, access effects, and history.
 [MOD-01 through MOD-06](../specification-review.md#moderation) replace the earlier open moderation questions.
 TECH-04 selects EF optimistic concurrency; TECH-07 and TECH-08 define list and time behavior.
-USER-01 and USER-02 apply deletion privacy to every retained participant reference.
+[PRD 0006, rules 12–14](../prd/0006-user-deletion.md#business-rules) govern internal participant references and visible attribution.
 The user approved this question-free document under REVIEW-01. No implementation, migration, test changes, or real email delivery is authorized here.
 
 ### Current-code evidence
@@ -37,7 +39,7 @@ Those source facts do not establish the selected target's concurrency, privacy, 
 | Order account transitions and keep at most one active ban. | Transactions alone cannot prevent concurrent insertions or stale target checks. | MOD-03 and TECH-04. |
 | Reject subsequent access after restriction commit. | Security-stamp revocation preserves the next-authentication boundary without cancelling running requests. | MOD-02; TECH-01. |
 | Keep current participant details and stable IDs for non-deleted accounts. | Staff can attribute actions without retaining old-email snapshots. | MOD-04. |
-| Remove identity links for deleted participants. | Staff access does not exempt history from account deletion privacy. | USER-01, USER-02, MOD-04. |
+| Keep participant IDs visible after deletion. | Staff can still filter by target and issuer without seeing former profile details. | PRD 0007, AC-13. |
 | Keep correct-password-only ban feedback with throttling. | The password-correctness distinction is an accepted trade-off, not an authorization bypass. | MOD-05 and TECH-13. |
 | Use non-snapshot lists and one evaluation time. | Stable ordering applies to unchanged data. PostgreSQL remains authoritative for provider-specific behavior. | TECH-07 and TECH-08. |
 
@@ -49,17 +51,16 @@ Those source facts do not establish the selected target's concurrency, privacy, 
 
 | Field group | Current fields | Target use |
 |---|---|---|
-| Ban identity | `Id`. | Stable ban identifier, not a former-account identity resolver. |
-| Target | `UserId`, `User`. | Current target reference while non-deleted; anonymous attribution after account deletion. |
-| Issuer | `BannedByUserId`, `BannedByUser`. | Stable issuer ID and current details while non-deleted; no former ID after deletion. |
+| Ban identity | `Id`. | Stable identifier of the ban, distinct from participant IDs. |
+| Target | `UserId`, `User`. | Keep the target ID in storage and history after deletion. |
+| Issuer | `BannedByUserId`, `BannedByUser`. | Keep the issuer ID in storage and history after deletion. |
 | Restriction | `BannedAt`, `BannedUntil`, `Reason`. | Retained creation time, optional end, and reason. |
-| Lift or replacement | `UnbannedAt`, `UnbannedByUserId`, `UnbanReason`. | Retained explicit action metadata with privacy-safe participant attribution. |
+| Lift or replacement | `UnbannedAt`, `UnbannedByUserId`, `UnbanReason`. | Keep the action details and any lift actor ID in history after deletion. |
 
 Reasons remain required for bans and optional for lifts, with a maximum of 500 characters.
 No maximum ban duration is added.
 The current hard-delete target relationship cascades to bans; actor relationships use `SetNull`.
-Deletion implementation must revise relationships where necessary to preserve all history without retaining former-identity bridges.
-The exact anonymous participant storage representation belongs to [SDD 0007](0007-user-deletion.md#deletion-inventory-and-invariants).
+[Account deletion](0007-user-deletion.md#deletion-inventory-and-invariants) updates `AppUser` in place. It does not trigger either action.
 This design does not select a new retention period or an immutable old-email snapshot.
 
 ### Coordinated ban creation and replacement
@@ -186,17 +187,14 @@ Concurrency participation must not introduce a new role-assignment stamp rotatio
 Staff history returns stable target, issuer, and lift-actor IDs with current details for non-deleted participants.
 The target must add actor IDs that the current response omits.
 No old-email snapshots are stored for attribution.
-When any participant is deleted, attribution becomes exactly `deleted user` and no former ID is returned or resolved.
-Deletion must remove underlying identity bridges, not merely hide an existing foreign key in the mapper.
-This applies to targets, issuers, lift actors, and related administrative audit participants.
+Check `DeletedAt` separately for the target, issuer, and lift actor when present.
+Return the original ID for a deleted participant. Use the stored replacement in username fields. Do not return former profile details.
+Do not treat an absent optional actor as a deleted account.
 A deleted actor does not make the ban row disappear.
 Ban identifiers, reasons, action times, and state remain available under existing history access rules.
 Retained content is not inspected or changed for PII; reason text can therefore retain embedded personal information.
 
-Former target or issuer IDs cannot resolve anonymous history through filters, response links, or totals.
-Filters retain exact-ID matching for non-deleted participants.
-Deletion storage design must define a compatible anonymous representation before implementation.
-It must not introduce an original-ID lookup map that defeats deletion privacy.
+Match supplied IDs against the stored foreign keys before counting and selecting items. Do not exclude deleted participants.
 [UserBanMapper](../../src/Unrolld.Business/Mappers/UserBanMapper.cs) currently exposes target ID and current emails without this privacy contract.
 
 ## Contracts and access control
@@ -233,8 +231,8 @@ TECH-09 requires consistent validation at the appropriate boundary without chang
 
 | Input | Target behavior |
 |---|---|
-| `TargetUserId` | Exact non-deleted target match; whitespace-only input does not filter. No former-identity resolver for deleted targets. |
-| `IssuerUserId` | Exact non-deleted ban-issuer match, not lift actor; whitespace-only input does not filter. No deleted-issuer linkage. |
+| `TargetUserId` | Exact target ID match, including deleted targets. Whitespace-only input does not filter. |
+| `IssuerUserId` | Exact issuer ID match, including deleted issuers, not lift actors. Whitespace-only input does not filter. |
 | `ActiveOnly` | Defaults to false. True applies the captured evaluation time; false includes every ban state. |
 
 Filters combine with AND. No reason search, date range, lift-actor filter, or new deleted-account filter is added.
@@ -275,7 +273,7 @@ Naturally expired rows can also satisfy that filter; it is not an active-at-curr
 The selected invariant relies on complete shared write participation and verified provider behavior, not the existing index.
 Any additional constraint needs a compatible state representation; a clock-dependent index is not selected here.
 Review pre-existing duplicate active rows before rollout without silently discarding history.
-Coordinate anonymous participant relationships with deletion changes before hard account deletion can be considered.
+Verify that account deletion keeps existing ban references and that history queries protect deleted participants.
 Use startup migrations under TECH-14, without rewriting deployed migration history.
 
 ## Requirements coverage and verification
@@ -293,16 +291,16 @@ Its expired-ban login definition substitutes successful Identity sign-in rather 
 [BansControllerTests](../../tests/Unrolld.Api.Tests/Controllers/BansControllerTests.cs) calls actions directly and checks forwarding and results.
 Service tests use EF InMemory, substituted Identity services, and ignored transaction warnings.
 They do not prove PostgreSQL rollback, constraints, real stamp persistence, HTTP authentication, or limiter enforcement.
-No existing test proves deleted-participant unlinking or cross-account coordination.
+Verify unchanged participant IDs in storage and responses. Check matching history and totals after deletion.
 
 ## Open questions and risks
 
 - No moderation question remains open. The user approved this question-free document under REVIEW-01.
-- Deleted-target checks, actor IDs, anonymous participant handling, and one-time response evaluation remain implementation gaps.
+- Deleted-target checks, actor IDs, deleted-participant mapping, and one-time response evaluation remain implementation gaps.
 - Shared writer participation and its finite retry bound need implementation detail and provider verification.
 - Independent lockout, ban, and deletion state cannot safely depend on blind replacement of one Identity lockout field.
 - Existing duplicate active bans require reviewed repair before the target invariant can be claimed.
-- Raw current actor emails and original IDs remain linkable in current storage and responses.
+- The current response can expose ID-derived replacement email addresses. It lacks issuer and lift actor IDs.
 - Current refresh has no independent restriction gate, and issuance/revocation races remain unverified.
 - Limiter configuration exists; complete HTTP enforcement and trusted proxy behavior remain unproven.
 - PostgreSQL timestamp, null, Unicode, UUID, rollback, and concurrent-request behavior remain planned verification.
@@ -317,6 +315,6 @@ This sequence describes future dependencies, not implementation authorization.
 3. Add coordinated actor/rank/deletion checks to ban and lift actions.
 4. Implement atomic ban replacement, stamp revocation, and refresh revocation after separate authorization.
 5. Implement lifting and expiry without clearing independent restrictions or restoring old sessions.
-6. Add stable non-deleted participant IDs and anonymous deleted-participant mapping.
+6. Return retained participant IDs and verify target and issuer filters after deletion.
 7. Apply one evaluation time, retained list semantics, safe validation, and shared errors.
 8. Recheck the exact approved PRD binding before release work.

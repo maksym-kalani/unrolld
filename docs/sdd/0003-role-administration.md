@@ -1,11 +1,13 @@
 # Role administration — SDD 0003
 
 - Feature: `role-administration`
-- Status: Approved baseline; logging revision draft.
+- Status: Approved baseline and account ID revisions; logging revision in draft.
+- Approved visible account ID revision: Draft Git blob `646fc663194ab06f08239758e2b9f6e8ec6132ac`, approved by the user.
+- Approved internal account ID revision: Draft Git blob `fbf0eda22b52290d0f91f98c6e4809ffea1aaaa1`, approved by the user.
 - Approved baseline: Draft Git blob `dff416bee528a5b48cdb63c4f96954b16c002f7e`, approved by the user under REVIEW-01.
 - PRD: [Role administration](../prd/0002-role-administration.md)
-- PRD source revision: Approved PRD Git blob `3021d1de6c8167554a0a108366bc501f1cc775a0`.
-- Codebase inspected at: `4e76979d3fb6b8e6a7effe6363ae4258407d0809`
+- PRD source revision: Approved PRD Git blob `3ad7e6f9edacfa35f1b0d1b00c2d3208152de7fc`.
+- Codebase inspected at: `4e76979` (baseline), `a5ae178` (internal account IDs).
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [Account access](0002-account-access.md); [User deletion](0007-user-deletion.md); [User moderation](0008-user-moderation.md); [API infrastructure](0010-api-infrastructure.md).
 
 ## Context and constraints
@@ -18,7 +20,7 @@ This revision authorizes documentation and future task descriptions, not applica
 [Project standards](0001-project-standards.md) remain binding.
 Account access owns credential issuance and the shared account-concurrency protocol.
 Infrastructure owns JWT authentication, named policies, uniform errors, and [shared logging](0010-api-infrastructure.md#request-logging).
-Deletion owns identity removal and shared protection for the last working Admin.
+Deletion governs account PII removal, retention of internal IDs, and protection for the last working Admin.
 No role-removal, demotion, user-notification, or audit-query story is added.
 
 ## Decisions and alternatives
@@ -32,7 +34,7 @@ No role-removal, demotion, user-notification, or audit-query story is added.
 | Apply permissions through new login or refresh. | Issued role claims and existing sessions remain unchanged. Assignment does not rotate the security stamp. | ROLE-02. |
 | Commit a durable audit with each membership addition. | Actor ID, target ID, role, and time are required. Operational logs do not replace this record. | ROLE-06; TECH-15. |
 | Use shared EF optimistic concurrency and bounded retries. | All conflicting account transitions participate. No handwritten-SQL exception is approved. | TECH-04. |
-| Apply deletion privacy to audit participants. | Deleted attribution is exactly `deleted user`, without former-identity links. No retention period is selected. | USER-01 and USER-02. |
+| Keep actor and target IDs visible after deletion. | Authorized readers can follow the audit history without copies of former profile details. | [PRD 0006, rules 13–14](../prd/0006-user-deletion.md#business-rules). |
 | Defer provider and full HTTP verification. | These checks remain unexecuted. | [SDD 0014](0014-integration-test-policy.md#role-administration). |
 
 ## Components and data
@@ -74,10 +76,10 @@ Retries must not duplicate successful-change records.
 Protect audit storage through the administrative access boundary; do not expose it through ordinary account discovery.
 This story adds no audit-read endpoint or wider staff permission.
 
-Deleted-account privacy applies to actor and target audit references.
-The [deletion SDD](0007-user-deletion.md) governs removal of identifying account references while retaining non-identifying resource attribution.
-After deletion, retained attribution must be exactly `deleted user` and must not resolve to the former identity.
-Do not preserve an identifying ID through audit exports, joins, or display links after required identity removal.
+[Account deletion](0007-user-deletion.md#attribution-across-retained-histories) keeps both audit participant IDs unchanged in storage.
+Check `DeletedAt` separately for the actor and the target.
+Keep both original IDs in authorized audit output, exports, and existing filters.
+Where output includes a deleted participant's username, use the stored replacement. Do not show former profile details.
 Do not implement privacy by storing historical identity snapshots elsewhere.
 No retention duration, log cleanup period, or backup policy is selected here.
 
@@ -195,8 +197,8 @@ Self-assignment and deleted-target requests now fail; clients must handle the de
 Existing credentials need no replacement solely for additive-role assignment.
 No `sid`, logical-session, count-cap, role-removal, or user-notification migration is selected.
 
-Integrate audit participant cleanup with deletion before claiming deleted-attribution compliance.
-Retain resources without retaining links to the former identity, as specified by deletion.
+Verify that deletion preserves both stored participant IDs and removes copied personal data.
+Check audit output for each deleted participant.
 No separate retention duration can be inferred from durability or current storage.
 Shared last-working-Admin protection must include role transitions before the related deletion target can be released.
 
@@ -217,7 +219,7 @@ These facts describe source at the recorded revision. They do not override the t
 | [AppUserRoleConfiguration](../../src/Unrolld.Data/Configurations/AppUserRoleConfiguration.cs); [model snapshot](../../src/Unrolld.Data/Migrations/AppDbContextModelSnapshot.cs). | Maps required relationships, composite membership key, and account concurrency stamp. This does not prove coordinated assignment races. |
 | [AuthorizationExtensions](../../src/Unrolld.Api/Extensions/AuthorizationExtensions.cs), lines 9–15. | Defines the Admin/Moderator/User effective policy hierarchy. |
 | `AuthService`, lines 249–265; [bearer events](../../src/Unrolld.Api/Auth/ProblemDetailsJwtBearerEvents.cs), lines 13–30. | Issuance reads current roles. Bearer validation checks the stored stamp without reloading roles into issued JWT claims. |
-| [UsersService](../../src/Unrolld.Business/Services/UsersService.cs), lines 83–118. | Deletion removes roles but retains identifying account links. It lacks self-service and last-working-Admin coordination. |
+| [UsersService](../../src/Unrolld.Business/Services/UsersService.cs), lines 83–118. | Deletion removes roles but uses the account ID in replacement names and addresses. It lacks self-service and last-working-Admin coordination. |
 | [Exception middleware](../../src/Unrolld.Api/Middleware/ExceptionHandlingMiddleware.cs); [ProblemDetailsHelper](../../src/Unrolld.Api/Errors/ProblemDetailsHelper.cs). | Maps business failures and adds trace IDs. Other HTTP error paths still need the selected uniform contract. |
 
 ### Existing test definitions and limits
