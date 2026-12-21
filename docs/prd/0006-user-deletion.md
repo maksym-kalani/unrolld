@@ -2,7 +2,8 @@
 
 - Feature: `user-deletion`
 - Status: Approved
-- Approved requirements: Draft Git blob `10bf524015d634ac508622e48b12524c19d08ede`, approved by the user under REVIEW-01.
+- Approved baseline requirements: Draft Git blob `10bf524015d634ac508622e48b12524c19d08ede`, approved by the user under REVIEW-01.
+- Current narrow revision: The user approved deferral of Admin self-deletion on 2026-12-21. Other baseline requirements remain unchanged.
 - Related PRDs/SDDs: [User deletion SDD](../sdd/0007-user-deletion.md); [User discovery PRD](0005-user-discovery.md#business-rules); [User moderation PRD](0007-user-moderation.md#business-rules).
 
 ## Problem and desired outcome
@@ -17,8 +18,8 @@ Admins need administrative deletion of User and Moderator accounts under the sam
 As an account owner or permitted Admin, I want to delete an account while preserving its resources without former-identity links.
 
 - An Admin administratively deletes a User or Moderator account.
-- A User, Moderator, or Admin deletes their own account.
-- An Admin receives a rejection when self-deletion would remove the last working administrative access.
+- A User or Moderator without Admin membership deletes their own account.
+- An Admin receives HTTP 403 for self-deletion, including when the account also has lower roles.
 - Readers keep access to retained resources under their existing visibility rules.
 
 ## Scope
@@ -28,11 +29,12 @@ As an account owner or permitted Admin, I want to delete an account while preser
 - Removal of credentials, permissions, and subsequent account access.
 - Preservation of reviews and all created or associated resources.
 - Non-identifying attribution in retained resources, moderation history, and administrative audit.
-- Safe outcomes under conflicting account changes and concurrent Admin self-deletions.
+- Safe outcomes under conflicting account changes; concurrent Admin self-deletions are rejected.
 
 ## Non-goals
 
 - Account restoration.
+- Admin self-deletion is deferred. It is currently forbidden, not permanently removed from the product scope.
 - Inspection or editing of retained content for embedded PII.
 - Log or backup cleanup and invented retention periods.
 - A legal compliance claim.
@@ -43,10 +45,10 @@ As an account owner or permitted Admin, I want to delete an account while preser
 
 1. Only Admin can administratively delete another account.
 2. Administrative deletion can target User or Moderator accounts, but never an account with any Admin membership.
-3. All recognized roles, including Admin, can delete their own accounts through authenticated self-service deletion.
+3. User and Moderator accounts without Admin membership can delete their own accounts through authenticated self-service deletion.
 4. Self-service deletion uses the authenticated account identity. A caller cannot substitute another target.
-5. Admin self-deletion must preserve another working Admin, including under concurrent deletions across different accounts.
-6. A remaining Admin role alone is insufficient. The remaining account must have usable administrative access, without a current restriction preventing sign-in.
+5. Self-deletion of any account with Admin membership returns HTTP 403 without changing account data, roles, credentials, or retained histories.
+6. While all Admin deletion is forbidden, deletion requires no cross-account guarantee for remaining working Admin access.
 7. Missing accounts and already-deleted accounts receive distinct failures. Deletion does not run twice or restore an account.
 8. Deletion removes all account PII and links to the former identity, not only username, email, and phone.
 9. The deleted account loses passwords, roles, two-factor credentials, recovery material, and other usable credentials.
@@ -68,14 +70,14 @@ As an account owner or permitted Admin, I want to delete an account while preser
 | ID | Given / when | Expected observable result |
 |---|---|---|
 | US-0006-AC-01 | A caller requests administrative deletion. | Only Admin can delete User or Moderator accounts. Any Admin target is forbidden, including accounts with additional lower roles. |
-| US-0006-AC-02 | A recognized authenticated role requests self-service deletion. | User, Moderator, and Admin can delete their own accounts. The authenticated identity determines the target; another target cannot be substituted. |
+| US-0006-AC-02 | A recognized authenticated role requests self-service deletion. | User and Moderator accounts without Admin membership can delete themselves. The authenticated identity determines the target; another target cannot be substituted. |
 | US-0006-AC-03 | A permitted caller selects a missing or already-deleted account. | The product distinguishes missing from already deleted. It does not repeat deletion or restore the account. |
 | US-0006-AC-04 | Deletion completes. | All account PII and former-identity links are removed. Selected-field replacement alone does not satisfy this criterion. |
 | US-0006-AC-05 | Deletion completes for an account with credentials and roles. | No password, role membership, two-factor key, recovery material, or other usable account credential remains. |
 | US-0006-AC-06 | A deleted account attempts login, renewal, or another authentication after completion. | The product rejects access, including after concurrent issuance attempts. Requests already executing need not be cancelled. |
 | US-0006-AC-07 | An account with reviews or created or associated resources is deleted. | All such resources remain. Attribution is exactly `deleted user`, without former identifiers or resolvable identity links. Existing visibility rules still apply. |
 | US-0006-AC-08 | Deletion affects retained content, moderation history, or administrative audit. | Content remains unchanged, including embedded PII. Deleted participants lose identity links; non-deleted actors retain stable IDs and current details. |
-| US-0006-AC-09 | Admin self-deletion leaves no other working Admin, including during concurrent deletions. | The product rejects that deletion without partial changes. Concurrent attempts cannot both remove the remaining working administrative access. |
+| US-0006-AC-09 | An account with any Admin membership requests self-deletion, alone or concurrently. | HTTP 403; account data, roles, credentials, and retained histories remain unchanged. Admin self-deletion is deferred, including Admin+User, Admin+Moderator, and all-three memberships. |
 | US-0006-AC-10 | Deletion overlaps role, ban, lift, password, lockout, recovery, or credential changes. | Changes have a defined order or conflict result. No completed deletion is reversed; no independent restriction is bypassed. |
 | US-0006-AC-11 | A deletion write fails or replacement data conflicts with another account. | No partial deletion commits. Replacement values cannot collide or reveal former identity. Expected conflicts disclose no internal details. |
 | US-0006-AC-12 | A caller attempts restoration or ban/lift on a deleted account. | Restoration is unavailable. Both ban and lift are rejected without changing the deleted account. |
@@ -86,8 +88,8 @@ As an account owner or permitted Admin, I want to delete an account while preser
 |---|---|
 | Remove account PII and identity links; retain all created or associated resources. | [USER-01](../specification-review.md#user-01--is-deletion-an-access-disabling-scrub-or-a-broader-erasure-process), confirmed custom answer. |
 | Exclude content inspection; treat logs and backups separately without selected retention periods. | [USER-02](../specification-review.md#user-02--which-retention-periods-or-additional-removals-are-required). |
-| Forbid administrative deletion of any Admin; add all-role self-deletion without restoration. | [USER-03](../specification-review.md#user-03--may-an-admin-delete-another-admin) and USER-04. |
-| Preserve working Admin access during concurrent self-deletions. | [USER-04](../specification-review.md#user-04--are-self-service-deletion-or-restoration-included) and TECH-04. |
+| Forbid administrative deletion of any Admin; retain User/Moderator self-deletion without restoration. | [USER-03](../specification-review.md#user-03--may-an-admin-delete-another-admin) and USER-04. |
+| Defer Admin self-deletion and reject every Admin membership with HTTP 403. | Current narrow revision of [USER-04](../specification-review.md#user-04--are-self-service-deletion-or-restoration-included), approved on 2026-12-21. The original working-Admin safeguard remains baseline provenance, not a current runtime requirement. |
 | Reject deleted-account moderation and enforce the next-authentication access boundary. | [MOD-01](../specification-review.md#mod-01--may-ban-or-lift-actions-target-deleted-accounts), MOD-02, and MOD-03. |
 | Apply deleted-participant privacy to staff history. | [MOD-04](../specification-review.md#mod-04--what-attribution-and-access-should-moderation-history-provide), USER-01, and USER-02. |
 | Require atomic changes and collision-safe replacement values. | [TECH-15](../specification-review.md#tech-15--which-atomicity-and-failure-guarantees-are-required). |

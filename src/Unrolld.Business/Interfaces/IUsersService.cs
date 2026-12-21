@@ -29,7 +29,7 @@ public interface IUsersService
 
     /// <summary>
     /// Removes the authenticated account and credentials without a client-selected target.
-    /// Requires a recognized role and preserves another working Admin for Admin self-deletion.
+    /// Requires User or Moderator membership and rejects every Admin membership.
     /// </summary>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>A task that completes after deletion commits.</returns>

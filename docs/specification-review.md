@@ -76,7 +76,7 @@ This review does not authorize implementation, deployment, database changes, or 
 | DEC-27 | Deletion removes account PII and links to the former identity while preserving reviews and all created or associated resources. Retained resources identify the former account only as `deleted user`, without a resolvable link to its former identity. | Current deletion replaces selected fields but retains the account ID and linked records. Complete account-PII removal and non-identifying resource attribution are not established. |
 | DEC-28 | Clean account data and identity references, but do not inspect or change resource content for PII. Logs and backups require separate treatment. | Identity-linked data needs a complete inventory. No retention period was selected. The target does not promise removal of PII written inside preserved content. |
 | DEC-29 | Administrative deletion can target User or Moderator accounts, but not another account with the Admin role. | Current deletion allows another Admin as a target. Self-service deletion is governed separately by DEC-30. |
-| DEC-30 | Self-service deletion is included for all recognized roles; restoration is excluded. Admin self-deletion must preserve working administrative access, including under concurrent deletion attempts. | The current service rejects all self-deletion. The revised design must define the self-service contract and its identity checks. |
+| DEC-30 | Current narrow revision, approved on 2026-12-21: User/Moderator self-deletion remains; Admin self-deletion is deferred and currently returns 403 for any Admin membership. Restoration remains excluded. | Denial must leave account data, roles, credentials, and retained histories unchanged. The original all-role approval and safeguard remain historical provenance in USER-04. |
 | DEC-31 | Separate profile features remain in their backlog story. The current directory keeps the field and access restrictions in DEC-02 and DEC-02a. | Profile editing, avatars, links, and a separate profile detail API are not implemented. |
 | DEC-32 | Reject both ban and lift actions for deleted accounts. | Neither action currently checks DeletedAt. A lift can clear deletion lockout, and a temporary ban can replace its permanent end. |
 | DEC-33 | After ban or deletion completes, reject subsequent login, renewal, and authentication while the restriction applies. Do not cancel requests already executing. | Refresh issuance is not independently gated by current ban or deletion state. Complete cutoff under concurrent operations still needs implementation and verification. |
@@ -88,7 +88,7 @@ This review does not authorize implementation, deployment, database changes, or 
 | DEC-39 | Logout uses the authenticated account and ends access on all devices. Change its security stamp and revoke all active refresh tokens; require no refresh-token body. | This explicitly replaces the earlier current-session-only logout target in DEC-03. The route remains POST api/auth/revoke. |
 | DEC-40 | Remove the active-session and active-refresh-token count limit completely. Do not reject or evict credentials because of a sixth login. Credential expiry and request rate limits remain unchanged. | This supersedes the earlier cap in DEC-05 and eviction rule in DEC-15. Current settings and issuance still implement that cap. |
 | DEC-41 | No migration to sid or logical-session bindings is required because those bindings are excluded. | This does not waive assessment of other credential or schema incompatibilities. It does not approve a password-policy exception. |
-| DEC-42 | Use EF Core optimistic concurrency state with bounded retries; do not approve a handwritten-SQL exception. Every conflicting transition must participate. | Cross-account protection for the last working Admin needs shared coordination. Real PostgreSQL tests must prove all required invariants. |
+| DEC-42 | Current narrow revision, approved on 2026-12-21: use two total whole-operation attempts, initial attempt plus one retry. Every conflicting transition still participates; no handwritten SQL. | Retain per-account WriteRevision; remove shared Admin-availability runtime state while Admin self-deletion is deferred. Exhaustion returns safe 409. PostgreSQL tests must verify current invariants. |
 | DEC-43 | Use separate typed API contracts for ordinary account discovery and Moderator/Admin discovery. Reject protected filters and sorts from ordinary Users with HTTP 403. | The current route and shared request and response models expose all capabilities together. Privileged search can retain email search; ordinary search remains username-only. |
 | DEC-44 | Do not add catalog version checks or stale-write rejection. Later writes can overwrite earlier edits; retain full replacement of editable details. | GameSystem has no version contract. This catalog choice does not weaken TECH-04 coordination for account security operations. |
 | DEC-45 | Lists need no shared data snapshot for totals and items. Concurrent writes can change totals, result membership, and later pages. | Count and item reads are separate. Stable ordering for unchanged data remains required; account-access security guarantees remain unchanged. |
@@ -578,7 +578,12 @@ The moderation hierarchy must not silently become the deletion policy.
 The follow-up offered all-role self-deletion with an Admin safeguard, or self-deletion restricted to User and Moderator.
 The user selected all-role self-deletion with the safeguard.
 
-**Answer:** Confirmed option B. Include self-service deletion, but not restoration. All recognized roles can delete their own accounts. Admin self-deletion must preserve working administrative access, including under concurrent deletion attempts. The separate clarification explicitly selected this Admin safeguard.
+**Original approved baseline answer:** Confirmed option B. Include self-service deletion, but not restoration. All recognized roles can delete their own accounts. Admin self-deletion must preserve working administrative access, including under concurrent deletion attempts. The separate clarification explicitly selected this Admin safeguard.
+
+**Current narrow revision, approved on 2026-12-21:** Defer Admin self-deletion; currently return HTTP 403 for every Admin membership.
+This includes Admin+User, Admin+Moderator, and all-three memberships, with no persisted account, role, credential, or retained-history changes.
+User/Moderator self-deletion remains. Admin self-deletion is not permanently removed or fully implemented.
+No cross-account working-Admin runtime guarantee applies while all Admin deletion is forbidden.
 
 ### USER-05 — Are separate public profiles included?
 
@@ -756,7 +761,13 @@ Any existing passwords outside DEC-06 need an explicit operational migration ass
 **Recommendation:** A as the standards-compatible starting point, subject to actual provider tests.
 The design must commit replay revocation before returning its failure response; throwing inside a rollback boundary must not undo termination.
 
-**Answer:** Confirmed option A. Use EF Core optimistic concurrency state and bounded retries for conflicting account changes. Every conflicting write must participate. No handwritten-SQL exception is approved. Protect the last working Admin through shared coordination across affected accounts. Prove the required invariants with PostgreSQL tests. Commit replay revocation and stamp changes before returning the failure response.
+**Original approved baseline answer:** Confirmed option A. Use EF Core optimistic concurrency state and bounded retries for conflicting account changes. Every conflicting write must participate. No handwritten-SQL exception is approved. Protect the last working Admin through shared coordination across affected accounts. Prove the required invariants with PostgreSQL tests. Commit replay revocation and stamp changes before returning the failure response.
+
+**Current narrow revision, approved on 2026-12-21:** Use two total whole-operation attempts: initial attempt plus one retry.
+On contention, roll back the entire attempt, reload current state, and repeat authorization, actor, target, restriction, and original-proof checks.
+Exhaustion returns safe HTTP 409 without partial writes. A post-COMMIT exception keeps its original identity and receives exactly one attempt, without retry.
+Retain per-account `WriteRevision` and all writers; remove shared `AdminAvailability` runtime state while USER-04 defers Admin self-deletion.
+Failed-password counter and lockout writes still commit before public authentication failure. Atomic registration and reset remain required.
 
 ### TECH-05 — How are ordinary and privileged directory contracts separated?
 

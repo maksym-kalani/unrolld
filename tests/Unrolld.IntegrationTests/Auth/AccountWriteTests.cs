@@ -25,15 +25,15 @@ public sealed class AccountWriteTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Login_OnSixOverlappingWriters_AllCompleteThroughBoundedConflictWaves()
+    public async Task Login_OnSixOverlappingWriters_CompletesOrConflictsWithinTwoAttempts()
     {
         // Arrange
         const int participants = 6;
         var actor = await Environment.CreateActorAsync(AppRoles.User);
         await using var baseline = Environment.CreateDbContext();
         var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
-        var gates = Enumerable.Range(0, participants).Select(index => new AsyncGate(participants - index)).ToArray();
-        var revisions = Enumerable.Range(0, participants).Select(_ => new ConcurrentBag<Guid>()).ToArray();
+        var gates = Enumerable.Range(0, 2).Select(index => new AsyncGate(participants - index)).ToArray();
+        var revisions = Enumerable.Range(0, 2).Select(_ => new ConcurrentBag<Guid>()).ToArray();
         var attempts = new ConcurrentDictionary<Guid, int>();
         var clients = Enumerable.Range(0, participants).Select(_ => Environment.CreateClient()).ToArray();
         _save.BeforeSave = async db =>
@@ -43,7 +43,7 @@ public sealed class AccountWriteTests : IntegrationTestBase
             if (entry is null)
                 return;
             int attempt = attempts.AddOrUpdate(db.ContextId.InstanceId, 1, (_, current) => current + 1);
-            if (attempt > participants)
+            if (attempt > 2)
                 return;
             int index = attempt - 1;
             revisions[index].Add(entry.OriginalValues.GetValue<Guid>(nameof(AppUser.WriteRevision)));
@@ -80,17 +80,28 @@ public sealed class AccountWriteTests : IntegrationTestBase
 
             // Assert
             Assert.Equal(participants, attempts.Count);
-            Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
-            Assert.Equal(participants, attempts.Values.Max());
-            for (int index = 0; index < participants; index++)
+            Assert.Equal(2, responses.Count(response => response.StatusCode == HttpStatusCode.OK));
+            foreach (var response in responses.Where(response => response.StatusCode != HttpStatusCode.OK))
+                await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
+            Assert.Equal(2, attempts.Values.Max());
+            for (int index = 0; index < 2; index++)
             {
                 Assert.Equal(participants - index, revisions[index].Count);
                 Assert.Single(revisions[index].Distinct());
             }
             await using var db = Environment.CreateDbContext();
             var tokens = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync();
-            Assert.Equal(participants, tokens.Count);
-            Assert.Equal(participants, tokens.Select(token => token.Token).Distinct().Count());
+            Assert.Equal(2, tokens.Count);
+            Assert.Equal(2, tokens.Select(token => token.Token).Distinct().Count());
+            foreach (var response in responses.Where(response => response.StatusCode == HttpStatusCode.OK))
+            {
+                var auth = await response.Content.ReadFromJsonAsync<AuthResponse>();
+                Assert.NotNull(auth);
+                Assert.Single(tokens, token => token.Token == AccountAccessTests.Hash(auth.RefreshToken));
+                using var bearer = Environment.CreateBearerClient(auth);
+                using var read = await bearer.GetAsync("/api/game-systems");
+                Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+            }
             var user = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
             Assert.True(before.SecurityStamp == user.SecurityStamp);
             Assert.Equal(0, user.AccessFailedCount);
@@ -165,7 +176,7 @@ public sealed class AccountWriteTests : IntegrationTestBase
         int commits = 0;
         _commit.BeforeCommit = () =>
         {
-            if (Interlocked.Increment(ref commits) < 3)
+            if (Interlocked.Increment(ref commits) < 2)
                 throw new DbUpdateConcurrencyException("injected-commit-concurrency");
             return Task.CompletedTask;
         };
@@ -185,7 +196,7 @@ public sealed class AccountWriteTests : IntegrationTestBase
         _commit.BeforeCommit = null;
 
         // Assert
-        Assert.Equal(3, commits);
+        Assert.Equal(2, commits);
         Assert.Equal(operation switch
         {
             "failed-login" => HttpStatusCode.Unauthorized,
@@ -249,9 +260,9 @@ public sealed class AccountWriteTests : IntegrationTestBase
     }
 
     [Theory]
+    [InlineData(1)]
     [InlineData(2)]
-    [InlineData(12)]
-    public async Task Login_OnPreCommitConcurrency_RetriesOnlyRolledBackAttemptsWithinTwelveAttemptBudget(int failedAttempts)
+    public async Task Login_OnPreCommitConcurrency_RetriesOnlyRolledBackAttemptsWithinTwoAttemptBudget(int failedAttempts)
     {
         // Arrange
         var actor = await Environment.CreateActorAsync(AppRoles.User);
@@ -277,8 +288,8 @@ public sealed class AccountWriteTests : IntegrationTestBase
         _commit.BeforeCommit = null;
 
         // Assert
-        bool exhausted = failedAttempts == 12;
-        int expectedAttempts = exhausted ? 12 : 3;
+        bool exhausted = failedAttempts == 2;
+        int expectedAttempts = 2;
         Assert.Equal(expectedAttempts, attempts);
         Assert.Equal(expectedAttempts, _commit.StartedTransactions - startsBefore);
         Assert.Equal(expectedAttempts, _commit.CommitAttempts - commitsBefore);
@@ -452,7 +463,7 @@ public sealed class AccountWriteTests : IntegrationTestBase
             if (entry is not null)
             {
                 revisions.Add(entry.Entity.WriteRevision);
-                if (Interlocked.Increment(ref failures) <= 2)
+                if (Interlocked.Increment(ref failures) == 1)
                     throw new DbUpdateConcurrencyException("injected-identity-concurrency");
             }
             return Task.CompletedTask;
@@ -467,15 +478,15 @@ public sealed class AccountWriteTests : IntegrationTestBase
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Unauthorized);
-        Assert.Equal(3, failures);
-        Assert.Equal(3, revisions.Count);
+        Assert.Equal(2, failures);
+        Assert.Equal(2, revisions.Count);
         await using var db = Environment.CreateDbContext();
         Assert.Equal(1, (await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id)).AccessFailedCount);
         Assert.Empty(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync());
     }
 
     [Fact]
-    public async Task Login_OnRepeatedConcurrencyFailure_ReturnsSafeConflictAfterTwelveCompleteAttempts()
+    public async Task Login_OnRepeatedConcurrencyFailure_ReturnsSafeConflictAfterTwoCompleteAttempts()
     {
         // Arrange
         var actor = await Environment.CreateActorAsync(AppRoles.User);
@@ -500,7 +511,7 @@ public sealed class AccountWriteTests : IntegrationTestBase
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
-        Assert.Equal(12, attempts);
+        Assert.Equal(2, attempts);
         Assert.DoesNotContain("injected-concurrency-detail", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         await using var db = Environment.CreateDbContext();
         Assert.Empty(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync());

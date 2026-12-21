@@ -18,7 +18,7 @@ This revision authorizes documentation and future task descriptions, not applica
 [Project standards](0001-project-standards.md) remain binding.
 Account access owns credential issuance and the shared account-concurrency protocol.
 Infrastructure owns JWT authentication, named policies, uniform errors, and [shared logging](0010-api-infrastructure.md#request-logging).
-Deletion owns identity removal and shared protection for the last working Admin.
+Deletion owns identity removal and the current deferral of Admin self-deletion.
 No role-removal, demotion, user-notification, or audit-query story is added.
 
 ## Decisions and alternatives
@@ -90,7 +90,8 @@ The existing account `ConcurrencyStamp` mapping does not establish that every cu
 
 Coordinate assignment with login/refresh issuance, logout/replay, password changes/reset, failed-password lockout, bans/lifts, and deletion.
 Re-evaluate actor validity, target deletion, role memberships, and relevant restrictions after each concurrency retry.
-Use a finite retry budget; return safe 409 after exhaustion without partial state.
+Use two total whole-operation attempts: initial attempt plus one retry, as approved on 2026-12-21.
+Return safe 409 after exhaustion without partial state.
 Rollback and reload tracked Identity state before retrying.
 Translate Identity concurrency results and EF concurrency exceptions through the same retry policy.
 Do not convert a deleted target into an assignable target on retry.
@@ -101,11 +102,10 @@ After reload, the other request receives the ordinary already-assigned 409.
 The composite key is a final integrity constraint, not a substitute for defined conflict handling.
 Expected membership conflicts must not escape as internal provider details.
 
-The [deletion SDD](0007-user-deletion.md) owns shared cross-account last-working-Admin coordination under TECH-04.
-Role additions that affect that invariant participate in its coordination and re-evaluate current account state.
-A new Admin membership does not establish working administrative access for a deleted, banned, or otherwise ineligible account.
-Per-account versions alone cannot coordinate simultaneous Admin self-deletions.
-No process-local lock or handwritten SQL replaces the selected persistent coordination.
+The [deletion SDD](0007-user-deletion.md) defers Admin self-deletion and rejects every Admin membership with HTTP 403 without persisted changes.
+No cross-account working-Admin runtime guarantee applies while all Admin deletion is forbidden.
+Remove shared `AdminAvailability` runtime state; role additions still participate in per-account coordination and fresh authorization checks.
+No process-local lock or handwritten SQL replaces that coordination.
 
 ## Contracts and access control
 
@@ -198,7 +198,7 @@ No `sid`, logical-session, count-cap, role-removal, or user-notification migrati
 Integrate audit participant cleanup with deletion before claiming deleted-attribution compliance.
 Retain resources without retaining links to the former identity, as specified by deletion.
 No separate retention duration can be inferred from durability or current storage.
-Shared last-working-Admin protection must include role transitions before the related deletion target can be released.
+Admin self-deletion remains deferred; it requires separate design and verification before release.
 
 ## Requirements coverage and verification
 
@@ -247,7 +247,7 @@ TECH-12's deferred SMTP refinement belongs to account recovery and does not add 
 
 Self-assignment and deleted-target guards, authenticated actor checks, durable audit, and atomic membership/audit writes need implementation.
 All conflicting account paths must participate in EF concurrency and finite retries.
-Shared last-working-Admin coordination and deletion-safe audit attribution remain cross-feature implementation dependencies.
+Deletion-safe audit attribution remains a cross-feature dependency. Shared working-Admin coordination is deferred with Admin self-deletion.
 Current assignment authorization relies on the controller; future direct callers must not bypass it.
 Cancellation and safe structured operation logging remain standards gaps, not approved exceptions.
 
@@ -261,11 +261,11 @@ These are engineering and verification gaps, not additional unanswered policy ch
 
 The sequence records required future work and authorizes no implementation during this revision.
 
-1. Integrate the shared account-concurrency protocol and deletion's cross-account last-working-Admin coordination.
+1. Retain the shared per-account concurrency protocol without Admin-availability runtime state while Admin self-deletion remains deferred.
 2. Add durable audit storage and deletion-safe participant references through new migrations.
 3. Add authenticated actor resolution, all-role self-target rejection, deleted-target rejection, and storage-aligned validation.
 4. Commit additive membership, concurrency changes, and audit together with checked Identity results and finite retries.
 5. Preserve duplicate 409 behavior under races and map expected failures without provider details.
 6. Preserve existing security stamps and credentials while including new roles after login or refresh.
 7. Apply cancellation support, safe operation logging, and uniform Problem Details without adding user notifications.
-8. Review deletion and working-Admin verification gaps before release.
+8. Review deletion verification gaps before release; do not mark deferred Admin self-deletion as implemented.

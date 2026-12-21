@@ -5,7 +5,6 @@ using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Helpers;
 using Unrolld.Business.Interfaces;
-using Unrolld.Business.Models.Auth;
 using Unrolld.Data;
 using Unrolld.Data.Entities;
 
@@ -16,7 +15,7 @@ public sealed class AccountWriteCoordinator(
     UserManager<AppUser> userManager,
     IAuthContext authContext) : IAccountWriteCoordinator
 {
-    public const int MaximumAttempts = 12;
+    public const int MaximumAttempts = 2;
     private readonly HashSet<string> _participants = [];
 
     /// <inheritdoc />
@@ -65,19 +64,11 @@ public sealed class AccountWriteCoordinator(
     }, ct);
 
     /// <inheritdoc />
-    public async Task TouchAsync(AppUser user, bool affectsAdminAvailability = false, CancellationToken ct = default)
+    public Task TouchAsync(AppUser user, CancellationToken ct = default)
     {
         if (_participants.Add(user.Id))
             user.WriteRevision = Guid.NewGuid();
-        if (affectsAdminAvailability && await userManager.IsInRoleAsync(user, AppRoles.Admin))
-            await TouchAdminAvailabilityAsync(ct);
-    }
-
-    /// <inheritdoc />
-    public async Task TouchAdminAvailabilityAsync(CancellationToken ct = default)
-    {
-        var availability = await dbContext.AdminAvailability.SingleAsync(ct);
-        availability.Revision = Guid.NewGuid();
+        return Task.CompletedTask;
     }
 
     /// <inheritdoc />

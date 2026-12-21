@@ -140,20 +140,6 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
-            modelBuilder.Entity("Unrolld.Data.Entities.AdminAvailability", b =>
-                {
-                    b.Property<int>("Id")
-                        .HasColumnType("integer");
-
-                    b.Property<Guid>("Revision")
-                        .IsConcurrencyToken()
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("AdminAvailability");
-                });
-
             modelBuilder.Entity("Unrolld.Data.Entities.AppUser", b =>
                 {
                     b.Property<string>("Id")

@@ -99,7 +99,8 @@ The required participant set includes:
 - Ban creation, replacement, lift, and deletion.
 - Relevant cleanup writes that can conflict with credential state.
 
-Use a finite retry budget. Never retry indefinitely.
+Use two total whole-operation attempts: the initial attempt and one retry, as approved on 2026-12-21.
+Never retry indefinitely. A post-COMMIT exception keeps its original identity and receives exactly one attempt, without retry.
 Each retry rolls back the losing transaction and reloads account, role, restriction, and credential state.
 Re-evaluate operation preconditions before retrying. Do not reuse stale tracked Identity entities.
 A retry cannot convert revoked proof into fresh authorization.
@@ -114,10 +115,10 @@ Change and reset commit password, stamp, lockout effects, and refresh revocation
 All Identity results require success checks.
 Failed-password counters must commit before their authentication-failure response; rollback must not erase a counted attempt.
 
-The [deletion SDD](0007-user-deletion.md) owns shared coordination for the last working Admin across affected accounts.
-Role assignment and relevant account transitions must participate in that coordination.
-Per-account revisions alone cannot protect a cross-account Admin invariant.
-No handwritten SQL or process-local lock may replace the selected persistent coordination.
+The [deletion SDD](0007-user-deletion.md) records deferred Admin self-deletion; any Admin membership currently receives HTTP 403 without persisted changes.
+No cross-account working-Admin runtime guarantee applies while all Admin deletion is forbidden.
+Remove shared `AdminAvailability` runtime coordination, but retain per-account revisions and all conflicting writer participation.
+No handwritten SQL or process-local lock replaces the selected per-account coordination.
 
 ## Contracts and access control
 
@@ -317,7 +318,7 @@ Do not reopen settled policy choices or treat a deferral as approval.
 ### Known implementation gaps
 
 Stamp-based logout/replay, no-cap issuance, independent recovery eligibility, atomic registration/reset, and common password validation need implementation.
-Complete account concurrency participation and last-working-Admin coordination are not established by existing transaction code.
+Complete account concurrency participation still requires provider verification. Admin self-deletion and its working-Admin guarantee are deferred.
 Normalized-email duplicates and legacy password incompatibilities require rollout assessment.
 Production console masking does not prove DEC-04. Other environments, raw HTTP values, and exception text can still expose credentials.
 Cancellation, explicit mapping, and safe structured operation logging remain standards gaps, not approved exceptions.
@@ -334,7 +335,7 @@ REVIEW-01 has no final document approval.
 The sequence records required future work. It authorizes no implementation during this documentation revision.
 
 1. Add shared account concurrency handling and finite retries across all participant paths.
-2. Integrate deletion's cross-account last-working-Admin coordination with account and role operations.
+2. Retain per-account coordination across account and role operations; remove shared Admin-availability state while Admin self-deletion remains deferred.
 3. Assess incompatible data, then add normalized-email uniqueness and required concurrency migrations.
 4. Align password, email, text, and startup lifetime validation. Remove every session-count setting and eviction path.
 5. Make registration, default-role assignment, issuance, password change, and reset atomic.

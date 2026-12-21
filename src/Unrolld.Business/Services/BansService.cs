@@ -45,7 +45,7 @@ public class BansService(
             var actor = await coordinator.GetActorAsync(ct);
             var target = await userManager.FindByIdAsync(request.UserId)
                 ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
-            await coordinator.TouchAsync(target, affectsAdminAvailability: true, ct);
+            await coordinator.TouchAsync(target, ct);
             await EnsureCanActOnAsync(actor, target);
             await dbContext.SaveChangesAsync(ct);
 
@@ -91,7 +91,7 @@ public class BansService(
             var actor = await coordinator.GetActorAsync(ct);
             var target = await userManager.FindByIdAsync(request.UserId)
                 ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
-            await coordinator.TouchAsync(target, affectsAdminAvailability: true, ct);
+            await coordinator.TouchAsync(target, ct);
             await EnsureCanActOnAsync(actor, target);
             await dbContext.SaveChangesAsync(ct);
             var now = DateTime.UtcNow;

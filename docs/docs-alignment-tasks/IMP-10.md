@@ -8,18 +8,19 @@
 
 **Required work:**
 
-- [ ] Add the approved authenticated self-service contract for every recognized role. Derive the target from trusted actor identity.
+- [ ] Retain authenticated User/Moderator self-deletion. Derive the target from trusted actor identity; defer Admin self-deletion and currently return 403.
 - [ ] Allow administrative deletion of User/Moderator targets, but reject another account with any Admin membership.
 - [ ] Apply the completed live-data inventory atomically. Remove PII, credentials, and references to former identity without deleting associated resources.
 - [ ] Use deleted user attribution without a resolvable former-identity link in directory, history, and administrative audit projections.
 - [ ] Prevent replacement-name collisions. Do not use former account IDs in publicly resolvable replacement details.
-- [ ] Apply stamp/refresh cutoff and shared last-working-Admin coordination. No restoration is added.
+- [ ] Apply stamp/refresh cutoff and per-account coordination with two total whole-operation attempts: initial attempt plus one retry. No restoration is added.
 
 **Acceptance:**
 
-- [ ] Each recognized role can delete only its own account through the self-service boundary; forged target input cannot select another account.
+- [ ] User, Moderator, and User+Moderator can delete only themselves; forged target input cannot select another account.
 - [ ] Admin deletion of another Admin fails even if that target also has lower roles.
-- [ ] Concurrent remaining-Admin self-deletions preserve working administrative access.
+- [ ] Any Admin membership receives 403, including Admin+User, Admin+Moderator, all-three memberships, and concurrent requests, without persisted account, role, credential, or history changes.
+- [ ] Admin self-deletion remains deferred, not permanently removed or fully implemented. No shared working-Admin runtime guarantee applies while all Admin deletion is forbidden.
 - [ ] PII and identity-reference inventory checks pass while all resource rows and content remain unchanged.
 - [ ] Fault injection rolls back all scrub, credential, role, and reference writes. New authentication and renewal fail after commit.
 - [ ] Deleted history/audit participants use deleted user without the former account ID, email, or resolvable link.

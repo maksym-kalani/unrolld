@@ -13,7 +13,6 @@ public class AppDbContext : IdentityDbContext<AppUser, IdentityRole, string, Ide
     public DbSet<GameSystem> GameSystems => Set<GameSystem>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<UserBan> UserBans => Set<UserBan>();
-    public DbSet<AdminAvailability> AdminAvailability => Set<AdminAvailability>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder builder)

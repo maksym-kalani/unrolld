@@ -4,7 +4,7 @@ using Unrolld.Data.Entities;
 namespace Unrolld.Business.Interfaces;
 
 /// <summary>
-/// Coordinates atomic account writes with at most twelve complete optimistic attempts.
+/// Coordinates atomic account writes with two total attempts: the initial attempt and one retry.
 /// </summary>
 public interface IAccountWriteCoordinator
 {
@@ -28,20 +28,11 @@ public interface IAccountWriteCoordinator
 
     /// <summary>
     /// Enrolls an account read or write dependency and advances its separate concurrency revision.
-    /// Enrolls shared availability when a current Admin's eligibility can change.
     /// </summary>
     /// <param name="user">The freshly tracked account.</param>
-    /// <param name="affectsAdminAvailability">Whether Admin eligibility can change.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task that completes after enrollment.</returns>
-    Task TouchAsync(AppUser user, bool affectsAdminAvailability = false, CancellationToken ct = default);
-
-    /// <summary>
-    /// Enrolls shared persisted availability before the operation reads the working Admin set.
-    /// </summary>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>A task that completes after enrollment.</returns>
-    Task TouchAdminAvailabilityAsync(CancellationToken ct = default);
+    Task TouchAsync(AppUser user, CancellationToken ct = default);
 
     /// <summary>
     /// Loads and enrolls the actor, then validates current bearer proof and account restrictions.

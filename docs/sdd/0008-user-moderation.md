@@ -102,7 +102,7 @@ Lift metadata and related account writes commit together.
 ### Shared concurrency and atomicity
 
 All conflicting writers use the [account-access concurrency protocol](0002-account-access.md#account-concurrency-and-atomic-writes).
-[SDD 0007](0007-user-deletion.md#shared-account-write-coordination) adds deletion and cross-account working-Admin obligations.
+[SDD 0007](0007-user-deletion.md#shared-account-write-coordination) adds deletion obligations and defers Admin self-deletion.
 Each writer must check and advance that state, including a ban operation that only adds history.
 The concurrency version is not the security stamp; changing one does not automatically change the other.
 Authorization checks must include current actor and target state and repeat after a conflict.
@@ -111,7 +111,7 @@ Handwritten SQL is not approved.
 
 Identity concurrency results and EF concurrency exceptions enter the same retry discipline.
 On an optimistic conflict, roll back the whole attempt and reload current state.
-Retry only through the shared finite attempt bound, which must be fixed and tested before implementation acceptance.
+Allow two total whole-operation attempts: the initial attempt and one retry, as approved on 2026-12-21.
 An exhausted retry returns 409 without internal details or partial writes.
 A reloaded permanent denial returns the applicable error rather than retrying indefinitely.
 The protocol covers ban, lift, deletion, role additions, login issuance, refresh rotation, logout, replay, and password operations.
@@ -120,10 +120,10 @@ Independent restriction checks remain mandatory after each retry.
 A retry cannot convert revoked proof into fresh authorization.
 Failed-password counters commit before authentication failure; rollback must not erase counted attempts.
 
-Relevant Admin-availability changes also participate in shared cross-account coordination under SDD 0007.
-Separate per-target versions cannot protect concurrent Admin self-deletions on different accounts.
+Admin self-deletion is deferred and currently returns HTTP 403 for every Admin membership without persisted changes.
+No cross-account working-Admin runtime guarantee applies while all Admin deletion is forbidden; remove shared `AdminAvailability` runtime state.
 Moderation cannot target any Admin under the unchanged rank rules.
-The shared protocol still must account for role and authentication changes affecting working-Admin eligibility.
+All role, authentication, and restriction writers still participate in per-account coordination.
 
 TECH-15 requires atomic account, role, and credential changes in adjacent auth operations.
 Replay handling must commit account-wide refresh revocation and a stamp change before returning authentication failure.
@@ -299,7 +299,7 @@ No existing test proves deleted-participant unlinking or cross-account coordinat
 
 - No moderation question remains open. The user approved this question-free document under REVIEW-01.
 - Deleted-target checks, actor IDs, anonymous participant handling, and one-time response evaluation remain implementation gaps.
-- Shared writer participation and its finite retry bound need implementation detail and provider verification.
+- Shared writer participation and the two-total-attempt bound require provider verification.
 - Independent lockout, ban, and deletion state cannot safely depend on blind replacement of one Identity lockout field.
 - Existing duplicate active bans require reviewed repair before the target invariant can be claimed.
 - Raw current actor emails and original IDs remain linkable in current storage and responses.

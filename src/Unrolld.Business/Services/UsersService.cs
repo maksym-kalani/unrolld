@@ -101,7 +101,7 @@ public class UsersService(
                 throw new AuthorizationException(StringConstants.InsufficientPermissions);
             var user = await userManager.FindByIdAsync(id)
                 ?? throw new NotFoundException(StringConstants.UserNotFound.Format(id));
-            await coordinator.TouchAsync(user, affectsAdminAvailability: true, ct);
+            await coordinator.TouchAsync(user, ct);
             if (user.IsDeleted)
                 throw new ConflictException(StringConstants.UserAlreadyDeleted);
             if (await userManager.IsInRoleAsync(user, AppRoles.Admin))
@@ -117,31 +117,10 @@ public class UsersService(
     {
         var actor = await coordinator.GetActorAsync(ct);
         var roles = await userManager.GetRolesAsync(actor);
-        if (!roles.Any(role => role is AppRoles.User or AppRoles.Moderator or AppRoles.Admin))
+        if (roles.Contains(AppRoles.Admin) || !roles.Any(role => role is AppRoles.User or AppRoles.Moderator))
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
-        await coordinator.TouchAsync(actor, affectsAdminAvailability: true, ct);
-        if (roles.Contains(AppRoles.Admin) && !await HasAnotherWorkingAdminAsync(actor.Id, ct))
-            throw new ConflictException(StringConstants.LastWorkingAdmin);
         await RemoveAccountAsync(actor, ct);
     }, ct);
-
-    private async Task<bool> HasAnotherWorkingAdminAsync(string actorId, CancellationToken ct)
-    {
-        var now = DateTimeOffset.UtcNow;
-        var evaluationTime = now.UtcDateTime;
-        var candidates = await dbContext.Users.AsNoTracking().Where(user => user.Id != actorId
-            && user.DeletedAt == null && user.PasswordHash != null && user.PasswordHash != ""
-            && user.UserName != null && user.UserName != "" && user.Email != null
-            && (!user.LockoutEnabled || user.LockoutEnd == null || user.LockoutEnd <= now)
-            && user.UserRoles.Any(link => link.Role.Name == AppRoles.Admin)
-            && !dbContext.UserBans.Active(evaluationTime).Any(ban => ban.UserId == user.Id)).ToListAsync(ct);
-        foreach (var candidate in candidates)
-        {
-            if (!candidate.TwoFactorEnabled || (await userManager.GetValidTwoFactorProvidersAsync(candidate)).Count == 0)
-                return true;
-        }
-        return false;
-    }
 
     private async Task RemoveAccountAsync(AppUser user, CancellationToken ct)
     {

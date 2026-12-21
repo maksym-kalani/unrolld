@@ -68,6 +68,9 @@ Create the template from an empty database on each run. Apply every migration fr
 Do not use `EnsureCreated`, InMemory, SQLite, or a separate test schema.
 Each clone retains the schema, seed data, and migration history. API startup still runs `ApplyMigrations`.
 Administrative SQL is limited to cluster and database lifecycle operations. Application data uses EF Core or Identity.
+Verify the forward removal of `AdminAvailability` from the previous migration frontier without changing original migration sources or designers.
+Check immediate-frontier downgrade, singleton restoration, re-upgrade, and model consistency in isolated fixtures.
+Accounts, credentials, and anonymous retained histories must remain unchanged; the original forward-only boundary remains enforced.
 
 ## Requirements coverage and verification
 
@@ -117,8 +120,12 @@ Shared account-write checks also include:
 
 - Use barriers for refresh/refresh, refresh/logout, refresh/replay, refresh/ban, login/deletion, reset/restriction, and role/moderation races.
 - Inject failures in registration, default membership, credentials, password changes, role audit, deletion, and moderation. Check no partial result commits.
-- Check bounded retries and safe terminal conflicts. Check that failed-password counters and lockout persist when the public operation fails authentication.
-- Check all-role self-deletion and last-working-Admin coordination across accounts. Check that concurrent moderation leaves at most one active ban.
+- Check two total whole-operation attempts: initial attempt plus one retry. Check safe terminal 409 and fresh-state integrity.
+- Check that failed-password counters and lockout commit before public authentication failure.
+- Check exactly one attempt and original exception identity after post-COMMIT failure, without retry.
+- Check User/Moderator self-deletion and unchanged account, role, credential, and retained-history state after Admin denial.
+- Include Admin, Admin+User, Admin+Moderator, and all-three memberships; each currently receives 403 because Admin self-deletion is deferred.
+- Check concurrent Admin denials without shared Admin-availability state. Check that concurrent moderation leaves at most one active ban.
 - Observe existing real Identity cookie and two-factor outcomes without adding features or treating those observations as new requirements.
 
 ### Role administration
@@ -137,7 +144,7 @@ Source: [SDD 0003](0003-role-administration.md#requirements-coverage-and-verific
 | US-0002-AC-08 | Assignment and failure order. | Check every self-assignment, including lower missing roles and alternate username casing. |
 | US-0002-AC-09 | Assignment and failure order; concurrency and atomicity. | Race assignment with deletion. Check no membership recreation or restored access after deletion. |
 | US-0002-AC-10 | Durable administrative audit. | Check actor and target IDs, canonical role, UTC time, durable commit, deduplication, access restrictions, and no notification. |
-| US-0002-AC-11 | Concurrency and atomicity. | Race assignment with issuance, revocation, password, lockout, moderation, and deletion. Check Admin coordination and exhausted retries. |
+| US-0002-AC-11 | Concurrency and atomicity. | Race assignment with issuance, revocation, password, lockout, moderation, and deletion. Check per-account coordination and exhaustion after two total attempts. |
 | US-0002-AC-12 | Durable administrative audit; migration and rollout. | Delete actor or target. Check retained joins and exports use `deleted user` without former-identity links. |
 
 ### Catalog management
@@ -191,12 +198,12 @@ Source: [SDD 0007](0007-user-deletion.md#requirements-coverage-and-verification)
 
 | PRD criterion | Design section | Target check |
 |---|---|---|
-| US-0006-AC-01–02 | Deletion endpoint; deletion flow. | Exercise the caller and target role matrix. Reject Admin targets, forged identities, and target substitution. Check authenticated self-deletion for every role. |
+| US-0006-AC-01–02 | Deletion endpoint; deletion flow. | Exercise the caller and target role matrix. Reject Admin targets, forged identities, and target substitution. Check User, Moderator, and User+Moderator self-deletion; deny any Admin membership with 403. |
 | US-0006-AC-03–04 | Deletion inventory and invariants; failures and transaction limits. | Check missing and repeated deletion. Seed every inventoried PII field and relationship. Check no original, normalized, deterministic, or former-ID links remain. |
 | US-0006-AC-05 | Deletion inventory and invariants; deletion flow. | Check removal of usable passwords, roles, claims, logins, Identity tokens, authenticator and recovery data, and historical refresh credentials. |
 | US-0006-AC-06 | Refresh tokens and access limits. | Check HTTP login, refresh, and bearer rejection after commit. Race issuance and distinguish requests that were already running. |
 | US-0006-AC-07–08 | Attribution across retained histories. | Check counts, text, and access for retained resources. Check `deleted user` for target, issuer, lift, and audit actors without former IDs or emails. |
-| US-0006-AC-09–10 | Last working Admin coordination; shared account-write coordination. | Race Admin self-deletions and other eligibility changes. Cover unusable or locked Admins. Check bounded retries, safe 409, and valid serial outcomes. |
+| US-0006-AC-09–10 | Deferred Admin self-deletion; shared account-write coordination. | Reject all Admin self-deletions with 403 and unchanged stored state, including mixed roles and concurrent requests. Retain independent lockout commits. Check two total attempts, safe 409, and valid serial outcomes for permitted account writes. |
 | US-0006-AC-11 | Deletion flow; deletion inventory and invariants. | Inject failures at each Identity, attribution, and credential write. Check rollback and safe handling of normalized replacement collisions. |
 | US-0006-AC-12 | Deletion flow; refresh tokens and access limits. | Check that ban, lift, reset, or expiry cannot restore a deleted account. Check unchanged state after denial. |
 

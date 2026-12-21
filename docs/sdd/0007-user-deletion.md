@@ -4,7 +4,9 @@
 - Status: Approved baseline; logging revision draft.
 - Approved baseline: Draft Git blob `388711045fd81aaf78493443634b3a0220df1b93`, approved by the user under REVIEW-01.
 - PRD: [User deletion PRD](../prd/0006-user-deletion.md)
-- PRD source revision: Approved PRD Git blob `903927369d20bbf5aaa11ea6fc1c624b93e9f7a5`.
+- PRD source revision: Current PRD Git blob `b88d0a77f5848d21f2bd3f68505bcb0167e3b16b`.
+- Original approved PRD binding: Git blob `903927369d20bbf5aaa11ea6fc1c624b93e9f7a5`.
+- Current narrow revision: User-approved on 2026-12-21: two total operation attempts and deferral of Admin self-deletion.
 - Codebase inspected at: `4e76979d3fb6b8e6a7effe6363ae4258407d0809`
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [Account access](0002-account-access.md); [Role administration](0003-role-administration.md); [API infrastructure](0010-api-infrastructure.md); [User discovery](0006-user-discovery.md); [User moderation](0008-user-moderation.md).
 
@@ -14,9 +16,10 @@ This document defines administrative deletion and new self-service deletion from
 [USER-01 through USER-04](../specification-review.md#user-discovery-and-deletion) replace the earlier selected-field scrub and self-deletion refusal.
 The target removes all account PII and former-identity links while retaining reviews and all created or associated resources.
 It does not inspect retained content for PII or define log and backup retention.
-The user approved this question-free document under REVIEW-01. This revision authorizes documentation only, not implementation, migrations, or tests.
+The user approved the question-free baseline under REVIEW-01 for documentation only.
+The current narrow revision separately records the user-approved two-attempt bound and deferral of Admin self-deletion.
 
-### Current-code evidence
+### Historical baseline code evidence
 
 [UsersController](../../src/Unrolld.Api/Controllers/UsersController.cs), `Delete`, exposes `DELETE /api/users/{id}` under `RequireAdmin`.
 [UsersService](../../src/Unrolld.Business/Services/UsersService.cs), `DeleteAsync`, rejects self-deletion and permits another Admin as target.
@@ -36,9 +39,9 @@ The current transaction does not establish coordination with other account trans
 | Remove all account PII and former-identity links. | Masking a few fields cannot satisfy deletion privacy. Resources must survive without identifying account attribution. | USER-01, USER-02; DEC-27 and DEC-28. |
 | Keep content, logs, and backups outside account-field cleanup. | The selected scope excludes content inspection and specifies no log or backup retention period. | USER-02 full answer. |
 | Reject administrative deletion of any Admin target. | Additional User or Moderator memberships do not make an Admin eligible. | USER-03; DEC-29. |
-| Add authenticated self-service deletion for every recognized role. | The authenticated actor supplies the only self-service target. Restoration remains excluded. | USER-04; DEC-30. |
-| Coordinate the last working Admin across accounts. | Per-target version checks cannot prevent two Admins from deleting different accounts concurrently. | USER-04 and TECH-04. |
-| Use EF optimistic state with bounded retries. | Every conflicting writer participates. Handwritten SQL and independent session storage are not approved. | TECH-01 and TECH-04. |
+| Retain User/Moderator self-deletion; defer Admin self-deletion. | Any Admin membership returns 403 without persisted changes. The actor supplies the target. Restoration remains excluded. | Current USER-04; DEC-30. |
+| Remove shared Admin-availability coordination from runtime. | All Admin deletion is forbidden; no cross-account working-Admin guarantee is currently required. | Current USER-04 and TECH-04. |
+| Use EF optimistic state with two total attempts. | Initial attempt plus one retry repeats the whole operation. Every conflicting writer participates. Handwritten SQL and independent session storage remain excluded. | TECH-01 and current TECH-04. |
 | Commit related changes atomically. | Partial Identity cleanup, revocation, or attribution rewriting would violate the target. Replacement names cannot collide. | TECH-15. |
 
 ## Components and data
@@ -82,7 +85,7 @@ The administrative and self-service paths share one atomic deletion operation af
 2. Select the self-service target from that actor, or resolve the administrative route target.
 3. Load current actor and target state within the coordinated operation.
 4. Validate recognized roles, deletion eligibility, and administrative target restrictions.
-5. For Admin self-deletion, validate another working Admin through shared coordination.
+5. For self-deletion, reject any Admin membership with HTTP 403 before cleanup or persisted changes.
 6. Revoke credentials and change the account security stamp within the same transaction.
 7. Remove account PII and former-identity links using the completed inventory.
 8. Rewrite retained account-attribution metadata without changing retained resource content.
@@ -112,8 +115,9 @@ A request cannot rely only on roles or eligibility read before the transaction.
 
 Identity concurrency results and EF concurrency exceptions use the same bounded retry policy.
 On a concurrency conflict, roll back the complete attempt and reload current state.
-Retry only through one shared finite attempt bound. Do not retry only the final `SaveChangesAsync`.
-The implementation must specify and test that bound before implementation acceptance.
+Allow two total attempts: the initial attempt and one retry of the whole operation.
+Do not retry only the final `SaveChangesAsync`.
+A post-COMMIT exception preserves the original exception identity and receives exactly one attempt, without retry.
 An exhausted optimistic retry returns HTTP 409 without internal details or partial writes.
 A reloaded permanent denial returns its applicable 401, 403, 404, or already-deleted conflict instead of another attempt.
 A retry cannot convert revoked proof into fresh authorization or select a different credential.
@@ -128,23 +132,14 @@ Replay termination must commit stamp change and account-wide refresh revocation 
 Throwing inside a rollback boundary must not undo that termination.
 These shared requirements prevent adjacent auth changes from bypassing deletion; they do not add a logical-session model.
 
-### Last working Admin coordination
+### Deferred Admin self-deletion
 
-Admin self-deletion requires shared EF coordination across affected accounts, not only a version on each deletion target.
-The operation must check and advance shared administrative-availability state in the same transaction.
-Every operation that can change working-Admin eligibility must participate in that shared coordination.
-This includes relevant role, password, failed-lockout, recovery, deletion, and restriction changes.
-Time-based expiry must be evaluated from current committed state at the operation's evaluation time.
-
-A working Admin has current Admin membership, no deletion or active ban, and no current lockout preventing sign-in.
-It also has a usable configured authentication path; a role row or an existing access token alone is insufficient.
-Self-deletion requires another working Admin after the planned transition.
-Two Admins deleting different accounts must conflict on the shared coordination state.
-After a conflict, the losing attempt reloads the remaining Admin set and repeats the safeguard.
-If no other working Admin remains, reject with 409 before any deletion commits.
-Independent failed-password lockout and recovery rules remain unchanged; the safeguard cannot disable them to create a nominal working Admin.
-The shared state's exact entity and field inventory remain implementation details.
-Its storage must also satisfy deletion's no-former-identity-link requirement.
+Admin self-deletion is deferred, not permanently removed or fully implemented.
+Every current Admin membership receives HTTP 403, including mixed-role accounts and concurrent requests.
+The denial leaves account data, roles, credentials, and retained histories unchanged.
+No cross-account working-Admin runtime guarantee applies while all Admin deletion is forbidden.
+Remove runtime `AdminAvailability` state; retain per-account `WriteRevision` and all participating writers.
+Independent failed-password lockout, recovery, authorization, and restriction checks remain unchanged.
 
 ### Refresh tokens and access limits
 
@@ -188,8 +183,8 @@ The service repeats target eligibility checks; controller policy alone cannot pr
 Self-targets use the separate self-service contract, not administrative deletion of an Admin target.
 
 The new self-service action accepts no client-selected target identifier.
-It derives the target from the authenticated principal and permits current User, Moderator, or Admin membership.
-Its route name must be recorded before implementation; this design defines the identity and response contract without selecting that spelling.
+It derives the target from the authenticated principal and permits User or Moderator membership without any Admin membership.
+`DELETE /api/users/me` is the self-service route. Any Admin membership returns HTTP 403.
 Success returns 204 only after commit, even though the operation invalidates the credential used by that request.
 No extra password-confirmation requirement is invented by this design.
 Invalid or restricted authentication follows the shared auth contract; self-service deletion has no restriction-bypass exemption.
@@ -203,9 +198,9 @@ No restoration action is added.
 | Invalid mapped input, NUL, or overlong identifier | 400 before writes. |
 | Missing actor, invalid bearer, or blocked authentication | 401. |
 | Administrative caller lacks Admin, or administrative target has Admin membership | 403. |
-| Self-service caller lacks a recognized role or tries to substitute a target | 403 without changing another account. |
+| Self-service caller has Admin membership, lacks User/Moderator membership, or tries to substitute a target | 403 without persisted changes. |
 | Missing target | 404. |
-| Already-deleted target, last-working-Admin safeguard, or exhausted write conflict | 409 without partial changes. |
+| Already-deleted target or write conflict after two total attempts | 409 without partial changes. |
 | Ban or lift against deleted target | 409 through the moderation contract. |
 | Unexpected failure | 500 without internal details. |
 
@@ -227,6 +222,13 @@ Avoid deleting retained resources or introducing collision-prone replacement nam
 Use startup migrations under TECH-14; do not rewrite deployed migrations as if deployed data had changed.
 Log and backup work remains separate, without a selected retention schedule.
 
+The current narrow implementation adds a forward migration that drops `AdminAvailability` without changing existing migration sources or designers.
+It retains `WriteRevision` and the original forward-only `AccountWriteCoordination` migration.
+Downgrade of the new migration restores the previous table and singleton only at the immediate previous frontier.
+It cannot restore deleted identities or cross the original forward-only boundary.
+Verify upgrade, immediate downgrade, and re-upgrade with unchanged accounts, credentials, and anonymous retained history in isolated fixtures.
+These checks do not establish live compatibility.
+
 ## Requirements coverage and verification
 
 The deferred checks for `US-0006-AC-01` through `US-0006-AC-12` are in [SDD 0014](0014-integration-test-policy.md#account-deletion).
@@ -241,16 +243,18 @@ Existing role-removal and refresh-revocation tests use EF InMemory and substitut
 Transaction warnings are ignored, so those tests cannot prove rollback or relational constraints.
 [UsersControllerTests](../../tests/Unrolld.Api.Tests/Controllers/UsersControllerTests.cs) checks the Admin attribute and direct action forwarding.
 Those tests do not prove the full HTTP authorization or authentication pipeline.
-No existing test proves self-service deletion, cross-account Admin coordination, complete unlinking, or concurrent access cutoff.
+These historical baseline tests did not prove self-service deletion, complete unlinking, or concurrent access cutoff.
+Current integration checks cover User/Moderator deletion and unchanged stored state after Admin denial.
+Cross-account Admin coordination is outside the current runtime policy.
 
 ## Open questions and risks
 
 - No deletion question remains open. The user approved this question-free document under REVIEW-01.
 - The field/reference inventory and exact anonymous storage representation remain unfinished implementation design.
 - Repeated-deletion detection must not preserve a former identity-to-resource bridge.
-- Current deletion still rejects self-service and permits peer-Admin deletion.
-- Per-account and cross-account administrative coordination are missing from the current operation.
-- The shared finite retry bound and complete writer participation require specification before implementation acceptance.
+- Historical baseline deletion rejected self-service and permitted peer-Admin deletion; current policy rejects every Admin deletion.
+- Admin self-deletion remains deferred. No shared Admin-availability runtime guarantee applies.
+- The shared bound is two total whole-operation attempts; every conflicting account writer must still participate.
 - Current deterministic replacement values preserve linkage and can collide with existing normalized names.
 - Claims, login rows, Identity tokens, recovery material, and historic refresh rows need inventory-driven cleanup.
 - Existing hard-delete cascades can erase ban history if used without relationship changes.
@@ -263,7 +267,7 @@ This sequence describes future dependencies, not authorization to implement them
 
 1. Inventory every account field, credential store, copied identity value, and resource relationship.
 2. Define compliant anonymous attribution and privacy-safe repeated-deletion detection.
-3. Specify the shared finite retry policy and cross-account working-Admin coordination.
+3. Use two total whole-operation attempts and remove shared Admin-availability runtime coordination while Admin self-deletion is deferred.
 4. Add participating account, role, auth, lockout, and recovery transitions to that protocol.
 5. Define administrative and actor-derived self-service contracts without restoration.
 6. Implement atomic cleanup, stamp revocation, resource preservation, and attribution rewriting after separate authorization.

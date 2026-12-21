@@ -43,7 +43,7 @@ The selected technical choices do not approve this exact document revision.
 | Use typed business exceptions. | HTTP middleware owns status conversion. | Existing error convention. |
 | Use named role policies. | Endpoint access stays separate from role storage. | Existing authorization convention. |
 | Keep account-wide stamps without logical-session records. | Logout ends access everywhere. No count cap, `sid`, or session cache applies. | TECH-01; TECH-02; AUTH-09. |
-| Coordinate conflicting account writes with EF Core optimistic concurrency and bounded retries. | Per-account versions differ from security stamps. Cross-account Admin protection needs shared coordination. | TECH-04. |
+| Coordinate conflicting account writes with EF Core optimistic concurrency and two total attempts. | Per-account versions differ from security stamps. Initial attempt plus one retry repeats the whole operation. | Current TECH-04 revision, approved on 2026-12-21. |
 | Commit each business operation atomically. | Partial account, role, or credential changes must not become successful results. | TECH-15. |
 | Use common Problem Details errors and mask named fields in Production console logs. | Clients keep meaningful statuses. The formatter does not mask raw text. | TECH-10; revised TECH-11. |
 | Separate unit and integration verification. | Integration tests cover implemented HTTP and database behavior. Missing product contracts remain outside coverage. | [Integration test policy](0014-integration-test-policy.md). |
@@ -84,7 +84,7 @@ Unrolld.Data <- Unrolld.Business <- Unrolld.Api
 
 ### Account-write coordination
 
-Conflicting account operations must participate in EF Core optimistic concurrency checks with bounded retries.
+Conflicting account operations must participate in EF Core optimistic concurrency checks with two total whole-operation attempts: initial attempt plus one retry.
 The account concurrency version is not the security stamp.
 A successful retry must reload state and repeat eligibility and authorization checks before writing.
 Retry exhaustion produces a defined conflict without internal database details.
@@ -95,14 +95,16 @@ Related account, role, audit, and credential writes must commit atomically withi
 Registration must check default-role assignment and enforce normalized email uniqueness under concurrent requests.
 Deletion must avoid replacement-username collisions and remove former-identity references without deleting retained resources.
 
-Admin self-deletion needs shared cross-account coordination, not only compare-and-swap checks on the deleting account.
-The protected check concerns working administrative access, including overlapping account restrictions and deletion attempts.
-[User deletion](0007-user-deletion.md) owns that guarantee and its verification.
+Admin self-deletion is deferred; every Admin membership currently receives HTTP 403 without persisted changes.
+No cross-account working-Admin runtime guarantee applies while all Admin deletion is forbidden.
+Remove shared `AdminAvailability` runtime state, but retain per-account `WriteRevision` and all participating account writers.
+[User deletion](0007-user-deletion.md) owns this narrow policy revision, approved on 2026-12-21.
 
 An operation that terminates access must commit stamp changes and refresh revocation before reporting completion.
 Replay detection must commit termination before returning its authentication failure.
 Throwing inside a transaction must not roll back that required termination.
 Post-commit cleanup failure must not withhold credentials from an already committed successful rotation.
+A post-COMMIT exception keeps its original identity and receives exactly one attempt, without retry.
 Requests authenticated after termination completes must fail. Already executing requests are not cancelled.
 
 These requirements do not introduce a session table, `sid`, external session cache, or session-count limit.
@@ -232,13 +234,13 @@ Keep integration tests in `Unrolld.IntegrationTests`. Do not add infrastructure 
 - The validator rejects a JWT with an old security stamp. It does not stop a request that is already running.
 - See [account access](0002-account-access.md#jwt-validation), [role assignment](0003-role-administration.md#existing-and-new-credentials), and [user deletion](0007-user-deletion.md#refresh-tokens-and-access-limits) for the source findings and remaining test gaps.
 - Confirmed decisions now define target corrections. Existing differences remain implementation work, not accepted standards exceptions.
-- All conflicting account writes need coordination. Per-account concurrency alone cannot prove cross-account Admin protection.
+- All conflicting account writes still need per-account coordination. Shared working-Admin protection is deferred with Admin self-deletion.
 - No standards question remains open. Deferred SMTP details belong to account recovery and do not change these standards.
 
 ## Implementation sequence
 
 1. Add shared EF Core account concurrency state and bounded retry handling without handwritten SQL.
-2. Add cross-account coordination for the last working Admin safeguard.
+2. Reject any Admin self-deletion with 403; remove shared Admin-availability runtime coordination while this capability remains deferred.
 3. Apply the shared protocol to every conflicting account path and atomic business operation.
 4. Align auth cancellation, explicit mapping, field validation, and safe structured operation logging with these standards.
 5. Implement the common error contract. Verify the separate account credential secrecy requirements.

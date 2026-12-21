@@ -78,7 +78,7 @@ public class AuthService(
                 proofUserId = user.Id;
                 proofStamp = user.SecurityStamp;
             }
-            await coordinator.TouchAsync(user, affectsAdminAvailability: true);
+            await coordinator.TouchAsync(user);
             if (proofStamp != user.SecurityStamp && await userManager.CheckPasswordAsync(user, request.Password))
                 throw new AuthenticationException(StringConstants.InvalidUsernameOrPassword);
 
@@ -176,8 +176,6 @@ public class AuthService(
             if (user.IsDeleted)
                 throw new ConflictException(StringConstants.UserAlreadyDeleted);
             await coordinator.TouchAsync(user);
-            if (request.Role == AppRoles.Admin)
-                await coordinator.TouchAdminAvailabilityAsync();
             await dbContext.SaveChangesAsync();
             if (await userManager.IsInRoleAsync(user, request.Role))
                 throw new ConflictException(StringConstants.UserAlreadyHasRole.Format(request.Role));
@@ -214,7 +212,7 @@ public class AuthService(
             var user = await userManager.FindByEmailAsync(request.Email);
             if (user is null)
                 throw new BusinessValidationException(StringConstants.PasswordResetFailed);
-            await coordinator.TouchAsync(user, affectsAdminAvailability: true);
+            await coordinator.TouchAsync(user);
             if (!await coordinator.IsRecoveryEligibleAsync(user))
                 throw new BusinessValidationException(StringConstants.PasswordResetFailed);
             var result = await userManager.ResetPasswordAsync(user, request.Token, request.NewPassword);
@@ -237,7 +235,7 @@ public class AuthService(
         await coordinator.ExecuteAsync(async () =>
         {
             var user = await coordinator.GetActorAsync();
-            await coordinator.TouchAsync(user, affectsAdminAvailability: true);
+            await coordinator.TouchAsync(user);
             var passwordErrors = new List<string>();
             foreach (var validator in userManager.PasswordValidators)
             {

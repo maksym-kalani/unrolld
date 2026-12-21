@@ -22,7 +22,7 @@ public sealed class CredentialCountTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Login_OnSixOverlappingIssuances_PreservesEarlierAndNewCredentials()
+    public async Task Login_OnSixOverlappingIssuances_PreservesCredentialsAcrossSuccessOrSafeConflict()
     {
         // Arrange
         var actor = await Environment.CreateActorAsync("User");
@@ -55,7 +55,11 @@ public sealed class CredentialCountTests : IntegrationTestBase
                 UserName = actor.UserName,
                 Password = actor.Password
             });
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
+                return null;
+            }
             var auth = await response.Content.ReadFromJsonAsync<AuthResponse>();
             Assert.NotNull(auth);
             return auth;
@@ -72,17 +76,19 @@ public sealed class CredentialCountTests : IntegrationTestBase
         {
             gate.Release();
         }
-        var issued = await Task.WhenAll(pending);
+        var outcomes = await Task.WhenAll(pending);
+        var issued = outcomes.OfType<AuthResponse>().ToArray();
         _save.BeforeSave = null;
 
         // Assert
+        Assert.InRange(issued.Length, 1, 6);
         var all = earlier.Concat(issued).ToArray();
-        Assert.Equal(11, all.Select(x => x.AccessToken).Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(11, all.Select(x => x.RefreshToken).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(all.Length, all.Select(x => x.AccessToken).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(all.Length, all.Select(x => x.RefreshToken).Distinct(StringComparer.Ordinal).Count());
         await using (var db = Environment.CreateDbContext())
         {
             var tokens = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync();
-            Assert.Equal(11, tokens.Count);
+            Assert.Equal(all.Length, tokens.Count);
             Assert.All(tokens, token =>
             {
                 Assert.Null(token.RevokedAt);
@@ -126,9 +132,14 @@ public sealed class CredentialCountTests : IntegrationTestBase
         }
         await using var final = Environment.CreateDbContext();
         var finalTokens = await final.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync();
-        Assert.Equal(22, finalTokens.Count);
-        Assert.Equal(11, finalTokens.Count(x => x.RevokeReason == RevokeReason.Rotated));
-        Assert.Equal(11, replacements.Select(x => x.RefreshToken).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(all.Length * 2, finalTokens.Count);
+        Assert.Equal(all.Length, finalTokens.Count(x => x.RevokeReason == RevokeReason.Rotated));
+        Assert.Equal(all.Length, replacements.Select(x => x.RefreshToken).Distinct(StringComparer.Ordinal).Count());
+        var userAfter = await final.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        Assert.True(userBefore.PasswordHash == userAfter.PasswordHash);
+        Assert.True(userBefore.SecurityStamp == userAfter.SecurityStamp);
+        Assert.Equal(userBefore.AccessFailedCount, userAfter.AccessFailedCount);
+        Assert.Equal(userBefore.LockoutEnd, userAfter.LockoutEnd);
         foreach (var replacement in replacements)
         {
             var stored = Assert.Single(finalTokens, x => x.Token == AccountAccessTests.Hash(replacement.RefreshToken));
