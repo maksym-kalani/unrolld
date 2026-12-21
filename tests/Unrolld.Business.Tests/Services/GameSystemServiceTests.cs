@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Unrolld.Business.Exceptions;
+using Unrolld.Business.Interfaces;
+using Unrolld.Business.Models.Auth;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.GameSystem;
 using Unrolld.Business.Services;
@@ -11,8 +13,14 @@ namespace Unrolld.Business.Tests.Services;
 
 public sealed class GameSystemServiceTests
 {
-    private readonly GameSystemService sut = new(
-        Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>()), Substitute.For<ILogger<GameSystemService>>());
+    private readonly IAuthContext authContext = Substitute.For<IAuthContext>();
+    private readonly GameSystemService sut;
+
+    public GameSystemServiceTests()
+    {
+        sut = new GameSystemService(Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>()),
+            authContext, Substitute.For<ILogger<GameSystemService>>());
+    }
 
     public static TheoryData<string?, string?, string?> InvalidText => new()
     {
@@ -69,5 +77,18 @@ public sealed class GameSystemServiceTests
 
         // Act & Assert
         await Assert.ThrowsAsync<BusinessValidationException>(() => sut.GetAllAsync(request));
+    }
+
+    [Theory]
+    [InlineData(GameSystemState.Deleted)]
+    [InlineData(GameSystemState.All)]
+    public async Task GetAllAsync_OnRecoveryWithoutStaffAccess_DeniesBeforeStorage(GameSystemState state)
+    {
+        authContext.IsAuthorizedAsync(AppPolicies.RequireModerator).Returns(false);
+        var request = new GameSystemQueryRequest { State = state };
+
+        await Assert.ThrowsAsync<AuthorizationException>(() => sut.GetAllAsync(request));
+
+        await authContext.Received(1).IsAuthorizedAsync(AppPolicies.RequireModerator);
     }
 }

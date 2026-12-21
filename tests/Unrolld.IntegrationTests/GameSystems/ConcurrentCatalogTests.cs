@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.GameSystem;
+using Unrolld.Data.Configurations;
 using Unrolld.Data.Entities;
 using Xunit;
 
@@ -61,14 +62,14 @@ public sealed class ConcurrentCatalogTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Update_OnDeleteAfterLookup_ReturnsProviderConflictWithoutResurrection()
+    public async Task Update_OnDeleteAfterLookup_ReturnsConflictAndPreservesDeletedRecord()
     {
         // Arrange
         var original = await SeedAsync();
         using var moderator = await Environment.CreateAuthenticatedClientAsync("Moderator");
         using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
         var gate = new AsyncGate();
-        _save.BeforeSave = db => db.ChangeTracker.Entries<GameSystem>().Any(x => x.State == EntityState.Modified)
+        _save.BeforeSave = db => db.ChangeTracker.Entries<GameSystem>().Any(x => x.Property(g => g.Name).IsModified)
             ? gate.EnterAsync() : Task.CompletedTask;
 
         // Act
@@ -89,7 +90,10 @@ public sealed class ConcurrentCatalogTests : IntegrationTestBase
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
         await using var db = Environment.CreateDbContext();
-        Assert.Empty(await db.GameSystems.AsNoTracking().ToListAsync());
+        var stored = await db.GameSystems.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleAsync();
+        Assert.Equal(original.Id, stored.Id);
+        Assert.Equal(original.Name, stored.Name);
+        Assert.NotNull(stored.DeletedAt);
     }
 
     [Fact]
@@ -98,6 +102,7 @@ public sealed class ConcurrentCatalogTests : IntegrationTestBase
         // Arrange
         var original = await SeedAsync();
         using var client = await Environment.CreateAuthenticatedClientAsync("User");
+        using var moderator = await Environment.CreateAuthenticatedClientAsync("Moderator");
         var gate = new AsyncGate();
         int armed = 1;
         _query.BeforeRead = sql => sql.Contains("\"GameSystems\"", StringComparison.Ordinal)
@@ -110,9 +115,8 @@ public sealed class ConcurrentCatalogTests : IntegrationTestBase
         {
             await gate.Arrived;
             Assert.False(query.IsCompleted);
-            await using var arrange = Environment.CreateDbContext();
-            arrange.GameSystems.Remove(await arrange.GameSystems.SingleAsync(x => x.Id == original.Id));
-            await arrange.SaveChangesAsync();
+            using var deletion = await moderator.DeleteAsync($"/api/game-systems/{original.Id}");
+            Assert.Equal(HttpStatusCode.NoContent, deletion.StatusCode);
         }
         finally
         {
@@ -125,11 +129,8 @@ public sealed class ConcurrentCatalogTests : IntegrationTestBase
         Assert.Equal(1, page.TotalCount);
         Assert.Empty(page.Items);
         Assert.Equal(1, page.TotalPages);
-        await using (var arrange = Environment.CreateDbContext())
-        {
-            arrange.GameSystems.Add(original);
-            await arrange.SaveChangesAsync();
-        }
+        using var restore = await moderator.PostAsync($"/api/game-systems/{original.Id}/restore", null);
+        Assert.Equal(HttpStatusCode.NoContent, restore.StatusCode);
         var later = await client.GetFromJsonAsync<PagedResponse<GameSystemResponse>>("/api/game-systems?PageSize=1");
         Assert.NotNull(later);
         Assert.Equal(original.Id, Assert.Single(later.Items).Id);

@@ -56,11 +56,21 @@ public sealed class CoordinationMigrationTests : IntegrationTestBase
         // Arrange
         await using (var upgraded = Environment.CreateDbContext())
         {
-            Assert.Equal(13, (await upgraded.Database.GetAppliedMigrationsAsync()).Count());
+            Assert.Equal(14, (await upgraded.Database.GetAppliedMigrationsAsync()).Count());
             Assert.Empty(await upgraded.Database.GetPendingMigrationsAsync());
             Assert.False(await HasAvailabilityTableAsync(upgraded));
             Assert.False(upgraded.Database.HasPendingModelChanges());
             Assert.True(_before == await ReadStateAsync(upgraded));
+        }
+
+        await using (var removal = Environment.CreateDbContext())
+        {
+            await removal.GetService<IMigrator>().MigrateAsync("20261221195039_RemoveAdminAvailability");
+            Assert.Equal(13, (await removal.Database.GetAppliedMigrationsAsync()).Count());
+            Assert.Equal("20261221202550_AddGameSystemSoftDelete",
+                Assert.Single(await removal.Database.GetPendingMigrationsAsync()));
+            Assert.False(await HasAvailabilityTableAsync(removal));
+            Assert.True(_before == await ReadStateAsync(removal));
         }
 
         // Act
@@ -87,11 +97,17 @@ public sealed class CoordinationMigrationTests : IntegrationTestBase
 
         // Act
         await using (var reupgrading = Environment.CreateDbContext())
+        {
+            await reupgrading.GetService<IMigrator>().MigrateAsync("20261221195039_RemoveAdminAvailability");
+            Assert.Equal(13, (await reupgrading.Database.GetAppliedMigrationsAsync()).Count());
+            Assert.False(await HasAvailabilityTableAsync(reupgrading));
+            Assert.True(_before == await ReadStateAsync(reupgrading));
             await reupgrading.Database.MigrateAsync();
+        }
 
         // Assert
         await using var final = Environment.CreateDbContext();
-        Assert.Equal(13, (await final.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(14, (await final.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await final.Database.GetPendingMigrationsAsync());
         Assert.False(await HasAvailabilityTableAsync(final));
         Assert.False(final.Database.HasPendingModelChanges());

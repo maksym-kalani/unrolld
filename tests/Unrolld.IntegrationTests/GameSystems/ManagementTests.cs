@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.GameSystem;
+using Unrolld.Data.Configurations;
 using Unrolld.Data.Entities;
 using Xunit;
 
@@ -126,14 +127,12 @@ public sealed class ManagementTests : IntegrationTestBase
         }
     }
 
-    [Theory]
-    [InlineData("Moderator")]
-    [InlineData("User")]
-    public async Task Delete_OnNonAdmin_DeniesAndRetainsReadAccess(string role)
+    [Fact]
+    public async Task Delete_OnOrdinaryUser_DeniesAndRetainsReadAccess()
     {
         // Arrange
         var original = await SeedAsync();
-        using var client = await Environment.CreateAuthenticatedClientAsync(role);
+        using var client = await Environment.CreateAuthenticatedClientAsync("User");
 
         // Act
         using var response = await client.DeleteAsync($"/api/game-systems/{original.Id}");
@@ -145,12 +144,14 @@ public sealed class ManagementTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
     }
 
-    [Fact]
-    public async Task Delete_OnAdmin_RemovesRowAndDiscoveryThenReturnsNotFound()
+    [Theory]
+    [InlineData("Admin")]
+    [InlineData("Moderator")]
+    public async Task Delete_OnStaff_HidesAndRetainsRecord(string role)
     {
         // Arrange
         var original = await SeedAsync();
-        using var client = await Environment.CreateAuthenticatedClientAsync("Admin");
+        using var client = await Environment.CreateAuthenticatedClientAsync(role);
 
         // Act
         using var response = await client.DeleteAsync($"/api/game-systems/{original.Id}");
@@ -169,7 +170,48 @@ public sealed class ManagementTests : IntegrationTestBase
         Assert.Empty(list.Items);
         Assert.Equal(0, list.TotalCount);
         await using var db = Environment.CreateDbContext();
-        Assert.Empty(await db.GameSystems.AsNoTracking().ToListAsync());
+        var stored = await db.GameSystems.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleAsync();
+        Assert.Equal(original.Id, stored.Id);
+        Assert.Equal(original.Name, stored.Name);
+        Assert.Equal(original.Description, stored.Description);
+        Assert.Equal(original.CoverImageUrl, stored.CoverImageUrl);
+        Assert.Equal(original.CreatedAt, stored.CreatedAt);
+        Assert.NotNull(stored.DeletedAt);
+        Assert.Equal(DateTimeKind.Utc, stored.DeletedAt.Value.Kind);
+    }
+
+    [Theory]
+    [InlineData("Admin")]
+    [InlineData("Moderator")]
+    public async Task Restore_OnDeletedRecord_ReturnsSameRecordToDiscovery(string role)
+    {
+        var original = await SeedAsync(DateTime.UnixEpoch);
+        using var client = await Environment.CreateAuthenticatedClientAsync(role);
+
+        using var response = await client.PostAsync($"/api/game-systems/{original.Id}/restore", null);
+        using var repeated = await client.PostAsync($"/api/game-systems/{original.Id}/restore", null);
+        var detail = await client.GetFromJsonAsync<GameSystemResponse>($"/api/game-systems/{original.Id}");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        await HttpAssert.ProblemAsync(repeated, HttpStatusCode.NotFound);
+        Assert.NotNull(detail);
+        Assert.Equal(original.Id, detail.Id);
+        await AssertOriginalAsync(original);
+    }
+
+    [Fact]
+    public async Task Restore_OnOrdinaryUser_DeniesAndRetainsDeletedRecord()
+    {
+        var original = await SeedAsync(DateTime.UnixEpoch);
+        using var client = await Environment.CreateAuthenticatedClientAsync("User");
+
+        using var response = await client.PostAsync($"/api/game-systems/{original.Id}/restore", null);
+
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.Forbidden);
+        await using var db = Environment.CreateDbContext();
+        var stored = await db.GameSystems.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleAsync();
+        Assert.Equal(original.Id, stored.Id);
+        Assert.Equal(original.DeletedAt, stored.DeletedAt);
     }
 
     public static TheoryData<string, int, bool> FieldCases => new()
@@ -250,7 +292,7 @@ public sealed class ManagementTests : IntegrationTestBase
         Assert.Equal(original.CreatedAt, stored.CreatedAt);
     }
 
-    private async Task<GameSystem> SeedAsync()
+    private async Task<GameSystem> SeedAsync(DateTime? deletedAt = null)
     {
         await using var db = Environment.CreateDbContext();
         var entity = new GameSystem
@@ -259,11 +301,12 @@ public sealed class ManagementTests : IntegrationTestBase
             Name = "original",
             Description = "retained",
             CoverImageUrl = "old",
-            CreatedAt = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc)
+            CreatedAt = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+            DeletedAt = deletedAt,
         };
         db.Add(entity);
         await db.SaveChangesAsync();
-        return await db.GameSystems.AsNoTracking().SingleAsync();
+        return entity;
     }
 
     private async Task AssertOriginalAsync(GameSystem original)
@@ -275,5 +318,6 @@ public sealed class ManagementTests : IntegrationTestBase
         Assert.Equal(original.Description, stored.Description);
         Assert.Equal(original.CoverImageUrl, stored.CoverImageUrl);
         Assert.Equal(original.CreatedAt, stored.CreatedAt);
+        Assert.Null(stored.DeletedAt);
     }
 }

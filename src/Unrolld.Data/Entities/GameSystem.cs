@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Unrolld.Data.Entities;
 
-public class GameSystem
+public class GameSystem : ISoftDeletable
 {
     public Guid Id { get; set; }
 
@@ -14,4 +14,7 @@ public class GameSystem
     [MaxLength(500)]
     public string? CoverImageUrl { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    /// <inheritdoc />
+    public DateTime? DeletedAt { get; set; }
 }
