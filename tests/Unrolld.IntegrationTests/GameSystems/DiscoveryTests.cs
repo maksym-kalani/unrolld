@@ -172,6 +172,64 @@ public sealed class DiscoveryTests : IntegrationTestBase
     }
 
     [Theory]
+    [InlineData("Active", 1, "match active")]
+    [InlineData("Deleted", 1, "match deleted")]
+    [InlineData("All", 2, "match active")]
+    public async Task GetAll_OnStateSelection_FiltersBeforeCountingAndPaging(string state, int total, string expectedName)
+    {
+        var rows = await SeedAsync(["match active", "match deleted", "other deleted"]);
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            var deleted = await arrange.GameSystems.Where(x => x.Id != rows[0].Id).ToListAsync();
+            foreach (var entity in deleted)
+                entity.DeletedAt = DateTime.UnixEpoch;
+            await arrange.SaveChangesAsync();
+        }
+        using var client = await Environment.CreateAuthenticatedClientAsync(state == "Active" ? "User" : "Moderator");
+        var path = $"/api/game-systems?State={state}&Name=match&PageSize=1";
+
+        using var response = await client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(total, json.RootElement.GetProperty("totalCount").GetInt32());
+        var item = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal(expectedName, item.GetProperty("name").GetString());
+        switch (state)
+        {
+            case "Active":
+                Assert.False(item.TryGetProperty("deleted_at", out _));
+                break;
+            case "Deleted":
+                Assert.Equal(DateTime.UnixEpoch, item.GetProperty("deleted_at").GetDateTime());
+                break;
+            default:
+                Assert.Equal(JsonValueKind.Null, item.GetProperty("deleted_at").ValueKind);
+                break;
+        }
+    }
+
+    [Theory]
+    [InlineData("Deleted")]
+    [InlineData("All")]
+    public async Task GetAll_OnOrdinaryUserRecoveryQuery_DeniesBeforeCatalogReads(string state)
+    {
+        using var client = await Environment.CreateAuthenticatedClientAsync("User");
+        int catalogReads = 0;
+        _probe.BeforeRead = sql =>
+        {
+            if (sql.Contains("\"GameSystems\"", StringComparison.Ordinal))
+                Interlocked.Increment(ref catalogReads);
+            return Task.CompletedTask;
+        };
+
+        using var response = await client.GetAsync($"/api/game-systems?State={state}");
+
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.Forbidden);
+        Assert.Equal(0, catalogReads);
+    }
+
+    [Theory]
     [InlineData("Page=no", true)]
     [InlineData("Page=0", true)]
     [InlineData("Page=-1", true)]
@@ -184,6 +242,8 @@ public sealed class DiscoveryTests : IntegrationTestBase
     [InlineData("SortBy=%00", true)]
     [InlineData("SortDirection=99&SortBy=", true)]
     [InlineData("SortDirection=sideways", true)]
+    [InlineData("State=99", true)]
+    [InlineData("State=unknown", true)]
     public async Task GetAll_OnInvalidQuery_ReturnsProblemAndValidatesUnsafeInputsBeforeReads(string query, bool beforeReads)
     {
         // Arrange
