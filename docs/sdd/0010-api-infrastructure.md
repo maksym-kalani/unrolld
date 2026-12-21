@@ -130,7 +130,7 @@ The request middleware still logs raw paths and queries at `Information`. At `De
 The middleware still buffers responses. The formatter does not change HTTP request processing.
 The console recovery notifier writes structured `Email` and `Token` fields. The Production formatter masks them. The notifier does not deliver email.
 
-[IMP-16](../docs-alignment-tasks/IMP-16.md) is closed as superseded. The former metadata-only HTTP logging design no longer applies.
+[IMP-16](https://todo.laufin.xyz/tasks/270) is closed as superseded. The former metadata-only HTTP logging design no longer applies.
 DEC-04 and [account access](0002-account-access.md) still require password and recovery credential secrecy. Formatter coverage does not prove that requirement.
 The formatter does not protect proxy, analytics, or other output paths. Development and Staging do not use it.
 A role-change audit remains separate from HTTP logging under [role administration](0003-role-administration.md).
