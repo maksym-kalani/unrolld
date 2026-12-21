@@ -18,7 +18,7 @@ public class GameSystemsControllerTests
     }
 
     [Fact]
-    public async Task GetAll_OnSuccess_ReturnsServiceEnvelope()
+    public async Task Query_OnSuccess_ReturnsServiceEnvelope()
     {
         // Arrange
         var request = new GameSystemQueryRequest { Page = 2, PageSize = 10, Name = "d" };
@@ -29,14 +29,14 @@ public class GameSystemsControllerTests
             PageSize = 10,
             TotalCount = 11,
         };
-        _service.GetAllAsync(request, Arg.Any<CancellationToken>()).Returns(expected);
+        _service.QueryAsync(request, Arg.Any<CancellationToken>()).Returns(expected);
 
         // Act
-        var result = await sut.GetAll(request, default);
+        var result = await sut.Query(request, default);
 
         // Assert
         Assert.Same(expected, result.Value);
-        await _service.Received(1).GetAllAsync(request, Arg.Any<CancellationToken>());
+        await _service.Received(1).QueryAsync(request, Arg.Any<CancellationToken>());
     }
 
     [Fact]

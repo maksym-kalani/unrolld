@@ -1,11 +1,13 @@
 # Project standards — SDD 0001
 
 - Feature: `project-standards`
-- Status: Approved baseline; logging revision draft.
+- Status: Approved baseline and account ID revisions; logging revision in draft.
+- Approved visible account ID revision: Draft Git blob `d41b5db76addd052c36540dedb43ed03ec73fcdc`, approved by the user.
+- Approved internal account ID revision: Draft Git blob `64eaa33fc12d006c0f329661a4ca914b44085b1f`, approved by the user.
 - Approved baseline: Draft Git blob `83aee239da0c49a1772710e65b4d3bd21c78a984`, approved by the user under REVIEW-01.
 - PRD: Not applicable. This document defines shared technical standards, not a business story.
 - PRD source revision: Not applicable.
-- Codebase inspected at: `4e76979` (baseline), `bcbfe96` (logging).
+- Codebase inspected at: `4e76979` (baseline), `bcbfe96` (logging), `a5ae178` (internal account IDs).
 - Related PRDs/SDDs: [Shared list queries](0009-shared-list-queries.md), [API infrastructure](0010-api-infrastructure.md).
 
 ## Context and constraints
@@ -93,7 +95,11 @@ No handwritten-SQL exception is approved.
 The participating paths include login, failed-password updates, renewal, logout, replay, password changes, recovery, role assignment, bans, lifts, and deletion.
 Related account, role, audit, and credential writes must commit atomically within their business operation.
 Registration must check default-role assignment and enforce normalized email uniqueness under concurrent requests.
-Deletion must avoid replacement-username collisions and remove former-identity references without deleting retained resources.
+[User deletion](0007-user-deletion.md#deletion-inventory-and-invariants) keeps the original account ID and internal references in retained resources and histories.
+Remove all other account PII. Prevent replacement username collisions.
+Keep original account IDs in authorized responses, filters, and exports after deletion.
+Where a contract includes a username, use the stored `deleted-user-<8 random characters>` replacement.
+Do not expose former profile details or grant new access.
 
 Admin self-deletion needs shared cross-account coordination, not only compare-and-swap checks on the deleting account.
 The protected check concerns working administrative access, including overlapping account restrictions and deletion attempts.

@@ -33,11 +33,14 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
                 ConflictException => WriteExceptionAsync(context, StatusCodes.Status409Conflict, ex.Message),
                 BusinessValidationException => WriteExceptionAsync(context, StatusCodes.Status400BadRequest, ex.Message),
                 DbUpdateConcurrencyException => WriteExceptionAsync(context, StatusCodes.Status409Conflict),
-                DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "UserNameIndex" or "EmailIndex" } provider }
+                DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "UserNameIndex" or "EmailIndex" or "IX_GameSystemReviews_GameSystemId_AuthorId" } provider }
                     => WriteExceptionAsync(context, StatusCodes.Status409Conflict,
-                        provider.ConstraintName == "UserNameIndex"
-                            ? StringConstants.UsernameAlreadyInUse
-                            : StringConstants.EmailAlreadyInUse),
+                        provider.ConstraintName switch
+                        {
+                            "UserNameIndex" => StringConstants.UsernameAlreadyInUse,
+                            "EmailIndex" => StringConstants.EmailAlreadyInUse,
+                            _ => StringConstants.EditExistingReview,
+                        }),
                 _ => WriteExceptionAsync(context, StatusCodes.Status500InternalServerError, StringConstants.InternalError)
             });
         }

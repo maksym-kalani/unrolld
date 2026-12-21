@@ -15,7 +15,7 @@ public interface IGameSystemService
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>The selected game-system page and pagination data.</returns>
     /// <exception cref="Exceptions.AuthorizationException">Recovery access is denied.</exception>
-    Task<PagedResponse<GameSystemResponse>> GetAllAsync(GameSystemQueryRequest request, CancellationToken ct = default);
+    Task<PagedResponse<GameSystemResponse>> QueryAsync(GameSystemQueryRequest request, CancellationToken ct = default);
 
     /// <summary>
     /// Retrieves an active game system by its ID.

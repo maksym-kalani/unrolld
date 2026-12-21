@@ -2,9 +2,12 @@
 
 - Feature: `integration-test-policy`
 - Status: Approved. Feature coverage is partial.
+- Approved visible account ID revision: Draft Git blob `9cb7f22525d0afc76fc7caed5aa9f890c554568c`, approved by the user.
+- Approved internal account ID revision: Draft Git blob `8579da7b7708f81564ed608bd1f3dd6b69d9ca5c`, approved by the user.
+- Baseline Git blob: `4da0ea504b63dcbf087c6a527bf92916ff544a3f`.
 - PRD: Not applicable. Shared technical policy.
 - PRD source revision: Not applicable.
-- Codebase inspected at: `22e0814edbc41bc20e60f40686d3c462c2fe640b`.
+- Codebase inspected at: `22e0814` (baseline), `a5ae178` (internal account IDs).
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md#test-conventions), [Unit test policy](0013-unit-test-policy.md), and the feature SDDs below.
 
 ## Context and constraints
@@ -138,7 +141,7 @@ Source: [SDD 0003](0003-role-administration.md#requirements-coverage-and-verific
 | US-0002-AC-09 | Assignment and failure order; concurrency and atomicity. | Race assignment with deletion. Check no membership recreation or restored access after deletion. |
 | US-0002-AC-10 | Durable administrative audit. | Check actor and target IDs, canonical role, UTC time, durable commit, deduplication, access restrictions, and no notification. |
 | US-0002-AC-11 | Concurrency and atomicity. | Race assignment with issuance, revocation, password, lockout, moderation, and deletion. Check Admin coordination and exhausted retries. |
-| US-0002-AC-12 | Durable administrative audit; migration and rollout. | Delete actor or target. Check retained joins and exports use `deleted user` without former-identity links. |
+| US-0002-AC-12 | Durable administrative audit; migration and rollout. | Delete the actor or target. Verify both stored IDs stay unchanged. Check both IDs in authorized audit output and exports. Check any username field for the stored replacement and exclude former profile details. |
 
 ### Catalog management
 
@@ -183,7 +186,7 @@ Source: [SDD 0006](0006-user-discovery.md#requirements-coverage-and-verification
 | US-0005-AC-07–08 | Ordering and pagination. | Check permitted sorts, equal keys, default direction, ordinary email-sort denial, page bounds, empty pages, and totals during concurrent writes. |
 | US-0005-AC-09 | Validation, errors, and logs. | Check 256/257-character input, NUL, enums, sorts, page bounds, and overflow through HTTP. |
 | US-0005-AC-10 | Protected-input gate. | Check protected keys with varied case, empty, whitespace, false, repeated, and malformed values. Check 403 without reads. |
-| US-0005-AC-11 | Deleted entries and attribution. | Check persisted deletion and staff output use `deleted user` without old IDs, emails, or resolvable links. |
+| US-0005-AC-11 | Deleted entries and attribution. | Check that the account keeps its ID in storage. Check the same ID and replacement username in staff deleted-only results. Search by the replacement and verify that former profile details cannot affect results or totals. |
 
 ### Account deletion
 
@@ -192,12 +195,12 @@ Source: [SDD 0007](0007-user-deletion.md#requirements-coverage-and-verification)
 | PRD criterion | Design section | Target check |
 |---|---|---|
 | US-0006-AC-01–02 | Deletion endpoint; deletion flow. | Exercise the caller and target role matrix. Reject Admin targets, forged identities, and target substitution. Check authenticated self-deletion for every role. |
-| US-0006-AC-03–04 | Deletion inventory and invariants; failures and transaction limits. | Check missing and repeated deletion. Seed every inventoried PII field and relationship. Check no original, normalized, deterministic, or former-ID links remain. |
+| US-0006-AC-03–04 | Deletion inventory and invariants; failures and transaction limits. | Check missing and repeated deletion. Seed personal fields and references. Verify the original ID and retained foreign keys stay unchanged. Check the `deleted-user-` prefix, eight random lowercase letters or digits, and normalized uniqueness. Verify removal of other account PII, normalized copies, and external logins. |
 | US-0006-AC-05 | Deletion inventory and invariants; deletion flow. | Check removal of usable passwords, roles, claims, logins, Identity tokens, authenticator and recovery data, and historical refresh credentials. |
 | US-0006-AC-06 | Refresh tokens and access limits. | Check HTTP login, refresh, and bearer rejection after commit. Race issuance and distinguish requests that were already running. |
-| US-0006-AC-07–08 | Attribution across retained histories. | Check counts, text, and access for retained resources. Check `deleted user` for target, issuer, lift, and audit actors without former IDs or emails. |
+| US-0006-AC-07–08 | Attribution across retained histories. | Check stored resource and participant keys, counts, content, and access. Compare participant IDs before and after deletion. Verify replacement usernames where applicable and no former profile details. Reviews must return the original `authorId` without a username. |
 | US-0006-AC-09–10 | Last working Admin coordination; shared account-write coordination. | Race Admin self-deletions and other eligibility changes. Cover unusable or locked Admins. Check bounded retries, safe 409, and valid serial outcomes. |
-| US-0006-AC-11 | Deletion flow; deletion inventory and invariants. | Inject failures at each Identity, attribution, and credential write. Check rollback and safe handling of normalized replacement collisions. |
+| US-0006-AC-11 | Deletion flow; deletion inventory and invariants. | Inject failures during Identity updates, personal data cleanup, and credential changes. Force a normalized username collision, then verify a fresh suffix. Force three collisions and verify 409 with full rollback. Check null email fields and false email confirmation after success. |
 | US-0006-AC-12 | Deletion flow; refresh tokens and access limits. | Check that ban, lift, reset, or expiry cannot restore a deleted account. Check unchanged state after denial. |
 
 ### Moderation
@@ -213,7 +216,7 @@ Source: [SDD 0008](0008-user-moderation.md#requirements-coverage-and-verificatio
 | US-0007-AC-07–08 | Coordinated lifting and independent restrictions; active status and natural expiry. | Check lift metadata, counter reset, missing active ban, and retained independent restrictions. Check exact-end and neighboring times without lift metadata. |
 | US-0007-AC-09–10 | History mapping and deletion privacy; history query and order. | Check target, issuer, and active filters. Check current details, stable identifiers, and no old-email snapshots. Check sorts, equal keys, null ends, UUID order, and pages. |
 | US-0007-AC-11 | Access invalidation and login feedback. | Check real Identity feedback with correct and wrong passwords. Check the HTTP ten-per-minute IP limit, trusted forwarding, no queue, and 429 Problem Details. |
-| US-0007-AC-12–13 | Coordinated lifting and independent restrictions; failures; history mapping and deletion privacy. | Deny writes to deleted targets during deletion races. Check retained rows and `deleted user` for target, issuer, and lift actors without former-identity links. |
+| US-0007-AC-12–13 | Coordinated lifting and independent restrictions; failures; history mapping and deletion privacy. | Deny writes to deleted targets during deletion races. Verify stored target, issuer, and lift actor IDs remain unchanged. Verify the same IDs in history. Check that target and issuer filters still return the matching entries and totals after deletion. |
 | US-0007-AC-14–15 | Shared concurrency and atomicity; active status and natural expiry; history query and order. | Race shared account writes and check rollback, independent restrictions, and Admin access. Check one evaluation time and provider-specific expiry, Unicode, null, and UUID behavior. |
 
 Access and privacy checks span these features.
@@ -251,7 +254,7 @@ Source: [SDD 0010](0010-api-infrastructure.md#requirements-coverage-and-verifica
 ## Open questions and risks
 
 - Shared account-write coordination, atomic registration and reset, global logout, replay termination, and removal of the session cap remain product gaps.
-- Role audit, directory privacy, self-deletion, full identity erasure, and independent moderation restrictions remain incomplete.
+- Role audit, directory privacy, self-deletion, removal of account PII other than the retained ID, and independent moderation restrictions remain incomplete.
 - Barriers, database failure injection, real expiry, migrations, and host restart have tests. They do not establish the missing product guarantees.
 - Exact `BannedUntil == now` validation at the private ban-write clock instant is unverified. Query-time equality and neighboring expiry cases have tests.
 - Abrupt process termination, live HTTPS, trusted proxy configuration, and SMTP delivery are unverified. SMTP design depends on TECH-12.
