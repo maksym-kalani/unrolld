@@ -6,12 +6,6 @@
 - Start Rider from the devenv shell.
 - Run `dotnet tool restore` to set up the local `dotnet-ef` tool. Do not install it globally.
 
-## Task tracking
-
-- Use the [Unrolld Vikunja board](https://todo.laufin.xyz/projects/7/28) for task status, work scope, acceptance checks, and dependencies.
-- Use the `Фіча` label for product features and `Техборг` for alignment and maintenance work.
-- Keep PRDs, SDDs, and confirmed decisions in `docs/`. Do not create repository-local task files or a second kanban.
-
 ## Documentation
 
 - Use ASD-STE100 Simplified Technical English for documents. Keep technical names, identifiers, commands, and code unchanged.
