@@ -142,4 +142,17 @@ public class GameSystemsControllerTests
         // Assert
         Assert.IsType<NotFoundResult>(result);
     }
+
+    [Theory]
+    [InlineData(true, typeof(NoContentResult))]
+    [InlineData(false, typeof(NotFoundResult))]
+    public async Task Restore_OnServiceResult_ReturnsExpectedResponse(bool restored, Type responseType)
+    {
+        var id = Guid.NewGuid();
+        _service.RestoreAsync(id, Arg.Any<CancellationToken>()).Returns(restored);
+
+        var result = await sut.Restore(id, default);
+
+        Assert.IsType(responseType, result);
+    }
 }

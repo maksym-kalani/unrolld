@@ -1,5 +1,8 @@
+using System.Text.Json.Serialization;
+
 namespace Unrolld.Business.Models.GameSystem;
 
+[JsonDerivedType(typeof(GameSystemRecoveryResponse))]
 public class GameSystemResponse
 {
     public Guid Id { get; set; }
