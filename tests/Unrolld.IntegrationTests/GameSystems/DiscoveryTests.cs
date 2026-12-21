@@ -68,7 +68,7 @@ public sealed class DiscoveryTests : IntegrationTestBase
     [InlineData("\\", 1)]
     [InlineData("Ж", 0)]
     [InlineData("ж", 0)]
-    public async Task GetAll_OnNameFilter_UsesPostgresLiteralSubstringWithoutTrimming(string? name, int count)
+    public async Task Query_OnNameFilter_UsesPostgresLiteralSubstringWithoutTrimming(string? name, int count)
     {
         // Arrange
         await SeedAsync(["alpha", " alpha ", "percent%", "under_score", "back\\slash", "Жук", "other", "plain"]);
@@ -92,7 +92,7 @@ public sealed class DiscoveryTests : IntegrationTestBase
     [InlineData("createdat", "Desc")]
     [InlineData("", "Desc")]
     [InlineData("  ", "Desc")]
-    public async Task GetAll_OnSort_UsesPrimaryDirectionAndAscendingPostgresUuidTies(string field, string direction)
+    public async Task Query_OnSort_UsesPrimaryDirectionAndAscendingPostgresUuidTies(string field, string direction)
     {
         // Arrange
         var rows = await SeedAsync(["z", "a", "a", "m"]);
@@ -126,7 +126,7 @@ public sealed class DiscoveryTests : IntegrationTestBase
     [InlineData(1, 100, 100)]
     [InlineData(2, 100, 1)]
     [InlineData(3, 100, 0)]
-    public async Task GetAll_OnPageControls_ReturnsSerializedEnvelopeAndRetainedTotals(int number, int size, int itemCount)
+    public async Task Query_OnPageControls_ReturnsSerializedEnvelopeAndRetainedTotals(int number, int size, int itemCount)
     {
         // Arrange
         await SeedAsync(Enumerable.Range(0, 101).Select(i => $"entry{i:D3}").ToArray());
@@ -154,7 +154,7 @@ public sealed class DiscoveryTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task GetAll_OnNoMatches_ReturnsEmptyPageWithoutNotFound()
+    public async Task Query_OnNoMatches_ReturnsEmptyPageWithoutNotFound()
     {
         // Arrange
         using var client = await Environment.CreateAuthenticatedClientAsync("User");
@@ -175,7 +175,7 @@ public sealed class DiscoveryTests : IntegrationTestBase
     [InlineData("Active", 1, "match active")]
     [InlineData("Deleted", 1, "match deleted")]
     [InlineData("All", 2, "match active")]
-    public async Task GetAll_OnStateSelection_FiltersBeforeCountingAndPaging(string state, int total, string expectedName)
+    public async Task Query_OnStateSelection_FiltersBeforeCountingAndPaging(string state, int total, string expectedName)
     {
         var rows = await SeedAsync(["match active", "match deleted", "other deleted"]);
         await using (var arrange = Environment.CreateDbContext())
@@ -212,7 +212,7 @@ public sealed class DiscoveryTests : IntegrationTestBase
     [Theory]
     [InlineData("Deleted")]
     [InlineData("All")]
-    public async Task GetAll_OnOrdinaryUserRecoveryQuery_DeniesBeforeCatalogReads(string state)
+    public async Task Query_OnOrdinaryUserRecoveryQuery_DeniesBeforeCatalogReads(string state)
     {
         using var client = await Environment.CreateAuthenticatedClientAsync("User");
         int catalogReads = 0;
@@ -244,7 +244,7 @@ public sealed class DiscoveryTests : IntegrationTestBase
     [InlineData("SortDirection=sideways", true)]
     [InlineData("State=99", true)]
     [InlineData("State=unknown", true)]
-    public async Task GetAll_OnInvalidQuery_ReturnsProblemAndValidatesUnsafeInputsBeforeReads(string query, bool beforeReads)
+    public async Task Query_OnInvalidQuery_ReturnsProblemAndValidatesUnsafeInputsBeforeReads(string query, bool beforeReads)
     {
         // Arrange
         using var client = await Environment.CreateAuthenticatedClientAsync("User");

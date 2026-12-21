@@ -13,9 +13,9 @@ namespace Unrolld.Controllers;
 public class GameSystemsController(IGameSystemService service) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<PagedResponse<GameSystemResponse>>> GetAll([FromQuery] GameSystemQueryRequest request, CancellationToken ct)
+    public async Task<ActionResult<PagedResponse<GameSystemResponse>>> Query([FromQuery] GameSystemQueryRequest request, CancellationToken ct)
     {
-        return await service.GetAllAsync(request, ct);
+        return await service.QueryAsync(request, ct);
     }
 
     [HttpGet("{id:guid}")]

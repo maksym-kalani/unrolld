@@ -256,6 +256,46 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("GameSystems");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.GameSystemReview", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AuthorId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("GameSystemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorId");
+
+                    b.HasIndex("GameSystemId", "AuthorId")
+                        .IsUnique();
+
+                    b.ToTable("GameSystemReviews");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -396,6 +436,25 @@ namespace Unrolld.Data.Migrations
                     b.Navigation("Role");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.GameSystemReview", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.AppUser", "Author")
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Unrolld.Data.Entities.GameSystem", "GameSystem")
+                        .WithMany()
+                        .HasForeignKey("GameSystemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Author");
+
+                    b.Navigation("GameSystem");
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.RefreshToken", b =>

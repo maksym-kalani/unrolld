@@ -22,7 +22,7 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
             .Add(nameof(GameSystem.CreatedAt), g => g.CreatedAt);
 
     /// <inheritdoc />
-    public async Task<PagedResponse<GameSystemResponse>> GetAllAsync(GameSystemQueryRequest request, CancellationToken ct = default)
+    public async Task<PagedResponse<GameSystemResponse>> QueryAsync(GameSystemQueryRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
         var includeDeletionTime = request.State != GameSystemState.Active;

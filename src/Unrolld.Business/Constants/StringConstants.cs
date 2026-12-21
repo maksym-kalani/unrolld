@@ -56,6 +56,11 @@ public static class StringConstants
     public const string UserNotCurrentlyBanned = "User is not currently banned.";
     public const string SupersededByNewBan = "Superseded by new ban.";
 
+    // Game system reviews
+    public const string EditExistingReview = "Edit your existing review.";
+    public const string GameSystemNotFound = "Game system not found.";
+    public const string GameSystemReviewNotFound = "Game system review not found.";
+
     // User deletion
     public const string CannotDeleteSelf = "You cannot delete your own account.";
     public const string UserAlreadyDeleted = "User is already deleted.";
