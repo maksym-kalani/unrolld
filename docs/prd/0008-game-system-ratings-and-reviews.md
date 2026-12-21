@@ -35,7 +35,7 @@ This story can ship only after game system soft deletion replaces permanent dele
 - Average ratings or rating summaries.
 - Comments, a global review feed, additional review filters, or a choice of sort order.
 - Changes to account moderation or to who can delete or restore a game system.
-- A separate endpoint to look up a user by ID. The [backlog](../kanban.md#backlog) schedules it after game system soft deletion.
+- A separate endpoint to look up a user by ID. The [user lookup task](https://todo.laufin.xyz/tasks/293) schedules it after game system soft deletion.
 
 ## Business rules
 
@@ -80,7 +80,7 @@ This story can ship only after game system soft deletion replaces permanent dele
 | A review shows the author ID and original posting date with its rating and text. | The user chose the author ID instead of the username and excluded the edit date. |
 | Reviews remain after account deletion, but readers do not see the deleted author's ID. | The [User deletion PRD](0006-user-deletion.md#business-rules) retains linked records. The user chose “Deleted user” instead of the ID. |
 | Game system soft deletion must ship before reviews. | The user confirmed that soft deletion hides and preserves reviews, blocks all review actions, and lets reviews return if the system is restored. |
-| Looking up a user by ID is separate work. | The user excluded it from this story and scheduled it after game system soft deletion in the [backlog](../kanban.md#backlog). |
+| Looking up a user by ID is separate work. | The user excluded it from this story and scheduled it after game system soft deletion in the [user lookup task](https://todo.laufin.xyz/tasks/293). |
 
 ## Open questions
 

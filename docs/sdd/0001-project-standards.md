@@ -246,4 +246,4 @@ Keep integration tests in `Unrolld.IntegrationTests`. Do not add infrastructure 
 5. Implement the common error contract. Verify the separate account credential secrecy requirements.
 6. Preserve startup migrations and the selected seed policy during schema rollout.
 
-[Kanban](../kanban.md) records the pending implementation tasks. This document revision does not implement them.
+[Vikunja](https://todo.laufin.xyz/projects/7/28) records implementation tasks. This document revision does not implement them.

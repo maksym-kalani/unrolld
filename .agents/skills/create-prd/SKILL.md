@@ -53,11 +53,11 @@ Do not claim a complete STE check from sentence counts alone.
 13. Keep technical evidence in the SDD. Do not copy technical choices from old plans into business requirements.
 14. Check every substantive statement against user answers or sources that the user accepted.
 15. Ask about gaps with answer options. Wait for answers. Do not fill gaps yourself.
-16. After you save the PRD, add or update its link in the existing story row in [Kanban](../../../docs/kanban.md). Record confirmed release dependencies in that row. Keep the implementation status unchanged. If the story has no row, ask before you add one.
+16. After you save the PRD, update its link and confirmed dependencies in the existing [Vikunja task](https://todo.laufin.xyz/projects/7/28). Keep implementation status unchanged. If no task exists, ask before you create one.
 17. Present the exact draft or revision diff. Ask the user to approve it, change it, or keep it as Draft.
 18. Record only actual human approval for identified content. Writing or merging does not give approval.
 19. Identify the Git revision of a committed document. Later changes need review again.
-20. Identify SDDs that a PRD change affects. Stop after the PRD and its Kanban update.
+20. Identify SDDs that a PRD change affects. Stop after the PRD and its task-link update.
 
 ## Verification and pitfalls
 
@@ -66,4 +66,4 @@ Do not claim a complete STE check from sentence counts alone.
 - Keep only business requirements and observable acceptance criteria in the PRD.
 - Keep unresolved matters visible. Draft, approved, and implemented are different states.
 - Check the template, STE writing rules, links, and requirement IDs.
-- Check the Kanban link and release dependencies. Do not make other board or specification changes unless the user requests them.
+- Check the Vikunja task link and release dependencies. Do not make other board or specification changes unless the user requests them.

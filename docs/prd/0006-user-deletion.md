@@ -84,19 +84,22 @@ As an account owner or permitted Admin, I want to delete an account while preser
 
 ## Confirmed decisions and precedents
 
+The following citations refer to the historical register at Git revision `99c01e2a62ade9531a572299a12469205bc7f36b`.
+That register is historical evidence, not an active document.
+
 | Decision | User-confirmed answer or explicitly adopted source section |
 |---|---|
-| Remove account PII and identity links; retain all created or associated resources. | [USER-01](../specification-review.md#user-01--is-deletion-an-access-disabling-scrub-or-a-broader-erasure-process), confirmed custom answer. |
-| Exclude content inspection; treat logs and backups separately without selected retention periods. | [USER-02](../specification-review.md#user-02--which-retention-periods-or-additional-removals-are-required). |
-| Forbid administrative deletion of any Admin; retain User/Moderator self-deletion without restoration. | [USER-03](../specification-review.md#user-03--may-an-admin-delete-another-admin) and USER-04. |
-| Defer Admin self-deletion and reject every Admin membership with HTTP 403. | Current narrow revision of [USER-04](../specification-review.md#user-04--are-self-service-deletion-or-restoration-included), approved on 2026-12-21. The original working-Admin safeguard remains baseline provenance, not a current runtime requirement. |
-| Reject deleted-account moderation and enforce the next-authentication access boundary. | [MOD-01](../specification-review.md#mod-01--may-ban-or-lift-actions-target-deleted-accounts), MOD-02, and MOD-03. |
-| Apply deleted-participant privacy to staff history. | [MOD-04](../specification-review.md#mod-04--what-attribution-and-access-should-moderation-history-provide), USER-01, and USER-02. |
-| Require atomic changes and collision-safe replacement values. | [TECH-15](../specification-review.md#tech-15--which-atomicity-and-failure-guarantees-are-required). |
+| Remove account PII and identity links; retain all created or associated resources. | [USER-01](https://github.com/maksym-kalani/unrolld/blob/99c01e2a62ade9531a572299a12469205bc7f36b/docs/specification-review.md#user-01--is-deletion-an-access-disabling-scrub-or-a-broader-erasure-process), confirmed custom answer. |
+| Exclude content inspection; treat logs and backups separately without selected retention periods. | [USER-02](https://github.com/maksym-kalani/unrolld/blob/99c01e2a62ade9531a572299a12469205bc7f36b/docs/specification-review.md#user-02--which-retention-periods-or-additional-removals-are-required). |
+| Forbid administrative deletion of any Admin; retain User/Moderator self-deletion without restoration. | [USER-03](https://github.com/maksym-kalani/unrolld/blob/99c01e2a62ade9531a572299a12469205bc7f36b/docs/specification-review.md#user-03--may-an-admin-delete-another-admin) and USER-04. |
+| Defer Admin self-deletion and reject every Admin membership with HTTP 403. | 2026-12-21 user-approved revision recorded in historical [USER-04](https://github.com/maksym-kalani/unrolld/blob/99c01e2a62ade9531a572299a12469205bc7f36b/docs/specification-review.md#user-04--are-self-service-deletion-or-restoration-included). The original working-Admin safeguard remains baseline provenance, not a current runtime requirement. |
+| Reject deleted-account moderation and enforce the next-authentication access boundary. | [MOD-01](https://github.com/maksym-kalani/unrolld/blob/99c01e2a62ade9531a572299a12469205bc7f36b/docs/specification-review.md#mod-01--may-ban-or-lift-actions-target-deleted-accounts), MOD-02, and MOD-03. |
+| Apply deleted-participant privacy to staff history. | [MOD-04](https://github.com/maksym-kalani/unrolld/blob/99c01e2a62ade9531a572299a12469205bc7f36b/docs/specification-review.md#mod-04--what-attribution-and-access-should-moderation-history-provide), USER-01, and USER-02. |
+| Require atomic changes and collision-safe replacement values. | [TECH-15](https://github.com/maksym-kalani/unrolld/blob/99c01e2a62ade9531a572299a12469205bc7f36b/docs/specification-review.md#tech-15--which-atomicity-and-failure-guarantees-are-required). |
 
 ## Open questions
 
-No deletion policy question remains in the register.
+No deletion policy question remains open.
 The implementation inventory and storage design must establish the required privacy guarantees before release.
 Log and backup treatment remains separate work, without an implied retention period.
-The user approved this question-free document under [REVIEW-01](../specification-review.md#review-01--approve-the-identified-final-specification-revision). Document approval is separate from implementation completion.
+The user approved this question-free document under [historical REVIEW-01](https://github.com/maksym-kalani/unrolld/blob/99c01e2a62ade9531a572299a12469205bc7f36b/docs/specification-review.md#review-01--approve-the-identified-final-specification-revision). Document approval is separate from implementation completion.

@@ -4,7 +4,7 @@
 - Status: Approved baseline; logging revision draft.
 - Approved baseline: Draft Git blob `388711045fd81aaf78493443634b3a0220df1b93`, approved by the user under REVIEW-01.
 - PRD: [User deletion PRD](../prd/0006-user-deletion.md)
-- PRD source revision: Current PRD Git blob `b88d0a77f5848d21f2bd3f68505bcb0167e3b16b`.
+- PRD source revision: Current PRD Git blob `e023d58232810495e185e93ae25bc53acbcd1e87`.
 - Original approved PRD binding: Git blob `903927369d20bbf5aaa11ea6fc1c624b93e9f7a5`.
 - Current narrow revision: User-approved on 2026-12-21: two total operation attempts and deferral of Admin self-deletion.
 - Codebase inspected at: `4e76979d3fb6b8e6a7effe6363ae4258407d0809`
@@ -12,12 +12,14 @@
 
 ## Context and constraints
 
-This document defines administrative deletion and new self-service deletion from confirmed register answers.
-[USER-01 through USER-04](../specification-review.md#user-discovery-and-deletion) replace the earlier selected-field scrub and self-deletion refusal.
+This document defines administrative deletion and new self-service deletion from confirmed answers in the historical register.
+[Historical USER-01 through USER-04](https://github.com/maksym-kalani/unrolld/blob/99c01e2a62ade9531a572299a12469205bc7f36b/docs/specification-review.md#user-discovery-and-deletion) replace the earlier selected-field scrub and self-deletion refusal.
+The register at Git revision `99c01e2a62ade9531a572299a12469205bc7f36b` is historical evidence, not an active document.
 The target removes all account PII and former-identity links while retaining reviews and all created or associated resources.
 It does not inspect retained content for PII or define log and backup retention.
-The user approved the question-free baseline under REVIEW-01 for documentation only.
+The user approved the question-free baseline under [historical REVIEW-01](https://github.com/maksym-kalani/unrolld/blob/99c01e2a62ade9531a572299a12469205bc7f36b/docs/specification-review.md#review-01--approve-the-identified-final-specification-revision) for documentation only.
 The current narrow revision separately records the user-approved two-attempt bound and deferral of Admin self-deletion.
+Historical [USER-04](https://github.com/maksym-kalani/unrolld/blob/99c01e2a62ade9531a572299a12469205bc7f36b/docs/specification-review.md#user-04--are-self-service-deletion-or-restoration-included) and [TECH-04](https://github.com/maksym-kalani/unrolld/blob/99c01e2a62ade9531a572299a12469205bc7f36b/docs/specification-review.md#tech-04--how-are-concurrent-account-transitions-coordinated) record that approval on 2026-12-21.
 
 ### Historical baseline code evidence
 
@@ -232,7 +234,7 @@ These checks do not establish live compatibility.
 ## Requirements coverage and verification
 
 The deferred checks for `US-0006-AC-01` through `US-0006-AC-12` are in [SDD 0014](0014-integration-test-policy.md#account-deletion).
-The register's earlier test results do not establish the revised deletion guarantees.
+The historical register's earlier test results do not establish the revised deletion guarantees.
 
 ### Existing verification evidence
 
