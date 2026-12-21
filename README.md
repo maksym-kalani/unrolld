@@ -2,12 +2,6 @@
 
 RPG campaign management API built with ASP.NET Core and PostgreSQL.
 
-## Task tracking
-
-Track work on the [Unrolld Vikunja board](https://todo.laufin.xyz/projects/7/28).
-Use the `Фіча` and `Техборг` labels to filter features and technical debt.
-Product requirements, technical designs, and confirmed decisions remain in `docs/`.
-
 ## Prerequisites
 
 - [Nix](https://nixos.org/download) with [devenv](https://devenv.sh/getting-started/)
