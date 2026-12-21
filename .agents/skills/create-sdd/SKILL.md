@@ -65,7 +65,7 @@ Do not claim a complete STE check from sentence counts alone.
 24. Include an ordered implementation sequence. Do not paste a full implementation.
 25. Review boundaries, data, contracts, access, failures, concurrent requests, migration, compatibility, and tests where applicable.
 26. Ask about every new gap with answer options. Wait for the answer.
-27. After you save a story SDD, add or update its link in the existing story row in [Kanban](../../../docs/kanban.md). Record confirmed release dependencies in that row. Keep the implementation status unchanged. If the story has no row, ask before you add one.
+27. After you save the story SDD, update its link and confirmed dependencies in the existing [Vikunja task](https://todo.laufin.xyz/projects/7/28). Keep implementation status unchanged. If no task exists, ask before you create one.
 28. Present the exact draft or revision diff. Ask the user to approve it, change it, or keep it as Draft.
 29. Record only actual human approval for identified content. Never approve your own work.
 30. Identify the Git revision of a committed document. Later changes need review again.
@@ -79,5 +79,5 @@ Do not claim a complete STE check from sentence counts alone.
 - Report planned tests as planned. Do not report them as executed tests.
 - Check the template, STE writing rules, links, source revisions, and requirement IDs.
 - Keep process instructions in this skill. Do not add them to README, the board, or feature specifications.
-- For a story SDD, check the Kanban link and release dependencies.
+- For a story SDD, check the Vikunja task link and release dependencies.
 - Do not make other board or documentation changes unless the user requests them.

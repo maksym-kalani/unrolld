@@ -21,7 +21,7 @@ Fourteen reviewed question-free specifications are now Approved under the user's
 PRD 0001, SDD 0002, and SDD 0010 remain Draft because TECH-12 leaves their recovery details unresolved.
 PRD 0008 and inherited StyleCop SDD 0011 remain Approved and unchanged. The inventory contains sixteen Approved and three Draft specifications.
 A confirmed individual decision is not approval of an unwritten document revision.
-The [Kanban](kanban.md) records required implementation work and dependencies. It does not mark target gaps as complete.
+The [Vikunja board](https://todo.laufin.xyz/projects/7/28) records implementation work and dependencies. Target requirements do not establish completion.
 This review does not authorize implementation, deployment, database changes, or changes to other branches.
 
 ## Index
@@ -122,82 +122,82 @@ DEC-03 does not independently decide ban, deletion, password-change, or password
 ## Target revision traceability
 
 These links connect each confirmed decision to revised target documents and pending alignment work.
-Task references do not claim implementation. Approval follows each document's recorded human-approval blob.
+Live tasks link to Vikunja. Removed historical tasks link to their disposition PRs. PR #18 covers implemented behavior; SDD 0014 retains missing-contract and deferred checks. Task references do not claim implementation. Approval follows each document's recorded human-approval blob.
 Historical source tables below remain evidence, not current target overrides.
 
 | Decision | Revised target | Alignment tasks or disposition |
 |---|---|---|
 | DEC-01 | Reviewed PRDs and SDDs; REVIEW-01. | Global scope and conditional REVIEW-01 approval; no application task. |
-| DEC-02 | [PRD 0005](prd/0005-user-discovery.md); [SDD 0006](sdd/0006-user-discovery.md) | `IMP-08`, `IMP-25` |
-| DEC-02a | [PRD 0005](prd/0005-user-discovery.md); [SDD 0006](sdd/0006-user-discovery.md) | `IMP-08`, `IMP-25` |
-| DEC-03 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-03` |
-| DEC-03a | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-01`, `IMP-03`, `IMP-23` |
-| DEC-04 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-05`, `IMP-06`, `IMP-16`, `IMP-26` |
-| DEC-05 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-03`, `IMP-04`, `IMP-18`, `IMP-23` |
-| DEC-05a | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-05`, `IMP-23`, `IMP-26` |
-| DEC-06 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-05`, `IMP-14`, `IMP-19`, `IMP-23` |
-| DEC-07 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-02`, `IMP-05`, `IMP-23` |
-| DEC-08 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-05`, `IMP-23` |
-| DEC-09 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-05`, `IMP-23` |
-| DEC-10 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-03`, `IMP-05`, `IMP-23` |
-| DEC-11 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-02`, `IMP-23` |
-| DEC-12 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-05`, `IMP-06` |
-| DEC-13 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-03`, `IMP-23` |
-| DEC-14 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-03`, `IMP-23` |
-| DEC-15 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-04` |
-| DEC-16 | [PRD 0002](prd/0002-role-administration.md); [SDD 0003](sdd/0003-role-administration.md) | `IMP-07`, `IMP-25` |
-| DEC-17 | [PRD 0002](prd/0002-role-administration.md); [SDD 0003](sdd/0003-role-administration.md) | `IMP-07`, `IMP-23`, `IMP-25` |
-| DEC-18 | [PRD 0002](prd/0002-role-administration.md); [SDD 0003](sdd/0003-role-administration.md) | `IMP-07`, `IMP-25` |
-| DEC-19 | [PRD 0002](prd/0002-role-administration.md); [SDD 0003](sdd/0003-role-administration.md) | `IMP-07`, `IMP-25` |
-| DEC-20 | [PRD 0002](prd/0002-role-administration.md); [SDD 0003](sdd/0003-role-administration.md) | `IMP-07`, `IMP-25` |
-| DEC-21 | [PRD 0002](prd/0002-role-administration.md); [SDD 0003](sdd/0003-role-administration.md) | `IMP-07`, `IMP-09`, `IMP-25` |
-| DEC-22 | [PRD 0003](prd/0003-game-system-management.md); [PRD 0004](prd/0004-game-system-discovery.md); [SDD 0004](sdd/0004-game-system-management.md); [SDD 0005](sdd/0005-game-system-discovery.md) | `IMP-13`, `IMP-25` |
-| DEC-23 | [PRD 0003](prd/0003-game-system-management.md); [PRD 0004](prd/0004-game-system-discovery.md); [SDD 0004](sdd/0004-game-system-management.md); [SDD 0005](sdd/0005-game-system-discovery.md) | `IMP-13` |
-| DEC-24 | [PRD 0003](prd/0003-game-system-management.md); [PRD 0004](prd/0004-game-system-discovery.md); [SDD 0004](sdd/0004-game-system-management.md); [SDD 0005](sdd/0005-game-system-discovery.md) | `IMP-13` |
-| DEC-25 | [PRD 0003](prd/0003-game-system-management.md); [PRD 0004](prd/0004-game-system-discovery.md); [SDD 0004](sdd/0004-game-system-management.md); [SDD 0005](sdd/0005-game-system-discovery.md) | `IMP-13` |
-| DEC-26 | [PRD 0003](prd/0003-game-system-management.md); [PRD 0004](prd/0004-game-system-discovery.md); [SDD 0004](sdd/0004-game-system-management.md); [SDD 0005](sdd/0005-game-system-discovery.md) | `IMP-13` |
-| DEC-27 | [PRD 0006](prd/0006-user-deletion.md); [SDD 0007](sdd/0007-user-deletion.md) | `IMP-09`, `IMP-10`, `IMP-12`, `IMP-25` |
-| DEC-28 | [PRD 0006](prd/0006-user-deletion.md); [SDD 0007](sdd/0007-user-deletion.md) | `IMP-09`, `IMP-10`, `IMP-12`, `IMP-25` |
-| DEC-29 | [PRD 0006](prd/0006-user-deletion.md); [SDD 0007](sdd/0007-user-deletion.md) | `IMP-10`, `IMP-25` |
-| DEC-30 | [PRD 0006](prd/0006-user-deletion.md); [SDD 0007](sdd/0007-user-deletion.md) | `IMP-01`, `IMP-10`, `IMP-23`, `IMP-25` |
-| DEC-31 | [PRD 0005](prd/0005-user-discovery.md); [SDD 0006](sdd/0006-user-discovery.md) | `IMP-08`, `IMP-25` |
-| DEC-32 | [PRD 0007](prd/0007-user-moderation.md); [SDD 0008](sdd/0008-user-moderation.md) | `IMP-11`, `IMP-25` |
-| DEC-33 | [PRD 0007](prd/0007-user-moderation.md); [SDD 0008](sdd/0008-user-moderation.md) | `IMP-01`, `IMP-03`, `IMP-10`, `IMP-11`, `IMP-23`, `IMP-25` |
-| DEC-34 | [PRD 0007](prd/0007-user-moderation.md); [SDD 0008](sdd/0008-user-moderation.md) | `IMP-01`, `IMP-11`, `IMP-23` |
-| DEC-35 | [PRD 0007](prd/0007-user-moderation.md); [SDD 0008](sdd/0008-user-moderation.md) | `IMP-12`, `IMP-25` |
-| DEC-36 | [PRD 0007](prd/0007-user-moderation.md); [SDD 0008](sdd/0008-user-moderation.md) | `IMP-11`, `IMP-20`, `IMP-25` |
-| DEC-37 | [PRD 0007](prd/0007-user-moderation.md); [SDD 0008](sdd/0008-user-moderation.md) | `IMP-11`, `IMP-12` |
-| DEC-38 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-01`, `IMP-03`, `IMP-23` |
-| DEC-39 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-03`, `IMP-23` |
-| DEC-40 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-04`, `IMP-23` |
-| DEC-41 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-03`, `IMP-19` |
-| DEC-42 | [SDD 0001](sdd/0001-project-standards.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0007](sdd/0007-user-deletion.md) | `IMP-01`, `IMP-19`, `IMP-23` |
-| DEC-43 | [PRD 0005](prd/0005-user-discovery.md); [SDD 0006](sdd/0006-user-discovery.md) | `IMP-08`, `IMP-25` |
-| DEC-44 | [PRD 0003](prd/0003-game-system-management.md); [SDD 0004](sdd/0004-game-system-management.md) | `IMP-13`, `IMP-24` |
-| DEC-45 | [SDD 0005](sdd/0005-game-system-discovery.md); [SDD 0006](sdd/0006-user-discovery.md); [SDD 0008](sdd/0008-user-moderation.md); [SDD 0009](sdd/0009-shared-list-queries.md) | `IMP-08`, `IMP-24` |
-| DEC-46 | [SDD 0005](sdd/0005-game-system-discovery.md); [SDD 0006](sdd/0006-user-discovery.md); [SDD 0008](sdd/0008-user-moderation.md); [SDD 0009](sdd/0009-shared-list-queries.md) | `IMP-08`, `IMP-12`, `IMP-24` |
-| DEC-47 | [SDD 0001](sdd/0001-project-standards.md); [SDD 0009](sdd/0009-shared-list-queries.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-14`, `IMP-18`, `IMP-24`, `IMP-26` |
-| DEC-48 | [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-15`, `IMP-26` |
-| DEC-49 | [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-16`, `IMP-17`, `IMP-26` |
-| DEC-50 | [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-06`, `IMP-26` |
-| DEC-51 | [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-18`, `IMP-20`, `IMP-26` |
-| DEC-52 | [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-19`, `IMP-21`, `IMP-26` |
-| DEC-53 | [SDD 0001](sdd/0001-project-standards.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0003](sdd/0003-role-administration.md); [SDD 0007](sdd/0007-user-deletion.md); [SDD 0008](sdd/0008-user-moderation.md) | `IMP-01`, `IMP-02`, `IMP-03`, `IMP-07`, `IMP-10`, `IMP-19`, `IMP-23` |
-| DEC-54 | [SDD 0001](sdd/0001-project-standards.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0003](sdd/0003-role-administration.md); [SDD 0004](sdd/0004-game-system-management.md); [SDD 0005](sdd/0005-game-system-discovery.md); [SDD 0006](sdd/0006-user-discovery.md); [SDD 0007](sdd/0007-user-deletion.md); [SDD 0008](sdd/0008-user-moderation.md); [SDD 0010](sdd/0010-api-infrastructure.md) | `IMP-06`, `IMP-22`, `IMP-23`, `IMP-25`, `IMP-26` |
+| DEC-02 | [PRD 0005](prd/0005-user-discovery.md); [SDD 0006](sdd/0006-user-discovery.md) | [IMP-08](https://todo.laufin.xyz/tasks/266), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-02a | [PRD 0005](prd/0005-user-discovery.md); [SDD 0006](sdd/0006-user-discovery.md) | [IMP-08](https://todo.laufin.xyz/tasks/266), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-03 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-03](https://todo.laufin.xyz/tasks/263) |
+| DEC-03a | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-01](https://todo.laufin.xyz/tasks/261), [IMP-03](https://todo.laufin.xyz/tasks/263), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-04 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-05](https://todo.laufin.xyz/tasks/264), [IMP-06](https://todo.laufin.xyz/tasks/193), [IMP-16](https://todo.laufin.xyz/tasks/270), [IMP-26](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-05 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-03](https://todo.laufin.xyz/tasks/263), [IMP-04](https://github.com/maksym-kalani/unrolld/pull/19), [IMP-18](https://todo.laufin.xyz/tasks/272), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-05a | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-05](https://todo.laufin.xyz/tasks/264), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-26](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-06 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-05](https://todo.laufin.xyz/tasks/264), [IMP-14](https://github.com/maksym-kalani/unrolld/pull/13), [IMP-19](https://github.com/maksym-kalani/unrolld/pull/16), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-07 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-02](https://todo.laufin.xyz/tasks/262), [IMP-05](https://todo.laufin.xyz/tasks/264), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-08 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-05](https://todo.laufin.xyz/tasks/264), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-09 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-05](https://todo.laufin.xyz/tasks/264), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-10 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-03](https://todo.laufin.xyz/tasks/263), [IMP-05](https://todo.laufin.xyz/tasks/264), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-11 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-02](https://todo.laufin.xyz/tasks/262), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-12 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-05](https://todo.laufin.xyz/tasks/264), [IMP-06](https://todo.laufin.xyz/tasks/193) |
+| DEC-13 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-03](https://todo.laufin.xyz/tasks/263), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-14 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-03](https://todo.laufin.xyz/tasks/263), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-15 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-04](https://github.com/maksym-kalani/unrolld/pull/19) |
+| DEC-16 | [PRD 0002](prd/0002-role-administration.md); [SDD 0003](sdd/0003-role-administration.md) | [IMP-07](https://todo.laufin.xyz/tasks/265), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-17 | [PRD 0002](prd/0002-role-administration.md); [SDD 0003](sdd/0003-role-administration.md) | [IMP-07](https://todo.laufin.xyz/tasks/265), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-18 | [PRD 0002](prd/0002-role-administration.md); [SDD 0003](sdd/0003-role-administration.md) | [IMP-07](https://todo.laufin.xyz/tasks/265), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-19 | [PRD 0002](prd/0002-role-administration.md); [SDD 0003](sdd/0003-role-administration.md) | [IMP-07](https://todo.laufin.xyz/tasks/265), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-20 | [PRD 0002](prd/0002-role-administration.md); [SDD 0003](sdd/0003-role-administration.md) | [IMP-07](https://todo.laufin.xyz/tasks/265), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-21 | [PRD 0002](prd/0002-role-administration.md); [SDD 0003](sdd/0003-role-administration.md) | [IMP-07](https://todo.laufin.xyz/tasks/265), [IMP-09](https://github.com/maksym-kalani/unrolld/pull/9), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-22 | [PRD 0003](prd/0003-game-system-management.md); [PRD 0004](prd/0004-game-system-discovery.md); [SDD 0004](sdd/0004-game-system-management.md); [SDD 0005](sdd/0005-game-system-discovery.md) | [IMP-13](https://github.com/maksym-kalani/unrolld/pull/10), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-23 | [PRD 0003](prd/0003-game-system-management.md); [PRD 0004](prd/0004-game-system-discovery.md); [SDD 0004](sdd/0004-game-system-management.md); [SDD 0005](sdd/0005-game-system-discovery.md) | [IMP-13](https://github.com/maksym-kalani/unrolld/pull/10) |
+| DEC-24 | [PRD 0003](prd/0003-game-system-management.md); [PRD 0004](prd/0004-game-system-discovery.md); [SDD 0004](sdd/0004-game-system-management.md); [SDD 0005](sdd/0005-game-system-discovery.md) | [IMP-13](https://github.com/maksym-kalani/unrolld/pull/10) |
+| DEC-25 | [PRD 0003](prd/0003-game-system-management.md); [PRD 0004](prd/0004-game-system-discovery.md); [SDD 0004](sdd/0004-game-system-management.md); [SDD 0005](sdd/0005-game-system-discovery.md) | [IMP-13](https://github.com/maksym-kalani/unrolld/pull/10) |
+| DEC-26 | [PRD 0003](prd/0003-game-system-management.md); [PRD 0004](prd/0004-game-system-discovery.md); [SDD 0004](sdd/0004-game-system-management.md); [SDD 0005](sdd/0005-game-system-discovery.md) | [IMP-13](https://github.com/maksym-kalani/unrolld/pull/10) |
+| DEC-27 | [PRD 0006](prd/0006-user-deletion.md); [SDD 0007](sdd/0007-user-deletion.md) | [IMP-09](https://github.com/maksym-kalani/unrolld/pull/9), [IMP-10](https://todo.laufin.xyz/tasks/267), [IMP-12](https://todo.laufin.xyz/tasks/269), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-28 | [PRD 0006](prd/0006-user-deletion.md); [SDD 0007](sdd/0007-user-deletion.md) | [IMP-09](https://github.com/maksym-kalani/unrolld/pull/9), [IMP-10](https://todo.laufin.xyz/tasks/267), [IMP-12](https://todo.laufin.xyz/tasks/269), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-29 | [PRD 0006](prd/0006-user-deletion.md); [SDD 0007](sdd/0007-user-deletion.md) | [IMP-10](https://todo.laufin.xyz/tasks/267), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-30 | [PRD 0006](prd/0006-user-deletion.md); [SDD 0007](sdd/0007-user-deletion.md) | [IMP-01](https://todo.laufin.xyz/tasks/261), [IMP-10](https://todo.laufin.xyz/tasks/267), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-31 | [PRD 0005](prd/0005-user-discovery.md); [SDD 0006](sdd/0006-user-discovery.md) | [IMP-08](https://todo.laufin.xyz/tasks/266), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-32 | [PRD 0007](prd/0007-user-moderation.md); [SDD 0008](sdd/0008-user-moderation.md) | [IMP-11](https://todo.laufin.xyz/tasks/268), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-33 | [PRD 0007](prd/0007-user-moderation.md); [SDD 0008](sdd/0008-user-moderation.md) | [IMP-01](https://todo.laufin.xyz/tasks/261), [IMP-03](https://todo.laufin.xyz/tasks/263), [IMP-10](https://todo.laufin.xyz/tasks/267), [IMP-11](https://todo.laufin.xyz/tasks/268), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-34 | [PRD 0007](prd/0007-user-moderation.md); [SDD 0008](sdd/0008-user-moderation.md) | [IMP-01](https://todo.laufin.xyz/tasks/261), [IMP-11](https://todo.laufin.xyz/tasks/268), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-35 | [PRD 0007](prd/0007-user-moderation.md); [SDD 0008](sdd/0008-user-moderation.md) | [IMP-12](https://todo.laufin.xyz/tasks/269), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-36 | [PRD 0007](prd/0007-user-moderation.md); [SDD 0008](sdd/0008-user-moderation.md) | [IMP-11](https://todo.laufin.xyz/tasks/268), [IMP-20](https://todo.laufin.xyz/tasks/170), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-37 | [PRD 0007](prd/0007-user-moderation.md); [SDD 0008](sdd/0008-user-moderation.md) | [IMP-11](https://todo.laufin.xyz/tasks/268), [IMP-12](https://todo.laufin.xyz/tasks/269) |
+| DEC-38 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-01](https://todo.laufin.xyz/tasks/261), [IMP-03](https://todo.laufin.xyz/tasks/263), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-39 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-03](https://todo.laufin.xyz/tasks/263), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-40 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-04](https://github.com/maksym-kalani/unrolld/pull/19), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-41 | [PRD 0001](prd/0001-account-access.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-03](https://todo.laufin.xyz/tasks/263), [IMP-19](https://github.com/maksym-kalani/unrolld/pull/16) |
+| DEC-42 | [SDD 0001](sdd/0001-project-standards.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0007](sdd/0007-user-deletion.md) | [IMP-01](https://todo.laufin.xyz/tasks/261), [IMP-19](https://github.com/maksym-kalani/unrolld/pull/16), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-43 | [PRD 0005](prd/0005-user-discovery.md); [SDD 0006](sdd/0006-user-discovery.md) | [IMP-08](https://todo.laufin.xyz/tasks/266), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-44 | [PRD 0003](prd/0003-game-system-management.md); [SDD 0004](sdd/0004-game-system-management.md) | [IMP-13](https://github.com/maksym-kalani/unrolld/pull/10), [IMP-24](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-45 | [SDD 0005](sdd/0005-game-system-discovery.md); [SDD 0006](sdd/0006-user-discovery.md); [SDD 0008](sdd/0008-user-moderation.md); [SDD 0009](sdd/0009-shared-list-queries.md) | [IMP-08](https://todo.laufin.xyz/tasks/266), [IMP-24](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-46 | [SDD 0005](sdd/0005-game-system-discovery.md); [SDD 0006](sdd/0006-user-discovery.md); [SDD 0008](sdd/0008-user-moderation.md); [SDD 0009](sdd/0009-shared-list-queries.md) | [IMP-08](https://todo.laufin.xyz/tasks/266), [IMP-12](https://todo.laufin.xyz/tasks/269), [IMP-24](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-47 | [SDD 0001](sdd/0001-project-standards.md); [SDD 0009](sdd/0009-shared-list-queries.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-14](https://github.com/maksym-kalani/unrolld/pull/13), [IMP-18](https://todo.laufin.xyz/tasks/272), [IMP-24](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-26](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-48 | [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-15](https://github.com/maksym-kalani/unrolld/pull/12), [IMP-26](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-49 | [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-16](https://todo.laufin.xyz/tasks/270), [IMP-17](https://todo.laufin.xyz/tasks/271), [IMP-26](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-50 | [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-06](https://todo.laufin.xyz/tasks/193), [IMP-26](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-51 | [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-18](https://todo.laufin.xyz/tasks/272), [IMP-20](https://todo.laufin.xyz/tasks/170), [IMP-26](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-52 | [SDD 0002](sdd/0002-account-access.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-19](https://github.com/maksym-kalani/unrolld/pull/16), [IMP-21](https://todo.laufin.xyz/tasks/273), [IMP-26](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-53 | [SDD 0001](sdd/0001-project-standards.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0003](sdd/0003-role-administration.md); [SDD 0007](sdd/0007-user-deletion.md); [SDD 0008](sdd/0008-user-moderation.md) | [IMP-01](https://todo.laufin.xyz/tasks/261), [IMP-02](https://todo.laufin.xyz/tasks/262), [IMP-03](https://todo.laufin.xyz/tasks/263), [IMP-07](https://todo.laufin.xyz/tasks/265), [IMP-10](https://todo.laufin.xyz/tasks/267), [IMP-19](https://github.com/maksym-kalani/unrolld/pull/16), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18) |
+| DEC-54 | [SDD 0001](sdd/0001-project-standards.md); [SDD 0002](sdd/0002-account-access.md); [SDD 0003](sdd/0003-role-administration.md); [SDD 0004](sdd/0004-game-system-management.md); [SDD 0005](sdd/0005-game-system-discovery.md); [SDD 0006](sdd/0006-user-discovery.md); [SDD 0007](sdd/0007-user-deletion.md); [SDD 0008](sdd/0008-user-moderation.md); [SDD 0010](sdd/0010-api-infrastructure.md) | [IMP-06](https://todo.laufin.xyz/tasks/193), [IMP-22](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-26](https://github.com/maksym-kalani/unrolld/pull/18) |
 
 | Baseline finding | Alignment tasks or disposition |
 |---|---|
-| FACT-01 | `IMP-13` |
-| FACT-02 | `IMP-13`, `IMP-24` |
-| FACT-03 | `IMP-14`, `IMP-24` |
-| FACT-04 | `IMP-24` |
-| FACT-05 | `IMP-09`, `IMP-10`, `IMP-19` |
-| FACT-06 | `IMP-09`, `IMP-11`, `IMP-12`, `IMP-24` |
-| FACT-07 | `IMP-07`, `IMP-25` |
-| FACT-08 | `IMP-14`, `IMP-16`, `IMP-17` |
-| FACT-09 | `IMP-14`, `IMP-18`, `IMP-20`, `IMP-23`, `IMP-26` |
-| FACT-10 | `IMP-05`, `IMP-22`, `IMP-23`, `IMP-26` |
-| FACT-11 | `IMP-15`, `IMP-16`, `IMP-19`, `IMP-20`, `IMP-21`, `IMP-22`, `IMP-23`, `IMP-24`, `IMP-25`, `IMP-26` |
+| FACT-01 | [IMP-13](https://github.com/maksym-kalani/unrolld/pull/10) |
+| FACT-02 | [IMP-13](https://github.com/maksym-kalani/unrolld/pull/10), [IMP-24](https://github.com/maksym-kalani/unrolld/pull/18) |
+| FACT-03 | [IMP-14](https://github.com/maksym-kalani/unrolld/pull/13), [IMP-24](https://github.com/maksym-kalani/unrolld/pull/18) |
+| FACT-04 | [IMP-24](https://github.com/maksym-kalani/unrolld/pull/18) |
+| FACT-05 | [IMP-09](https://github.com/maksym-kalani/unrolld/pull/9), [IMP-10](https://todo.laufin.xyz/tasks/267), [IMP-19](https://github.com/maksym-kalani/unrolld/pull/16) |
+| FACT-06 | [IMP-09](https://github.com/maksym-kalani/unrolld/pull/9), [IMP-11](https://todo.laufin.xyz/tasks/268), [IMP-12](https://todo.laufin.xyz/tasks/269), [IMP-24](https://github.com/maksym-kalani/unrolld/pull/18) |
+| FACT-07 | [IMP-07](https://todo.laufin.xyz/tasks/265), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18) |
+| FACT-08 | [IMP-14](https://github.com/maksym-kalani/unrolld/pull/13), [IMP-16](https://todo.laufin.xyz/tasks/270), [IMP-17](https://todo.laufin.xyz/tasks/271) |
+| FACT-09 | [IMP-14](https://github.com/maksym-kalani/unrolld/pull/13), [IMP-18](https://todo.laufin.xyz/tasks/272), [IMP-20](https://todo.laufin.xyz/tasks/170), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-26](https://github.com/maksym-kalani/unrolld/pull/18) |
+| FACT-10 | [IMP-05](https://todo.laufin.xyz/tasks/264), [IMP-22](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-26](https://github.com/maksym-kalani/unrolld/pull/18) |
+| FACT-11 | [IMP-15](https://github.com/maksym-kalani/unrolld/pull/12), [IMP-16](https://todo.laufin.xyz/tasks/270), [IMP-19](https://github.com/maksym-kalani/unrolld/pull/16), [IMP-20](https://todo.laufin.xyz/tasks/170), [IMP-21](https://todo.laufin.xyz/tasks/273), [IMP-22](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-23](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-24](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-25](https://github.com/maksym-kalani/unrolld/pull/18), [IMP-26](https://github.com/maksym-kalani/unrolld/pull/18) |
 | FACT-12 | Preserve Approved PRD 0008 and its historical missing link. Future ratings SDD numbering requires separate work. |
 
 ## Account access
@@ -861,7 +861,7 @@ Both choices must protect application, proxy, notification, exception, and analy
 **Previous answer (superseded):** Option A required metadata-only HTTP logs on all routes and separate administrative audit records.
 
 **Revised answer:** Keep the current request logging and use named structured field masking in the Production console formatter. Development and Staging do not use this formatter.
-[SDD 0010](sdd/0010-api-infrastructure.md#request-logging) specifies the formatter and its limits. [IMP-16](docs-alignment-tasks/IMP-16.md) is closed as superseded.
+[SDD 0010](sdd/0010-api-infrastructure.md#request-logging) specifies the formatter and its limits. [IMP-16](https://todo.laufin.xyz/tasks/270) is closed as superseded.
 Administrative audit stays separate. DEC-04 and the account-access requirements for password and recovery credential secrecy remain in force.
 
 ### TECH-12 — Which email and reset-page contract completes recovery?
