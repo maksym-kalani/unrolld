@@ -10,3 +10,4 @@ riderModule.iml
 .direnv/
 *.user
 appsettings.*.local.json
+/.review/
