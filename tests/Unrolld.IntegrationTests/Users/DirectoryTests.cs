@@ -54,6 +54,79 @@ public sealed class DirectoryTests : IntegrationTestBase
         Assert.Equal(20, json.RootElement.GetProperty("pageSize").GetInt32());
     }
 
+    [Fact]
+    public async Task Query_OnExactId_ReturnsMatchingAccountWithNormalPaging()
+    {
+        // Arrange
+        var actor = await Environment.CreateActorAsync("User");
+        using var client = await Environment.CreateAuthenticatedClientAsync("User");
+        string url = $"/api/users?id={actor.Id}";
+
+        // Act
+        var first = await client.GetFromJsonAsync<PagedResponse<UserResponse>>(url);
+        var next = await client.GetFromJsonAsync<PagedResponse<UserResponse>>(url + "&Page=2");
+
+        // Assert
+        Assert.NotNull(first);
+        Assert.NotNull(next);
+        Assert.Equal(actor.Id, Assert.Single(first.Items).Id);
+        Assert.Equal(1, first.TotalCount);
+        Assert.Equal(1, next.TotalCount);
+        Assert.Empty(next.Items);
+    }
+
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("partial")]
+    [InlineData("surrounding-spaces")]
+    [InlineData("conflicting-search")]
+    public async Task Query_OnNoExactIdMatchAcrossFilters_ReturnsEmptyPage(string condition)
+    {
+        // Arrange
+        var actor = await Environment.CreateActorAsync("User");
+        using var client = await Environment.CreateAuthenticatedClientAsync("User");
+        string query = condition switch
+        {
+            "unknown" => $"id={Guid.NewGuid()}",
+            "partial" => $"id={actor.Id[..^1]}",
+            "surrounding-spaces" => $"id=%20{actor.Id}%20",
+            _ => $"id={actor.Id}&Search=no-match-{Guid.NewGuid():N}"
+        };
+
+        // Act
+        var page = await client.GetFromJsonAsync<PagedResponse<UserResponse>>("/api/users?" + query);
+
+        // Assert
+        Assert.NotNull(page);
+        Assert.Empty(page.Items);
+        Assert.Equal(0, page.TotalCount);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("%20%09")]
+    [InlineData("%00")]
+    public async Task Query_OnInvalidId_ReturnsBadRequestWithoutReadingDirectory(string encodedId)
+    {
+        // Arrange
+        using var client = await Environment.CreateAuthenticatedClientAsync("User");
+        int reads = 0;
+        _query.BeforeRead = sql =>
+        {
+            if (sql.Contains("\"AspNetUsers\"", StringComparison.Ordinal)
+                && (sql.Contains("count(*)", StringComparison.Ordinal) || sql.Contains("ORDER BY", StringComparison.Ordinal)))
+                Interlocked.Increment(ref reads);
+            return Task.CompletedTask;
+        };
+
+        // Act
+        using var response = await client.GetAsync($"/api/users?id={encodedId}");
+
+        // Assert
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal(0, reads);
+    }
+
     [Theory]
     [InlineData("username", 1)]
     [InlineData("email", 1)]
@@ -297,8 +370,8 @@ public sealed class DirectoryTests : IntegrationTestBase
         using var staff = await Environment.CreateAuthenticatedClientAsync("Admin");
 
         // Act
-        var omitted = await staff.GetFromJsonAsync<PagedResponse<UserResponse>>("/api/users?Search=" + actor.UserName);
-        var explicitFalse = await staff.GetFromJsonAsync<PagedResponse<UserResponse>>("/api/users?IsDeleted=false&Search=" + actor.UserName);
+        var omitted = await staff.GetFromJsonAsync<PagedResponse<UserResponse>>($"/api/users?id={actor.Id}");
+        var explicitFalse = await staff.GetFromJsonAsync<PagedResponse<UserResponse>>($"/api/users?id={actor.Id}&IsDeleted=false");
 
         // Assert
         Assert.NotNull(omitted);

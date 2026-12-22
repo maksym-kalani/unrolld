@@ -2,6 +2,7 @@
 
 - Feature: `user-discovery`
 - Status: Approved
+- Approved account ID filter revision: Draft Git blob `9bbc3190c25b54ad9b08af32d6697642b354515d`, approved by the user.
 - Approved deleted account results: Draft Git blob `27f6a7002e7ab9ce532f45982fac7b62549d2e04`, approved by the user.
 - Approved baseline: Draft Git blob `c5dddf819630d6cb6bdfa5c1532552af1aa5f5d2`, approved by the user under REVIEW-01.
 - Related PRDs/SDDs: [User discovery SDD](../sdd/0006-user-discovery.md); [User deletion PRD](0006-user-deletion.md#business-rules); [User moderation PRD](0007-user-moderation.md#business-rules).
@@ -18,6 +19,7 @@ Staff need additional account information for administration and moderation.
 As a user, I want to find other users so that I can find people to play with.
 
 - A User searches for another account by username.
+- A signed-in caller uses a known account ID to find the matching account in the list.
 - A Moderator or Admin searches usernames or email addresses and applies staff filters.
 - Staff identify deleted accounts by the original ID and the replacement username.
 
@@ -28,6 +30,7 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 - Separate ordinary and staff account discovery.
 - Audience-specific account details, search, filters, and result order.
 - Paged results, access rules, and input limits.
+- An exact account ID filter on the existing user list.
 - Deleted-account privacy within staff discovery.
 
 ## Non-goals
@@ -61,6 +64,9 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 19. Substring, casing, and spacing behavior remains unchanged. Database-specific matching and ordering have one authoritative implementation.
 20. Each response uses one ban-evaluation time for filtering and displayed status.
 21. Totals and items need not share a snapshot. Concurrent changes can alter totals, membership, and later pages.
+22. The account ID filter matches the full ID exactly. All other filters and access rules still apply.
+23. The filter does not change response fields or pagination. If no visible account matches all filters, the product returns HTTP 200 with an empty page.
+24. If the caller omits the account ID, the list does not filter by ID. An empty or whitespace-only ID returns HTTP 400.
 
 ## Acceptance criteria
 
@@ -77,6 +83,8 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 | US-0005-AC-09 | A permitted caller supplies invalid text or list controls. | The product rejects overlong text, NUL, invalid sort directions, and unsupported sorts. Pages start at one; sizes range from one through 100. |
 | US-0005-AC-10 | An ordinary User supplies protected filters or sorts. | The product returns HTTP 403, including blank, false, malformed, or otherwise ignored protected inputs. They cannot change results or totals. |
 | US-0005-AC-11 | Staff discover deleted accounts. | Staff see the original ID and the same replacement username assigned at deletion. Results do not show former profile details. |
+| US-0005-AC-12 | A permitted caller supplies a nonblank account ID, with or without other filters. | The normal paged response includes only the exact ID match if it is visible, meets all filters, and falls on the selected page. If no visible account matches all filters, the product returns HTTP 200 with an empty page and a total of zero. |
+| US-0005-AC-13 | A permitted caller omits the ID or supplies an empty or whitespace-only ID. | An omitted ID does not change the list. A supplied blank ID returns HTTP 400. |
 
 ## Confirmed decisions and precedents
 
@@ -88,6 +96,7 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 | Permit non-snapshot lists with stable unchanged-data order. | [TECH-07](../specification-review.md#tech-07--must-list-totals-and-page-items-share-a-snapshot). |
 | Preserve matching semantics and use one ban time per response. | [TECH-08](../specification-review.md#tech-08--what-search-sort-and-time-semantics-are-portable-guarantees). |
 | Reject invalid inputs without changing valid-input behavior. | [TECH-09](../specification-review.md#tech-09--what-uniform-input-validation-contract-is-required). |
+| Add an exact ID filter to the existing list, not a detail endpoint. | The user confirmed that the ID combines with other filters and that a supplied blank ID returns HTTP 400. |
 
 ## Open questions
 
