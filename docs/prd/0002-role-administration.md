@@ -2,7 +2,8 @@
 
 - Feature: `role-administration`
 - Status: Approved
-- Approved requirements: Draft Git blob `524e4b4e6615279064f1852e69e9d245bad13530`, approved by the user under REVIEW-01.
+- Approved attribution revision: Draft Git blob `cff91b7af22e4aadefb9f2dbc06bb919c37dc85c`, approved by the user.
+- Approved baseline: Draft Git blob `524e4b4e6615279064f1852e69e9d245bad13530`, approved by the user under REVIEW-01.
 - Related PRDs/SDDs: [Role administration SDD](../sdd/0003-role-administration.md); [Account access](0001-account-access.md); [User deletion](0006-user-deletion.md).
 
 ## Problem and desired outcome
@@ -50,9 +51,11 @@ Moderator includes the permissions available through User access checks.
 - Record the acting account, target account, added role, and change time in a durable administrative audit.
 - Commit the role addition and its audit together, or commit neither.
 - Do not send a user notification for assignment.
-- Conflicting role, access, moderation, and deletion operations must preserve account restrictions and membership integrity.
-- Deletion privacy applies to audit attribution. Deleted participants appear exactly as `deleted user`, without former-identity links.
-- The linked deletion story governs identity removal. This story does not select retention periods.
+- Use one ordinary transaction attempt for related assignment writes. Keep native protections and fail without automatic replay.
+- Stronger role/access/moderation/deletion interleaving guarantees are deferred.
+- Audit records keep the original actor and target IDs after account deletion. Authorized readers can still see both IDs.
+- Where an audit shows a username, it shows the replacement username for a deleted participant. It does not show former profile details.
+- The linked deletion story governs account data removal. This story does not select retention periods.
 
 ## Acceptance criteria
 
@@ -68,8 +71,8 @@ Moderator includes the permissions available through User access checks.
 | US-0002-AC-08 | An administrator assigns any role to their own account. | The product refuses assignment, including lower roles. |
 | US-0002-AC-09 | An administrator assigns a role to a deleted account. | The product refuses assignment without changing roles or restoring access. |
 | US-0002-AC-10 | A role addition succeeds. | A durable audit records actor, target, added role, and change time. Assignment sends no user notification. |
-| US-0002-AC-11 | Role assignment overlaps account deletion or restriction changes. | The operations preserve deletion, restrictions, and valid memberships. Conflicts leave no partial role changes. |
-| US-0002-AC-12 | An audit participant is deleted. | Retained attribution uses exactly `deleted user`, without a link to the former identity. The deletion story governs identity removal. |
+| US-0002-AC-11 | A native conflict occurs during role assignment. | One attempt fails safely without partial changes or automatic replay. Stronger overlapping-writer guarantees are deferred. |
+| US-0002-AC-12 | An audit participant is deleted. | The original participant ID remains visible to authorized readers. Any username shown is the replacement username. No former profile details appear. |
 
 ## Confirmed decisions and precedents
 
@@ -80,11 +83,11 @@ Moderator includes the permissions available through User access checks.
 | Reject all self-assignment and deleted targets. | Register ROLE-03 and ROLE-04. |
 | Require exact role names. | Register ROLE-05. |
 | Require durable audit without user notifications. | Register ROLE-06. |
-| Coordinate account writes and commit related changes together. | Register TECH-04 and TECH-15. |
-| Apply deleted-participant privacy without inventing retention. | Register USER-01 and USER-02; [User deletion](0006-user-deletion.md). |
+| Commit related writes together in ordinary single-attempt transactions. | Current user-approved transactions-only revision; TECH-15. |
+| Keep audit participant IDs visible to authorized readers after deletion. | The user confirmed the [deletion rules](0006-user-deletion.md#business-rules) for both actors and targets. |
 | Define target behavior and record approval separately from implementation. | Register DEC-01 and REVIEW-01. |
 
 ## Open questions
 
 No role-policy question remains unanswered in the register.
-The user approved documents without unresolved questions under REVIEW-01.
+REVIEW-01 applies to the baseline only.

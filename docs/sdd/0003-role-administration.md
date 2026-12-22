@@ -1,11 +1,13 @@
 # Role administration — SDD 0003
 
 - Feature: `role-administration`
-- Status: Approved baseline; logging revision draft.
+- Status: Approved baseline and account ID revisions; logging revision in draft.
+- Approved visible account ID revision: Draft Git blob `646fc663194ab06f08239758e2b9f6e8ec6132ac`, approved by the user.
+- Approved internal account ID revision: Draft Git blob `fbf0eda22b52290d0f91f98c6e4809ffea1aaaa1`, approved by the user.
 - Approved baseline: Draft Git blob `dff416bee528a5b48cdb63c4f96954b16c002f7e`, approved by the user under REVIEW-01.
 - PRD: [Role administration](../prd/0002-role-administration.md)
-- PRD source revision: Approved PRD Git blob `3021d1de6c8167554a0a108366bc501f1cc775a0`.
-- Codebase inspected at: `4e76979d3fb6b8e6a7effe6363ae4258407d0809`
+- PRD source revision: Current PRD Git blob `4d3e1218e9895ba6a1a489b161f129c3ccce24f5`.
+- Codebase inspected at: `4e76979` (baseline), `a5ae178` (internal account IDs).
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [Account access](0002-account-access.md); [User deletion](0007-user-deletion.md); [User moderation](0008-user-moderation.md); [API infrastructure](0010-api-infrastructure.md).
 
 ## Context and constraints
@@ -16,9 +18,9 @@ The user approved the question-free PRD and SDD under REVIEW-01. Approval does n
 This revision authorizes documentation and future task descriptions, not application changes or test execution.
 
 [Project standards](0001-project-standards.md) remain binding.
-Account access owns credential issuance and the shared account-concurrency protocol.
+Account access owns credential issuance and ordinary single-attempt account transactions.
 Infrastructure owns JWT authentication, named policies, uniform errors, and [shared logging](0010-api-infrastructure.md#request-logging).
-Deletion owns identity removal and the current deferral of Admin self-deletion.
+Deletion governs account PII removal, retention of original IDs, and the deferral of Admin self-deletion.
 No role-removal, demotion, user-notification, or audit-query story is added.
 
 ## Decisions and alternatives
@@ -31,8 +33,8 @@ No role-removal, demotion, user-notification, or audit-query story is added.
 | Reject all self-assignment and deleted targets. | Lower roles are also forbidden for self-assignment. Assignment cannot restore a deleted account. | ROLE-03 and ROLE-04. |
 | Apply permissions through new login or refresh. | Issued role claims and existing sessions remain unchanged. Assignment does not rotate the security stamp. | ROLE-02. |
 | Commit a durable audit with each membership addition. | Actor ID, target ID, role, and time are required. Operational logs do not replace this record. | ROLE-06; TECH-15. |
-| Use shared EF optimistic concurrency and bounded retries. | All conflicting account transitions participate. No handwritten-SQL exception is approved. | TECH-04. |
-| Apply deletion privacy to audit participants. | Deleted attribution is exactly `deleted user`, without former-identity links. No retention period is selected. | USER-01 and USER-02. |
+| Use one ordinary transaction per assignment. | Keep native Identity and database constraints; fail without automatic operation retries. | Current user-approved transactions-only revision. |
+| Keep actor and target IDs visible after deletion. | Authorized readers can follow the audit history without copies of former profile details. | [PRD 0006, rules 13–14](../prd/0006-user-deletion.md#business-rules). |
 | Defer provider and full HTTP verification. | These checks remain unexecuted. | [SDD 0014](0014-integration-test-policy.md#role-administration). |
 
 ## Components and data
@@ -70,42 +72,31 @@ No user notification is sent.
 The audit and membership addition commit in the same database transaction.
 If audit persistence fails, roll back the role addition.
 If membership persistence fails, create no successful-change audit record.
-Retries must not duplicate successful-change records.
+Do not replay the operation automatically or duplicate successful-change records.
 Protect audit storage through the administrative access boundary; do not expose it through ordinary account discovery.
 This story adds no audit-read endpoint or wider staff permission.
 
-Deleted-account privacy applies to actor and target audit references.
-The [deletion SDD](0007-user-deletion.md) governs removal of identifying account references while retaining non-identifying resource attribution.
-After deletion, retained attribution must be exactly `deleted user` and must not resolve to the former identity.
-Do not preserve an identifying ID through audit exports, joins, or display links after required identity removal.
+[Account deletion](0007-user-deletion.md#attribution-across-retained-histories) keeps both audit participant IDs unchanged in storage.
+Check `DeletedAt` separately for the actor and the target.
+Keep both original IDs in authorized audit output, exports, and existing filters.
+Where output includes a deleted participant's username, use the stored replacement. Do not show former profile details.
 Do not implement privacy by storing historical identity snapshots elsewhere.
 No retention duration, log cleanup period, or backup policy is selected here.
 
 ### Concurrency and atomicity
 
-Use the [account-access concurrency protocol](0002-account-access.md#account-concurrency-and-atomic-writes).
-Compare and advance account EF concurrency state within the membership/audit transaction.
-Do not rotate the security stamp merely to detect concurrent additive-role writes.
-The existing account `ConcurrencyStamp` mapping does not establish that every current write participates.
-
-Coordinate assignment with login/refresh issuance, logout/replay, password changes/reset, failed-password lockout, bans/lifts, and deletion.
-Re-evaluate actor validity, target deletion, role memberships, and relevant restrictions after each concurrency retry.
-Use two total whole-operation attempts: initial attempt plus one retry, as approved on 2026-12-21.
-Return safe 409 after exhaustion without partial state.
-Rollback and reload tracked Identity state before retrying.
-Translate Identity concurrency results and EF concurrency exceptions through the same retry policy.
-Do not convert a deleted target into an assignable target on retry.
-Do not let delayed membership writes recreate roles after deletion commits.
-
-Concurrent duplicate assignment can commit only one membership addition and one successful-change audit.
-After reload, the other request receives the ordinary already-assigned 409.
-The composite key is a final integrity constraint, not a substitute for defined conflict handling.
-Expected membership conflicts must not escape as internal provider details.
+Use the [account transaction contract](0002-account-access.md#account-concurrency-and-atomic-writes).
+Begin one ordinary transaction. Check current actor validity, Admin membership, target deletion, self-targeting, and existing membership.
+Check the direct Identity result. Commit related writes together or roll back on failure.
+Native Identity concurrency and existing database constraints remain. Do not rotate the security stamp for additive assignment.
+Do not use a custom revision, coordinator, synthetic actor write, or automatic retry.
+The membership composite key prevents duplicate rows. Expected native conflicts expose no internal details.
+Stronger role/access/moderation/deletion interleaving and proof revalidation guarantees are deferred, not claimed by ordinary transactions.
 
 The [deletion SDD](0007-user-deletion.md) defers Admin self-deletion and rejects every Admin membership with HTTP 403 without persisted changes.
 No cross-account working-Admin runtime guarantee applies while all Admin deletion is forbidden.
-Remove shared `AdminAvailability` runtime state; role additions still participate in per-account coordination and fresh authorization checks.
-No process-local lock or handwritten SQL replaces that coordination.
+Keep shared `AdminAvailability` and custom account revisions out of runtime.
+No process-local lock, CAS, Serializable isolation, or handwritten SQL replaces the removed protocol.
 
 ## Contracts and access control
 
@@ -128,19 +119,18 @@ This target adds no new numeric assignment rate limit.
 
 ### Assignment and failure order
 
-The full HTTP pipeline validates required fields before service logic.
-Within the authorized service boundary, retain target lookup before exact-role validation for otherwise valid requests.
+Keep current input-validation order. Validate the request and normalized identity values before database work.
 
-1. Resolve the authenticated actor and target username.
-2. If the target is missing, return 404.
-3. Validate the exact role name.
+1. Begin one ordinary transaction.
+2. Resolve the authenticated actor. Check current stamp, eligibility, and Admin membership.
+3. Resolve the target username. If missing, return 404.
 4. Reject self-targeting for every role.
 5. Reject a deleted target before membership persistence.
-6. Load coordinated account state and recheck these preconditions inside the transaction.
-7. If membership already exists, return 409 without a successful-change audit.
-8. Add the missing membership and verify the Identity result.
-9. Persist the administrative audit and coordinated concurrency state.
-10. Commit the transaction before returning 204.
+6. If membership already exists, return 409.
+7. Add the missing membership and verify the direct Identity result.
+8. Save related changes and commit before returning 204.
+
+Durable audit storage remains a separate unfinished target; this simplification does not add it.
 
 | Condition | Target HTTP result |
 |---|---|
@@ -149,7 +139,7 @@ Within the authorized service boundary, retain target lookup before exact-role v
 | Admin targets their own account | 403. |
 | Target does not exist | 404. |
 | Invalid model, role spelling, casing, surrounding spaces, NUL, or mapped length | 400. |
-| Deleted target, existing membership, or exhausted concurrency retry | 409. |
+| Deleted target, existing membership, or native concurrency conflict | 409 without automatic retry. |
 | Other expected Identity validation failure | Safe 400, without internal store details. |
 | Unexpected persistence or audit failure | Generic 500 after rollback. |
 | Successful atomic membership and audit addition | 204. |
@@ -175,9 +165,9 @@ No new target-rank restriction replaces the confirmed additive-assignment rules.
 
 Assignment alone does not issue credentials, revoke refresh credentials, or rotate the security stamp.
 Existing JWT role claims remain unchanged.
-JWT stamp validation must not confuse account concurrency revisions with security-stamp revocation.
+Native Identity concurrency state is separate from security-stamp revocation.
 After successful assignment, new login or refresh reads current memberships and includes the added role.
-A login/refresh already executing during assignment is coordinated through the shared account-state protocol.
+Stronger ordering of login/refresh already executing during assignment is deferred.
 A later eligible issuance observes the committed role addition.
 Independent logout, replay, password, ban, or deletion transitions can still terminate access under their own contracts.
 There is no role-removal or demotion flow in this story.
@@ -185,7 +175,7 @@ There is no role-removal or demotion flow in this story.
 ## Migration and rollout
 
 This documentation revision changes no schema, memberships, credentials, code, or production state.
-Future implementation needs durable audit storage and any shared concurrency schema changes.
+Durable audit storage remains future work. This simplification adds no audit entity or shared coordination schema.
 Use new migrations rather than rewriting deployed migrations.
 Do not invent historical assignment actors or timestamps when initializing audit storage.
 New successful assignments require complete audit records once this target ships.
@@ -195,8 +185,8 @@ Self-assignment and deleted-target requests now fail; clients must handle the de
 Existing credentials need no replacement solely for additive-role assignment.
 No `sid`, logical-session, count-cap, role-removal, or user-notification migration is selected.
 
-Integrate audit participant cleanup with deletion before claiming deleted-attribution compliance.
-Retain resources without retaining links to the former identity, as specified by deletion.
+Verify that deletion preserves both stored participant IDs and removes copied personal data.
+Check audit output for each deleted participant.
 No separate retention duration can be inferred from durability or current storage.
 Admin self-deletion remains deferred; it requires separate design and verification before release.
 
@@ -211,21 +201,21 @@ These facts describe source at the recorded revision. They do not override the t
 | Source | Observed implementation and target gap |
 |---|---|
 | [AdminController](../../src/Unrolld.Api/Controllers/AdminController.cs), lines 8–18. | Uses the Admin policy and returns 204. It has no auth-limiter attribute. |
-| [AssignRoleRequest](../../src/Unrolld.Business/Models/Auth/AssignRoleRequest.cs). | Requires username and role. Username has a 256-character maximum. Role lacks a DTO maximum or NUL guard. |
-| [AuthService](../../src/Unrolld.Business/Services/AuthService.cs), lines 154–172. | Target lookup precedes the exact allowlist, duplicate check, and Identity addition. |
-| `AuthService.AssignRoleAsync`, lines 154–172. | Has no actor lookup, self/deleted-target guard, durable audit, encompassing transaction, or explicit shared concurrency retry. |
+| [AssignRoleRequest](../../src/Unrolld.Business/Models/Auth/AssignRoleRequest.cs). | Shared validation checks mapped input, NUL, and exact allowed roles before database work. |
+| [AuthService](../../src/Unrolld.Business/Services/AuthService.cs). | Request validation precedes current actor and target lookup; duplicate checks precede Identity addition. |
+| `AuthService.AssignRoleAsync` in the PR20 candidate. | Checks current actor, Admin role, self-targeting, deletion, existing membership, and direct Identity result within one ordinary transaction. No automatic retries or durable audit storage. |
 | [AppUserRoleConfiguration](../../src/Unrolld.Data/Configurations/AppUserRoleConfiguration.cs); [model snapshot](../../src/Unrolld.Data/Migrations/AppDbContextModelSnapshot.cs). | Maps required relationships, composite membership key, and account concurrency stamp. This does not prove coordinated assignment races. |
 | [AuthorizationExtensions](../../src/Unrolld.Api/Extensions/AuthorizationExtensions.cs), lines 9–15. | Defines the Admin/Moderator/User effective policy hierarchy. |
 | `AuthService`, lines 249–265; [bearer events](../../src/Unrolld.Api/Auth/ProblemDetailsJwtBearerEvents.cs), lines 13–30. | Issuance reads current roles. Bearer validation checks the stored stamp without reloading roles into issued JWT claims. |
-| [UsersService](../../src/Unrolld.Business/Services/UsersService.cs), lines 83–118. | Deletion removes roles but retains identifying account links. It lacks self-service and last-working-Admin coordination. |
+| [UsersService](../../src/Unrolld.Business/Services/UsersService.cs) in the PR20 candidate. | Retains the original ID and participant references, stores a random replacement, and removes other account PII and credentials. User/Moderator self-deletion is available; any Admin self-deletion is forbidden. |
 | [Exception middleware](../../src/Unrolld.Api/Middleware/ExceptionHandlingMiddleware.cs); [ProblemDetailsHelper](../../src/Unrolld.Api/Errors/ProblemDetailsHelper.cs). | Maps business failures and adds trace IDs. Other HTTP error paths still need the selected uniform contract. |
 
 ### Existing test definitions and limits
 
-[AuthServiceTests](../../tests/Unrolld.Business.Tests/Services/AuthServiceTests.cs), lines 592–669, contains five assignment unit tests.
-They cover successful Identity calls, missing target, invalid role, existing role, and failed Identity addition.
-`AssignRoleAsync_OnSuccess_AddsRole` checks the Identity call, not persisted additive membership, audit, or real security-stamp behavior.
-The fixture substitutes Identity managers and uses EF InMemory with transaction warnings suppressed.
+[AuthServiceTests](../../tests/Unrolld.Business.Tests/Services/AuthServiceTests.cs) checks assignment validation, missing targets, existing membership, Identity calls, and direct failures.
+[AssignmentTests](../../tests/Unrolld.IntegrationTests/Roles/AssignmentTests.cs) checks current role behavior through real HTTP and PostgreSQL.
+[AccountWriteTests](../../tests/Unrolld.IntegrationTests/Auth/AccountWriteTests.cs) checks single-attempt rollback on injected native conflicts.
+The current fixture mocks Identity, the database facade, and its query provider without running infrastructure.
 
 [AdminControllerTests](../../tests/Unrolld.Api.Tests/Controllers/AdminControllerTests.cs) contains `AssignRole_OnSuccess_ReturnsNoContent`.
 It calls the action directly with a substituted service.
@@ -245,10 +235,10 @@ TECH-12's deferred SMTP refinement belongs to account recovery and does not add 
 
 ### Known implementation gaps
 
-Self-assignment and deleted-target guards, authenticated actor checks, durable audit, and atomic membership/audit writes need implementation.
-All conflicting account paths must participate in EF concurrency and finite retries.
+Durable administrative audit and its atomic membership/audit contract remain unfinished. Actor, self-target, and deleted-target checks are implemented.
+Stronger account interleaving guarantees are deferred. Current writes use one ordinary transaction without automatic retries.
 Deletion-safe audit attribution remains a cross-feature dependency. Shared working-Admin coordination is deferred with Admin self-deletion.
-Current assignment authorization relies on the controller; future direct callers must not bypass it.
+Assignment checks current actor authorization in the service as well as the controller policy.
 Cancellation and safe structured operation logging remain standards gaps, not approved exceptions.
 
 ### Verification limits
@@ -261,10 +251,10 @@ These are engineering and verification gaps, not additional unanswered policy ch
 
 The sequence records required future work and authorizes no implementation during this revision.
 
-1. Retain the shared per-account concurrency protocol without Admin-availability runtime state while Admin self-deletion remains deferred.
+1. Use ordinary single-attempt account transactions without custom coordination; keep Admin self-deletion deferred.
 2. Add durable audit storage and deletion-safe participant references through new migrations.
 3. Add authenticated actor resolution, all-role self-target rejection, deleted-target rejection, and storage-aligned validation.
-4. Commit additive membership, concurrency changes, and audit together with checked Identity results and finite retries.
+4. Commit related assignment writes together with checked direct Identity results, without automatic retries.
 5. Preserve duplicate 409 behavior under races and map expected failures without provider details.
 6. Preserve existing security stamps and credentials while including new roles after login or refresh.
 7. Apply cancellation support, safe operation logging, and uniform Problem Details without adding user notifications.

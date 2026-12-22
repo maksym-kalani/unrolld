@@ -32,14 +32,13 @@ public sealed class CredentialCountTests : IntegrationTestBase
         await using var baseline = Environment.CreateDbContext();
         var userBefore = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
         var gate = new AsyncGate(6);
-        var requests = new ConcurrentDictionary<Guid, Guid>();
+        var requests = new ConcurrentDictionary<Guid, byte>();
         int arrivals = 0;
         _save.BeforeSave = db =>
         {
-            var entry = db.ChangeTracker.Entries<AppUser>().FirstOrDefault(x => x.Entity.Id == actor.Id
-                && x.State == EntityState.Modified);
-            if (entry is null || !requests.TryAdd(db.ContextId.InstanceId,
-                    entry.OriginalValues.GetValue<Guid>(nameof(AppUser.WriteRevision))))
+            bool issuing = db.ChangeTracker.Entries<RefreshToken>().Any(x => x.Entity.UserId == actor.Id
+                && x.State == EntityState.Added);
+            if (!issuing || !requests.TryAdd(db.ContextId.InstanceId, 0))
                 return Task.CompletedTask;
             Interlocked.Increment(ref arrivals);
             return gate.EnterAsync();
@@ -69,7 +68,6 @@ public sealed class CredentialCountTests : IntegrationTestBase
             await gate.Arrived;
             Assert.Equal(6, Volatile.Read(ref arrivals));
             Assert.Equal(6, requests.Count);
-            Assert.All(requests.Values, revision => Assert.Equal(userBefore.WriteRevision, revision));
             Assert.All(pending, task => Assert.False(task.IsCompleted));
         }
         finally

@@ -2,7 +2,8 @@
 
 - Feature: `user-discovery`
 - Status: Approved
-- Approved requirements: Draft Git blob `c5dddf819630d6cb6bdfa5c1532552af1aa5f5d2`, approved by the user under REVIEW-01.
+- Approved deleted account results: Draft Git blob `27f6a7002e7ab9ce532f45982fac7b62549d2e04`, approved by the user.
+- Approved baseline: Draft Git blob `c5dddf819630d6cb6bdfa5c1532552af1aa5f5d2`, approved by the user under REVIEW-01.
 - Related PRDs/SDDs: [User discovery SDD](../sdd/0006-user-discovery.md); [User deletion PRD](0006-user-deletion.md#business-rules); [User moderation PRD](0007-user-moderation.md#business-rules).
 
 ## Problem and desired outcome
@@ -18,7 +19,7 @@ As a user, I want to find other users so that I can find people to play with.
 
 - A User searches for another account by username.
 - A Moderator or Admin searches usernames or email addresses and applies staff filters.
-- Staff inspect deleted-account entries without links to the former identity.
+- Staff identify deleted accounts by the original ID and the replacement username.
 
 Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or Admin.
 
@@ -51,7 +52,7 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 10. Staff role filters match exact role names. All supplied filters apply together.
 11. Ban status refers to a current moderation ban, not failed-password lockout. Expired and lifted bans are not current.
 12. Ordinary discovery always excludes deleted accounts. Staff discovery excludes them unless the deleted-only view is selected.
-13. Deleted entries disclose no former account identifier, personal details, or resolvable former-identity link. Their account attribution is exactly `deleted user`.
+13. Deleted entries show the original account ID and the unique replacement username. They do not show the former username, email address, or other former profile details.
 14. Default order uses username, ascending. Both audiences can sort username and creation time in either direction.
 15. Staff can also sort email in either direction. Unchanged data has stable result order.
 16. Pages contain up to 100 accounts. The default page starts at one and contains up to 20 accounts.
@@ -75,7 +76,7 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 | US-0005-AC-08 | A caller requests a valid page. | Results include that page and totals. Beyond-range pages are empty. Concurrent changes can alter totals, membership, and subsequent pages. |
 | US-0005-AC-09 | A permitted caller supplies invalid text or list controls. | The product rejects overlong text, NUL, invalid sort directions, and unsupported sorts. Pages start at one; sizes range from one through 100. |
 | US-0005-AC-10 | An ordinary User supplies protected filters or sorts. | The product returns HTTP 403, including blank, false, malformed, or otherwise ignored protected inputs. They cannot change results or totals. |
-| US-0005-AC-11 | Staff discover deleted accounts. | Account attribution is exactly `deleted user`. Results contain no former personal details, original identifier, or resolvable former-identity link. |
+| US-0005-AC-11 | Staff discover deleted accounts. | Staff see the original ID and the same replacement username assigned at deletion. Results do not show former profile details. |
 
 ## Confirmed decisions and precedents
 
@@ -83,7 +84,7 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 |---|---|
 | Restrict ordinary fields and search; reserve protected capabilities for staff. | [Review register](../specification-review.md#confirmed-answers), DEC-02, DEC-02a, and DEC-43; TECH-05 full answer. |
 | Keep separate profiles outside this story. | [USER-05](../specification-review.md#user-05--are-separate-public-profiles-included). |
-| Preserve deletion privacy in staff results. | [USER-01](../specification-review.md#user-01--is-deletion-an-access-disabling-scrub-or-a-broader-erasure-process) and USER-02. |
+| Keep IDs and show replacement usernames in deleted-only results. | The user confirmed the [deletion rules](0006-user-deletion.md#business-rules) without changing staff access. |
 | Permit non-snapshot lists with stable unchanged-data order. | [TECH-07](../specification-review.md#tech-07--must-list-totals-and-page-items-share-a-snapshot). |
 | Preserve matching semantics and use one ban time per response. | [TECH-08](../specification-review.md#tech-08--what-search-sort-and-time-semantics-are-portable-guarantees). |
 | Reject invalid inputs without changing valid-input behavior. | [TECH-09](../specification-review.md#tech-09--what-uniform-input-validation-contract-is-required). |
@@ -91,5 +92,5 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 ## Open questions
 
 No discovery policy question remains in the register.
-The user approved this question-free document under [REVIEW-01](../specification-review.md#review-01--approve-the-identified-final-specification-revision).
+REVIEW-01 applies to the baseline only.
 Current-code differences and verification limits belong to the linked SDD.

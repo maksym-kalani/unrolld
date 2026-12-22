@@ -19,8 +19,7 @@ public class BansService(
     UserManager<AppUser> userManager,
     AppDbContext dbContext,
     ILogger<BansService> logger,
-    IAuthContext authContext,
-    IAccountWriteCoordinator coordinator) : IBansService
+    IAuthContext authContext) : IBansService
 {
     private static readonly SortMap<UserBan> SortMap =
         new SortMap<UserBan>(nameof(UserBan.BannedAt), SortDirection.Desc, b => b.Id)
@@ -40,42 +39,40 @@ public class BansService(
         if (request.BannedUntil <= DateTime.UtcNow)
             throw new BusinessValidationException(StringConstants.BannedUntilMustBeFuture);
 
-        await coordinator.ExecuteAsync(async () =>
-        {
-            var actor = await coordinator.GetActorAsync(ct);
-            var target = await userManager.FindByIdAsync(request.UserId)
-                ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
-            await coordinator.TouchAsync(target, ct);
-            await EnsureCanActOnAsync(actor, target);
-            await dbContext.SaveChangesAsync(ct);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+        var actor = await authContext.GetActorAsync(userManager, dbContext, ct);
+        var target = await userManager.FindByIdAsync(request.UserId)
+            ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
+        await EnsureCanActOnAsync(actor, target);
 
-            var now = DateTime.UtcNow;
-            var bannedUntil = request.BannedUntil is { } until
-                ? DateTime.SpecifyKind(until, DateTimeKind.Utc)
-                : (DateTime?)null;
-            if (bannedUntil is not null && bannedUntil <= now)
-                throw new BusinessValidationException(StringConstants.BannedUntilMustBeFuture);
-            var activeBans = await dbContext.UserBans.ActiveForUser(target.Id, now).ToListAsync(ct);
-            if (activeBans.Count > 1)
-                throw new ConflictException(StringConstants.AccountWriteConflict);
-            foreach (var activeBan in activeBans)
-            {
-                activeBan.UnbannedAt = now;
-                activeBan.UnbannedByUserId = actor.Id;
-                activeBan.UnbanReason = StringConstants.SupersededByNewBan;
-            }
-            dbContext.UserBans.Add(new UserBan
-            {
-                Id = Guid.NewGuid(),
-                UserId = target.Id,
-                BannedAt = now,
-                BannedUntil = bannedUntil,
-                Reason = request.Reason,
-                BannedByUserId = actor.Id,
-            });
-            AccountWriteCoordinator.EnsureSucceeded(await userManager.UpdateSecurityStampAsync(target));
-            await RefreshTokenOps.RevokeAllActiveAsync(dbContext, target.Id, ct);
-        }, ct);
+        var now = DateTime.UtcNow;
+        var bannedUntil = request.BannedUntil is { } until
+            ? DateTime.SpecifyKind(until, DateTimeKind.Utc)
+            : (DateTime?)null;
+        if (bannedUntil is not null && bannedUntil <= now)
+            throw new BusinessValidationException(StringConstants.BannedUntilMustBeFuture);
+        var activeBans = await dbContext.UserBans.ActiveForUser(target.Id, now).ToListAsync(ct);
+        if (activeBans.Count > 1)
+            throw new ConflictException(StringConstants.AccountWriteConflict);
+        foreach (var activeBan in activeBans)
+        {
+            activeBan.UnbannedAt = now;
+            activeBan.UnbannedByUserId = actor.Id;
+            activeBan.UnbanReason = StringConstants.SupersededByNewBan;
+        }
+        dbContext.UserBans.Add(new UserBan
+        {
+            Id = Guid.NewGuid(),
+            UserId = target.Id,
+            BannedAt = now,
+            BannedUntil = bannedUntil,
+            Reason = request.Reason,
+            BannedByUserId = actor.Id,
+        });
+        (await userManager.UpdateSecurityStampAsync(target)).EnsureSucceeded();
+        await RefreshTokenOps.RevokeAllActiveAsync(dbContext, target.Id, ct);
+        await dbContext.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Banned user {UserId}", request.UserId);
     }
@@ -86,28 +83,26 @@ public class BansService(
         RequestValidationHelper.Validate(request);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Unbanning user {UserId}", request.UserId);
-        await coordinator.ExecuteAsync(async () =>
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+        var actor = await authContext.GetActorAsync(userManager, dbContext, ct);
+        var target = await userManager.FindByIdAsync(request.UserId)
+            ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
+        await EnsureCanActOnAsync(actor, target);
+        var now = DateTime.UtcNow;
+        var activeBans = await dbContext.UserBans.ActiveForUser(target.Id, now).ToListAsync(ct);
+        if (activeBans.Count == 0)
+            throw new BusinessValidationException(StringConstants.UserNotCurrentlyBanned);
+        if (activeBans.Count > 1)
+            throw new ConflictException(StringConstants.AccountWriteConflict);
+        foreach (var activeBan in activeBans)
         {
-            var actor = await coordinator.GetActorAsync(ct);
-            var target = await userManager.FindByIdAsync(request.UserId)
-                ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
-            await coordinator.TouchAsync(target, ct);
-            await EnsureCanActOnAsync(actor, target);
-            await dbContext.SaveChangesAsync(ct);
-            var now = DateTime.UtcNow;
-            var activeBans = await dbContext.UserBans.ActiveForUser(target.Id, now).ToListAsync(ct);
-            if (activeBans.Count == 0)
-                throw new BusinessValidationException(StringConstants.UserNotCurrentlyBanned);
-            if (activeBans.Count > 1)
-                throw new ConflictException(StringConstants.AccountWriteConflict);
-            foreach (var activeBan in activeBans)
-            {
-                activeBan.UnbannedAt = now;
-                activeBan.UnbannedByUserId = actor.Id;
-                activeBan.UnbanReason = request.UnbanReason;
-            }
-            AccountWriteCoordinator.EnsureSucceeded(await userManager.ResetAccessFailedCountAsync(target));
-        }, ct);
+            activeBan.UnbannedAt = now;
+            activeBan.UnbannedByUserId = actor.Id;
+            activeBan.UnbanReason = request.UnbanReason;
+        }
+        (await userManager.ResetAccessFailedCountAsync(target)).EnsureSucceeded();
+        await dbContext.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Unbanned user {UserId}", request.UserId);
     }

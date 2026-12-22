@@ -62,7 +62,7 @@ public sealed class GameSystemServiceTests
     [InlineData(1, 20, (SortDirection)42, null, null)]
     [InlineData(1, 20, SortDirection.Asc, "Name\0", null)]
     [InlineData(1, 20, SortDirection.Asc, null, "name\0")]
-    public async Task GetAllAsync_OnInvalidQuery_RejectsBeforeStorage(
+    public async Task QueryAsync_OnInvalidQuery_RejectsBeforeStorage(
         int page, int pageSize, SortDirection sortDirection, string? sortBy, string? name)
     {
         // Arrange
@@ -76,18 +76,18 @@ public sealed class GameSystemServiceTests
         };
 
         // Act & Assert
-        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.GetAllAsync(request));
+        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.QueryAsync(request));
     }
 
     [Theory]
     [InlineData(GameSystemState.Deleted)]
     [InlineData(GameSystemState.All)]
-    public async Task GetAllAsync_OnRecoveryWithoutStaffAccess_DeniesBeforeStorage(GameSystemState state)
+    public async Task QueryAsync_OnRecoveryWithoutStaffAccess_DeniesBeforeStorage(GameSystemState state)
     {
         authContext.IsAuthorizedAsync(AppPolicies.RequireModerator).Returns(false);
         var request = new GameSystemQueryRequest { State = state };
 
-        await Assert.ThrowsAsync<AuthorizationException>(() => sut.GetAllAsync(request));
+        await Assert.ThrowsAsync<AuthorizationException>(() => sut.QueryAsync(request));
 
         await authContext.Received(1).IsAuthorizedAsync(AppPolicies.RequireModerator);
     }

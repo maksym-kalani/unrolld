@@ -1,5 +1,9 @@
+using System.Linq.Expressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Unrolld.Business.Constants;
@@ -23,13 +27,19 @@ public sealed class BansServiceTests
     public BansServiceTests()
     {
         var context = Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>());
-        var coordinator = Substitute.For<IAccountWriteCoordinator>();
-        coordinator.ExecuteAsync(Arg.Any<Func<Task>>(), Arg.Any<CancellationToken>())
-            .Returns(call => call.Arg<Func<Task>>()());
-        coordinator.GetActorAsync(Arg.Any<CancellationToken>()).Returns(async _ =>
-            await userManager.FindByIdAsync(authContext.UserId!)
-            ?? throw new AuthenticationException(StringConstants.AuthenticationRequired));
-        sut = new BansService(userManager, context, Substitute.For<ILogger<BansService>>(), authContext, coordinator);
+        var database = Substitute.For<DatabaseFacade>(context);
+        context.Database.Returns(database);
+        database.BeginTransactionAsync(Arg.Any<CancellationToken>()).Returns(Substitute.For<IDbContextTransaction>());
+        var bans = Substitute.For<DbSet<UserBan>, IQueryable<UserBan>>();
+        var query = (IQueryable<UserBan>)bans;
+        var provider = Substitute.For<IAsyncQueryProvider>();
+        query.Provider.Returns(provider);
+        query.Expression.Returns(Array.Empty<UserBan>().AsQueryable().Expression);
+        provider.CreateQuery<UserBan>(Arg.Any<Expression>()).Returns(bans);
+        provider.ExecuteAsync<Task<bool>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(false));
+        context.UserBans.Returns(bans);
+        authContext.SecurityStamp.Returns("stamp");
+        sut = new BansService(userManager, context, Substitute.For<ILogger<BansService>>(), authContext);
     }
 
     public static TheoryData<string?, string?> InvalidBanText => new()
@@ -61,7 +71,7 @@ public sealed class BansServiceTests
     {
         // Arrange
         authContext.UserId.Returns("actor");
-        userManager.FindByIdAsync("actor").Returns(new AppUser { Id = "actor" });
+        userManager.FindByIdAsync("actor").Returns(new AppUser { Id = "actor", SecurityStamp = "stamp" });
         userManager.FindByIdAsync("target").Returns((AppUser?)null);
         var request = new BanUserRequest { UserId = "target", Reason = "reason" };
 
@@ -103,7 +113,7 @@ public sealed class BansServiceTests
     public async Task BanUserAsync_OnEqualRoleRank_ReturnsForbidden()
     {
         // Arrange
-        var actor = new AppUser { Id = "actor" };
+        var actor = new AppUser { Id = "actor", SecurityStamp = "stamp" };
         var target = new AppUser { Id = "target" };
         authContext.UserId.Returns(actor.Id);
         userManager.FindByIdAsync(actor.Id).Returns(actor);

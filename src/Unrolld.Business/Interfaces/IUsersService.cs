@@ -18,8 +18,8 @@ public interface IUsersService
     Task<PagedResponse<UserResponse>> QueryAsync(UserQueryRequest request, CancellationToken ct = default);
 
     /// <summary>
-    /// Removes another non-Admin account, credentials, and identity links.
-    /// Retains associated resource content with anonymous attribution.
+    /// Removes another non-Admin account's personal data and credentials.
+    /// Retains the account ID, resource references, and a stored replacement username.
     /// Requires a current Admin and rejects administrative self-deletion.
     /// </summary>
     /// <param name="id">The target account ID.</param>
@@ -28,7 +28,7 @@ public interface IUsersService
     Task DeleteAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// Removes the authenticated account and credentials without a client-selected target.
+    /// Removes personal data and credentials from the authenticated account, retaining its ID.
     /// Requires User or Moderator membership and rejects every Admin membership.
     /// </summary>
     /// <param name="ct">The cancellation token for database operations.</param>

@@ -1,11 +1,13 @@
 # Project standards — SDD 0001
 
 - Feature: `project-standards`
-- Status: Approved baseline; logging revision draft.
+- Status: Approved baseline and account ID revisions; logging revision in draft.
+- Approved visible account ID revision: Draft Git blob `d41b5db76addd052c36540dedb43ed03ec73fcdc`, approved by the user.
+- Approved internal account ID revision: Draft Git blob `64eaa33fc12d006c0f329661a4ca914b44085b1f`, approved by the user.
 - Approved baseline: Draft Git blob `83aee239da0c49a1772710e65b4d3bd21c78a984`, approved by the user under REVIEW-01.
 - PRD: Not applicable. This document defines shared technical standards, not a business story.
 - PRD source revision: Not applicable.
-- Codebase inspected at: `4e76979` (baseline), `bcbfe96` (logging).
+- Codebase inspected at: `4e76979` (baseline), `bcbfe96` (logging), `a5ae178` (internal account IDs).
 - Related PRDs/SDDs: [Shared list queries](0009-shared-list-queries.md), [API infrastructure](0010-api-infrastructure.md).
 
 ## Context and constraints
@@ -43,7 +45,7 @@ The selected technical choices do not approve this exact document revision.
 | Use typed business exceptions. | HTTP middleware owns status conversion. | Existing error convention. |
 | Use named role policies. | Endpoint access stays separate from role storage. | Existing authorization convention. |
 | Keep account-wide stamps without logical-session records. | Logout ends access everywhere. No count cap, `sid`, or session cache applies. | TECH-01; TECH-02; AUTH-09. |
-| Coordinate conflicting account writes with EF Core optimistic concurrency and two total attempts. | Per-account versions differ from security stamps. Initial attempt plus one retry repeats the whole operation. | Current TECH-04 revision, approved on 2026-12-21. |
+| Use ordinary single-attempt account transactions. | Native Identity protections and database constraints remain. Stronger account interleaving guarantees are deferred at at most 100 users. | Current user-approved transactions-only revision. |
 | Commit each business operation atomically. | Partial account, role, or credential changes must not become successful results. | TECH-15. |
 | Use common Problem Details errors and mask named fields in Production console logs. | Clients keep meaningful statuses. The formatter does not mask raw text. | TECH-10; revised TECH-11. |
 | Separate unit and integration verification. | Integration tests cover implemented HTTP and database behavior. Missing product contracts remain outside coverage. | [Integration test policy](0014-integration-test-policy.md). |
@@ -84,27 +86,36 @@ Unrolld.Data <- Unrolld.Business <- Unrolld.Api
 
 ### Account-write coordination
 
-Conflicting account operations must participate in EF Core optimistic concurrency checks with two total whole-operation attempts: initial attempt plus one retry.
-The account concurrency version is not the security stamp.
-A successful retry must reload state and repeat eligibility and authorization checks before writing.
-Retry exhaustion produces a defined conflict without internal database details.
+Use explicit ordinary transactions at the account business-operation level. Execute each operation once.
+Keep native Identity `ConcurrencyStamp`, checked direct Identity results, and existing database constraints.
+Do not add a shared coordinator, custom account revision, unit-of-work wrapper, lock, CAS, or Serializable isolation.
+Native conflicts fail safely without automatic operation replay. No synthetic actor write is required.
+Current actor and target authorization, deletion, ban, lockout, and bearer-stamp checks remain mandatory.
+Stronger account-write interleaving, concurrent failed-password accounting, and parallel same-refresh single-use guarantees are deferred.
+Catalog `DeletedAt` and review `xmin` concurrency checks remain unchanged.
 No handwritten-SQL exception is approved.
 
-The participating paths include login, failed-password updates, renewal, logout, replay, password changes, recovery, role assignment, bans, lifts, and deletion.
+Transactions cover related writes in registration, login, renewal, revocation, password changes, reset, role assignment, bans, lifts, and deletion.
+Recovery lookup is read-only. Notification occurs outside database transactions.
 Related account, role, audit, and credential writes must commit atomically within their business operation.
 Registration must check default-role assignment and enforce normalized email uniqueness under concurrent requests.
-Deletion must avoid replacement-username collisions and remove former-identity references without deleting retained resources.
+[User deletion](0007-user-deletion.md#deletion-inventory-and-invariants) keeps the original account ID and internal references in retained resources and histories.
+Remove all other account PII. Prevent replacement username collisions.
+Keep original account IDs in authorized responses, filters, and exports after deletion.
+Where a contract includes a username, use the stored `deleted-user-<8 random characters>` replacement.
+Do not expose former profile details or grant new access.
 
 Admin self-deletion is deferred; every Admin membership currently receives HTTP 403 without persisted changes.
 No cross-account working-Admin runtime guarantee applies while all Admin deletion is forbidden.
-Remove shared `AdminAvailability` runtime state, but retain per-account `WriteRevision` and all participating account writers.
+Keep both `AdminAvailability` and `WriteRevision` out of runtime. Preserve their historical migrations.
 [User deletion](0007-user-deletion.md) owns this narrow policy revision, approved on 2026-12-21.
 
 An operation that terminates access must commit stamp changes and refresh revocation before reporting completion.
 Replay detection must commit termination before returning its authentication failure.
 Throwing inside a transaction must not roll back that required termination.
 Post-commit cleanup failure must not withhold credentials from an already committed successful rotation.
-A post-COMMIT exception keeps its original identity and receives exactly one attempt, without retry.
+A post-COMMIT exception keeps its original identity. No operation receives an automatic retry.
+Legitimate failed-password counters and lockout writes commit before intentional authentication failure.
 Requests authenticated after termination completes must fail. Already executing requests are not cancelled.
 
 These requirements do not introduce a session table, `sid`, external session cache, or session-count limit.
@@ -228,20 +239,19 @@ Keep integration tests in `Unrolld.IntegrationTests`. Do not add infrastructure 
 
 - Auth methods lack cancellation parameters and structured operation logs.
 - `AuthResponse` uses inline construction. Some auth request limits do not match storage limits.
-- Password reset does not wrap all writes in one transaction.
 - The production key guard counts characters, not UTF-8 bytes.
 - Request body masking omits `currentPassword` and `newPassword`. Production console masking does not inspect request body strings.
 - The validator rejects a JWT with an old security stamp. It does not stop a request that is already running.
 - See [account access](0002-account-access.md#jwt-validation), [role assignment](0003-role-administration.md#existing-and-new-credentials), and [user deletion](0007-user-deletion.md#refresh-tokens-and-access-limits) for the source findings and remaining test gaps.
 - Confirmed decisions now define target corrections. Existing differences remain implementation work, not accepted standards exceptions.
-- All conflicting account writes still need per-account coordination. Shared working-Admin protection is deferred with Admin self-deletion.
+- Stronger account interleaving guarantees and shared working-Admin protection remain deferred.
 - No standards question remains open. Deferred SMTP details belong to account recovery and do not change these standards.
 
 ## Implementation sequence
 
-1. Add shared EF Core account concurrency state and bounded retry handling without handwritten SQL.
-2. Reject any Admin self-deletion with 403; remove shared Admin-availability runtime coordination while this capability remains deferred.
-3. Apply the shared protocol to every conflicting account path and atomic business operation.
+1. Use explicit ordinary single-attempt transactions for atomic account business operations.
+2. Reject every Admin self-deletion with 403, including mixed memberships.
+3. Remove custom account coordination while preserving native Identity and unrelated catalog/review protections.
 4. Align auth cancellation, explicit mapping, field validation, and safe structured operation logging with these standards.
 5. Implement the common error contract. Verify the separate account credential secrecy requirements.
 6. Preserve startup migrations and the selected seed policy during schema rollout.

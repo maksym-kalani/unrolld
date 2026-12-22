@@ -97,7 +97,7 @@ public sealed class ConcurrentCatalogTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task GetAll_OnInterleavedWrites_UsesSeparateCountAndItemReadsAndUnfrozenPages()
+    public async Task Query_OnInterleavedWrites_UsesSeparateCountAndItemReadsAndUnfrozenPages()
     {
         // Arrange
         var original = await SeedAsync();
@@ -137,7 +137,7 @@ public sealed class ConcurrentCatalogTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task GetAll_OnWriteBetweenPages_CanRepeatAnItemWithoutSnapshotTraversal()
+    public async Task Query_OnWriteBetweenPages_CanRepeatAnItemWithoutSnapshotTraversal()
     {
         // Arrange
         var original = await SeedAsync();

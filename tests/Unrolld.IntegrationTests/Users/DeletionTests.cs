@@ -50,7 +50,9 @@ public sealed class DeletionTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         await using (var db = Environment.CreateDbContext())
         {
-            Assert.False(await db.Users.AsNoTracking().AnyAsync(x => x.Id == target.Id));
+            var deleted = await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
+            Assert.NotNull(deleted.DeletedAt);
+            Assert.Matches("^deleted-user-[a-z0-9]{8}$", deleted.UserName!);
             Assert.Empty(await db.UserRoles.AsNoTracking().Where(x => x.UserId == target.Id).ToListAsync());
             var credentials = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == target.Id).ToListAsync();
             Assert.Empty(credentials);
@@ -60,7 +62,7 @@ public sealed class DeletionTests : IntegrationTestBase
             Assert.Equal("unchanged resource content", system.Description);
             var retainedBan = await db.UserBans.AsNoTracking().SingleAsync();
             Assert.Equal("unchanged moderation text", retainedBan.Reason);
-            Assert.Null(retainedBan.UserId);
+            Assert.Equal(target.Id, retainedBan.UserId);
         }
         using var anonymous = Environment.CreateClient();
         foreach (var credential in new[] { auth, secondAuth })
@@ -77,7 +79,7 @@ public sealed class DeletionTests : IntegrationTestBase
         using var login = await anonymous.PostAsJsonAsync("/api/auth/login", new LoginRequest { UserName = target.UserName, Password = target.Password });
         await HttpAssert.ProblemAsync(login, HttpStatusCode.Unauthorized);
         using var repeated = await admin.DeleteAsync("/api/users/" + target.Id);
-        await HttpAssert.ProblemAsync(repeated, HttpStatusCode.NotFound);
+        await HttpAssert.ProblemAsync(repeated, HttpStatusCode.Conflict);
     }
 
     [Theory]
@@ -132,7 +134,7 @@ public sealed class DeletionTests : IntegrationTestBase
         var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
         _save.BeforeSave = db =>
         {
-            bool identity = failure == "identity" && db.ChangeTracker.Entries<AppUser>().Any(x => x.State == EntityState.Deleted);
+            bool identity = failure == "identity" && db.ChangeTracker.Entries<AppUser>().Any(x => x.State == EntityState.Modified && x.Entity.Id == target.Id);
             bool credential = failure == "credential" && db.ChangeTracker.Entries<RefreshToken>().Any(x => x.State == EntityState.Deleted);
             if (identity || credential)
                 throw new InvalidOperationException("injected-deletion-write-failure");
@@ -156,7 +158,7 @@ public sealed class DeletionTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Delete_OnLegacyReplacementNameCollision_PreservesOtherAccountWithoutAllocatingTombstone()
+    public async Task Delete_OnLegacyReplacementNameCollision_PreservesOtherAccountAndRetainsId()
     {
         // Arrange
         var target = await Environment.CreateActorAsync("User");
@@ -175,7 +177,7 @@ public sealed class DeletionTests : IntegrationTestBase
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         await using var db = Environment.CreateDbContext();
-        Assert.False(await db.Users.AsNoTracking().AnyAsync(x => x.Id == target.Id));
+        Assert.NotNull((await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id)).DeletedAt);
         var retained = await db.Users.AsNoTracking().SingleAsync(x => x.Id == other.Id);
         Assert.Equal("deleted-user-" + target.Id, retained.UserName);
         Assert.Equal(other.Email, retained.Email);
@@ -192,7 +194,6 @@ public sealed class DeletionTests : IntegrationTestBase
         Assert.True(before.PasswordHash == after.PasswordHash);
         Assert.True(before.SecurityStamp == after.SecurityStamp);
         Assert.Equal(before.LockoutEnd, after.LockoutEnd);
-        Assert.Equal(before.WriteRevision, after.WriteRevision);
         Assert.Null(after.DeletedAt);
         Assert.Single(await db.UserRoles.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync());
     }

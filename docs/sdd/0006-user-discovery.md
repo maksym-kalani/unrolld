@@ -1,11 +1,13 @@
 # User discovery — SDD 0006
 
 - Feature: `user-discovery`
-- Status: Approved baseline; logging revision draft.
+- Status: Approved baseline and account ID revisions; logging revision in draft.
+- Approved visible account ID revision: Draft Git blob `d3d415637dd061f2cb97169384c9eadef0bfe9cb`, approved by the user.
+- Approved internal account ID revision: Draft Git blob `04b0be7f80f838c53bf2ca644d890025a513f950`, approved by the user.
 - Approved baseline: Draft Git blob `cedf5a08fd382390dd8c0e29d8b582ecb4927e6f`, approved by the user under REVIEW-01.
 - PRD: [User discovery PRD](../prd/0005-user-discovery.md)
-- PRD source revision: Approved PRD Git blob `96ea80b2c9013fb7e4a67d2ba05c429bf9287b67`.
-- Codebase inspected at: `4e76979d3fb6b8e6a7effe6363ae4258407d0809`
+- PRD source revision: Approved PRD Git blob `33abe11b657e15dd442ba0b683ee0e193b811e7c`.
+- Codebase inspected at: `4e76979` (baseline), `a5ae178` (internal account IDs).
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [Shared list queries](0009-shared-list-queries.md); [API infrastructure](0010-api-infrastructure.md); [User deletion](0007-user-deletion.md); [User moderation](0008-user-moderation.md).
 
 ## Context and constraints
@@ -32,7 +34,7 @@ It does not provide the required ordinary/staff isolation or deleted-identity pr
 | Separate ordinary and staff typed contracts. | A narrow ordinary DTO prevents accidental private-field serialization. A separate staff action preserves administration capabilities. | DEC-02, DEC-02a, DEC-43; TECH-05. |
 | Reject protected ordinary inputs with 403. | Ignoring unknown query properties would permit silent capability attempts. Checks must precede query execution and binding failures. | TECH-05 full answer. |
 | Preserve staff username-or-email search. | Username-only search applies to ordinary discovery, not staff discovery. | TECH-05 full answer. |
-| Enforce deleted-participant privacy in every contract. | Staff access does not authorize a link to the former identity. | USER-01, USER-02, MOD-04. |
+| Return the original ID and replacement username in staff deleted-only results. | Staff can identify the account without seeing former profile details. | PRD 0005, AC-11. |
 | Permit non-snapshot lists with deterministic ordering. | Stable tie-breakers support unchanged data, not frozen traversal during writes. | TECH-07. |
 | Use PostgreSQL semantics and one response time. | InMemory cannot establish Unicode, null, or UUID behavior. | TECH-08. |
 
@@ -62,13 +64,9 @@ Each query must therefore apply its own audience and deletion constraints.
 Ordinary results and ordinary totals exclude deleted accounts without exception.
 Staff default results also exclude deleted accounts. `IsDeleted=true` selects only deleted entries; false selects only non-deleted entries.
 No filter combines both states.
-Deleted entries use exactly `deleted user` for account attribution.
-Their typed representation must omit or null former account IDs and personal fields.
-It must not expose deterministic replacement names or links derived from the former account ID.
-Storage cleanup, not response masking alone, must remove identity bridges under [SDD 0007](0007-user-deletion.md#deletion-inventory-and-invariants).
-An anonymous storage key cannot resolve to the former person or former account ID.
-The storage inventory must establish which non-identifying operational fields can remain before implementation.
-Staff search and role filters cannot recover erased identity values through deleted entries or totals.
+[SDD 0007](0007-user-deletion.md#deletion-inventory-and-invariants) keeps `AppUser.Id` and assigns a unique replacement username.
+In staff deleted-only results, return that ID and the stored replacement username. Do not return former profile details.
+Use the replacement username for search and ordering. Former names and email addresses must not affect matches or totals.
 No historic email snapshot is introduced.
 
 ### Matching and ban status
@@ -98,11 +96,11 @@ One evaluation time does not make the separate database reads a snapshot.
 | Contract | Sort allowlist | Default | Tie-breaker |
 |---|---|---|---|
 | Ordinary | `UserName`, `CreatedAt`. | `UserName` ascending. | `Id` ascending for non-deleted accounts. |
-| Staff | `UserName`, `Email`, `CreatedAt`. | `UserName` ascending. | Stable internal non-identifying key for deleted entries; account `Id` otherwise. |
+| Staff | `UserName`, `Email`, `CreatedAt`. | `UserName` ascending. | Account `Id` ascending. |
 
 Sort names remain case-insensitive. Both directions are available for each allowed field.
 Without `SortBy`, the complete default applies; direction alone does not override it.
-The tie-breaker is internal ordering, not permission to expose a deleted person's former identifier.
+The same tie-breaker applies to staff deleted-only results.
 Pages start at 1, default to 20 items, and permit sizes 1–100.
 The [shared helper](../../src/Unrolld.Business/Services/PagedQueryExtensions.cs) supplies counts, bounds, and the page envelope.
 `PagedResponse<T>` retains `Items`, `Page`, `PageSize`, `TotalCount`, `TotalPages`, `HasNextPage`, and `HasPreviousPage`.
@@ -158,8 +156,7 @@ The formatter does not mask staff email searches inside raw query strings.
 This documentation task changes no API, schema, or data.
 The target ordinary contract intentionally removes formerly exposed private fields and capabilities.
 Client compatibility work must accompany the future contract split; the old broad ordinary response is not an approved fallback.
-Deletion rollout must coordinate staff projections with identity-link cleanup.
-Existing deletion markers and role navigation do not prove compliant anonymous attribution.
+Verify staff projections and filters against retained account IDs after deletion.
 Startup migrations remain the selected deployment mechanism under TECH-14.
 
 ## Requirements coverage and verification
@@ -174,8 +171,9 @@ Examples include `QueryAsync_WithSearch_MatchesUserNameOrEmailSubstring` and `Qu
 Those definitions demonstrate the old broad contract, not ordinary/staff isolation.
 Other existing tests cover default order, role/ban/deletion filters, unsupported sorts, and beyond-range pages.
 [UsersControllerTests](../../tests/Unrolld.Api.Tests/Controllers/UsersControllerTests.cs) checks policy attributes and direct action forwarding.
-Service tests use EF InMemory and substituted Identity services. Controller tests do not execute the complete HTTP pipeline.
-No existing definition proves PostgreSQL matching, deleted-identity cleanup, or protected raw-query rejection.
+Current service unit tests mock their dependencies. Controller unit tests do not execute the complete HTTP pipeline.
+[DirectoryTests](../../tests/Unrolld.IntegrationTests/Users/DirectoryTests.cs) checks current matching through HTTP and PostgreSQL.
+Current deletion integration tests check stored IDs and replacement names. Protected raw-query rejection remains separate unfinished work.
 Shared error checks must verify actual Problem Details content types.
 
 ## Open questions and risks
@@ -183,7 +181,7 @@ Shared error checks must verify actual Problem Details content types.
 - No discovery question remains open. The user approved this question-free document under REVIEW-01.
 - Current DTOs, controller actions, service methods, and mappers still expose the broad shared contract.
 - Raw-query capability checks and separate typed service paths are implementation gaps.
-- Staff route naming and the anonymous deleted-entry storage representation require implementation design detail, not new disclosure policy.
+- The staff route name still requires a decision.
 - Staff deletion discovery depends on the complete account-data inventory in SDD 0007.
 - PostgreSQL Unicode, null, UUID, ordering, and concurrency checks remain planned, not proven.
 - Protected-input rejection must precede model binding failures and database reads.

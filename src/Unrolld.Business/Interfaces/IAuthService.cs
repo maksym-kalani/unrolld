@@ -46,7 +46,7 @@ public interface IAuthService
 
     /// <summary>
     /// Sends a password-reset token through the notification service for a known email address.
-    /// Returns without notification when the address is unknown.
+    /// Returns without notification for unknown, banned, or deleted accounts.
     /// </summary>
     /// <param name="request">The account email address.</param>
     /// <returns>A task that completes after the recovery request is processed.</returns>

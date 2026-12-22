@@ -24,7 +24,6 @@ public sealed class CoordinationMigrationTests : IntegrationTestBase
             Assert.Equal(12, (await db.Database.GetAppliedMigrationsAsync()).Count());
             Assert.True(await HasAvailabilityTableAsync(db));
             var user = await db.Users.SingleAsync();
-            user.WriteRevision = Guid.NewGuid();
             db.RefreshTokens.Add(new RefreshToken
             {
                 Id = Guid.NewGuid(),
@@ -56,7 +55,7 @@ public sealed class CoordinationMigrationTests : IntegrationTestBase
         // Arrange
         await using (var upgraded = Environment.CreateDbContext())
         {
-            Assert.Equal(14, (await upgraded.Database.GetAppliedMigrationsAsync()).Count());
+            Assert.Equal(16, (await upgraded.Database.GetAppliedMigrationsAsync()).Count());
             Assert.Empty(await upgraded.Database.GetPendingMigrationsAsync());
             Assert.False(await HasAvailabilityTableAsync(upgraded));
             Assert.False(upgraded.Database.HasPendingModelChanges());
@@ -67,8 +66,10 @@ public sealed class CoordinationMigrationTests : IntegrationTestBase
         {
             await removal.GetService<IMigrator>().MigrateAsync("20261221195039_RemoveAdminAvailability");
             Assert.Equal(13, (await removal.Database.GetAppliedMigrationsAsync()).Count());
-            Assert.Equal("20261221202550_AddGameSystemSoftDelete",
-                Assert.Single(await removal.Database.GetPendingMigrationsAsync()));
+            Assert.Collection(await removal.Database.GetPendingMigrationsAsync(),
+                migration => Assert.Equal("20261221202550_AddGameSystemSoftDelete", migration),
+                migration => Assert.Equal("20261221215322_AddGameSystemReviews", migration),
+                migration => Assert.EndsWith("_RemoveAccountWriteRevision", migration, StringComparison.Ordinal));
             Assert.False(await HasAvailabilityTableAsync(removal));
             Assert.True(_before == await ReadStateAsync(removal));
         }
@@ -107,7 +108,7 @@ public sealed class CoordinationMigrationTests : IntegrationTestBase
 
         // Assert
         await using var final = Environment.CreateDbContext();
-        Assert.Equal(14, (await final.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(16, (await final.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await final.Database.GetPendingMigrationsAsync());
         Assert.False(await HasAvailabilityTableAsync(final));
         Assert.False(final.Database.HasPendingModelChanges());

@@ -1,6 +1,10 @@
+using System.Linq.Expressions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Unrolld.Business.Configuration;
@@ -25,7 +29,6 @@ public sealed class AuthServiceTests
         Substitute.For<IUserStore<AppUser>>(), null, null, null, null, null, null, null, null);
     private readonly INotificationService notifications = Substitute.For<INotificationService>();
     private readonly IAuthContext authContext = Substitute.For<IAuthContext>();
-    private readonly IAccountWriteCoordinator coordinator = Substitute.For<IAccountWriteCoordinator>();
     private readonly SignInManager<AppUser> signInManager;
     private readonly AuthService sut;
 
@@ -34,25 +37,25 @@ public sealed class AuthServiceTests
         signInManager = Substitute.For<SignInManager<AppUser>>(userManager, Substitute.For<IHttpContextAccessor>(),
             Substitute.For<IUserClaimsPrincipalFactory<AppUser>>(), null, null, null, null);
         var context = Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>());
-        coordinator.ExecuteAsync(Arg.Any<Func<Task>>(), Arg.Any<CancellationToken>())
-            .Returns(call => call.Arg<Func<Task>>()());
-        coordinator.ExecuteAsync(Arg.Any<Func<Task<AccountWriteOutcome<AuthResponse>>>>(), Arg.Any<CancellationToken>())
-            .Returns(async call => (await call.Arg<Func<Task<AccountWriteOutcome<AuthResponse>>>>()()).GetValue());
-        coordinator.ExecuteAsync(Arg.Any<Func<Task<AccountWriteOutcome<bool>>>>(), Arg.Any<CancellationToken>())
-            .Returns(async call => (await call.Arg<Func<Task<AccountWriteOutcome<bool>>>>()()).GetValue());
-        coordinator.ExecuteAsync(Arg.Any<Func<Task<AccountWriteOutcome<string?>>>>(), Arg.Any<CancellationToken>())
-            .Returns(async call => (await call.Arg<Func<Task<AccountWriteOutcome<string?>>>>()()).GetValue());
+        var database = Substitute.For<DatabaseFacade>(context);
+        context.Database.Returns(database);
+        database.BeginTransactionAsync(Arg.Any<CancellationToken>()).Returns(Substitute.For<IDbContextTransaction>());
+        var bans = Substitute.For<DbSet<UserBan>, IQueryable<UserBan>>();
+        var query = (IQueryable<UserBan>)bans;
+        var provider = Substitute.For<IAsyncQueryProvider>();
+        query.Provider.Returns(provider);
+        query.Expression.Returns(Array.Empty<UserBan>().AsQueryable().Expression);
+        provider.CreateQuery<UserBan>(Arg.Any<Expression>()).Returns(bans);
+        provider.ExecuteAsync<Task<bool>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(false));
+        context.UserBans.Returns(bans);
         userManager.FindByNameAsync(UserName).Returns(new AppUser { Id = UserId });
-        var actor = new AppUser { Id = "actor" };
-        coordinator.GetActorAsync(Arg.Any<CancellationToken>()).Returns(async _ =>
-            !string.IsNullOrEmpty(authContext.UserId)
-                ? await userManager.FindByIdAsync(authContext.UserId)
-                    ?? throw new AuthenticationException(StringConstants.UserIdNotFoundInToken)
-                : actor);
+        var actor = new AppUser { Id = "actor", SecurityStamp = "stamp" };
+        authContext.UserId.Returns(actor.Id);
+        authContext.SecurityStamp.Returns(actor.SecurityStamp);
+        userManager.FindByIdAsync(actor.Id).Returns(actor);
         userManager.IsInRoleAsync(actor, AppRoles.Admin).Returns(true);
-        coordinator.IsRecoveryEligibleAsync(Arg.Any<AppUser>(), Arg.Any<CancellationToken>()).Returns(true);
         sut = new AuthService(userManager, signInManager, context, Options.Create(new JwtSettings()),
-            notifications, coordinator);
+            notifications, authContext);
     }
 
     public static TheoryData<string?, string?, string?> InvalidRegistration => new()
@@ -466,8 +469,6 @@ public sealed class AuthServiceTests
         // Arrange
         authContext.UserId.Returns(id);
         userManager.FindByIdAsync(UserId).Returns((AppUser?)null);
-        coordinator.GetActorAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<AppUser>(
-            new AuthenticationException(StringConstants.UserIdNotFoundInToken)));
         var request = new ChangePasswordRequest { CurrentPassword = Password, NewPassword = "NewPass1!" };
 
         // Act & Assert
@@ -482,6 +483,7 @@ public sealed class AuthServiceTests
         // Arrange
         var user = new AppUser { Id = UserId };
         authContext.UserId.Returns(UserId);
+        user.SecurityStamp = "stamp";
         userManager.FindByIdAsync(UserId).Returns(user);
         signInManager.CheckPasswordSignInAsync(user, Password, true).Returns(lockedOut ? SignInResult.LockedOut : SignInResult.Failed);
         var request = new ChangePasswordRequest { CurrentPassword = Password, NewPassword = "NewPass1!" };
@@ -504,6 +506,7 @@ public sealed class AuthServiceTests
         validator.ValidateAsync(userManager, user, request.NewPassword).Returns(Failure("PasswordBlocked", "Not allowed"));
         userManager.PasswordValidators.Add(validator);
         authContext.UserId.Returns(UserId);
+        user.SecurityStamp = "stamp";
         userManager.FindByIdAsync(UserId).Returns(user);
 
         // Act

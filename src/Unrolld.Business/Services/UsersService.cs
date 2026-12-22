@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -18,8 +19,7 @@ public class UsersService(
     AppDbContext dbContext,
     UserManager<AppUser> userManager,
     IAuthContext authContext,
-    ILogger<UsersService> logger,
-    IAccountWriteCoordinator coordinator) : IUsersService
+    ILogger<UsersService> logger) : IUsersService
 {
     private static readonly SortMap<AppUser> SortMap =
         new SortMap<AppUser>(nameof(AppUser.UserName), SortDirection.Asc, u => u.Id)
@@ -94,49 +94,78 @@ public class UsersService(
         if (id == actingUserId)
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
 
-        await coordinator.ExecuteAsync(async () =>
+        await using (var transaction = await dbContext.Database.BeginTransactionAsync(ct))
         {
-            var actor = await coordinator.GetActorAsync(ct);
+            var actor = await authContext.GetActorAsync(userManager, dbContext, ct);
             if (!await userManager.IsInRoleAsync(actor, AppRoles.Admin))
                 throw new AuthorizationException(StringConstants.InsufficientPermissions);
             var user = await userManager.FindByIdAsync(id)
                 ?? throw new NotFoundException(StringConstants.UserNotFound.Format(id));
-            await coordinator.TouchAsync(user, ct);
             if (user.IsDeleted)
                 throw new ConflictException(StringConstants.UserAlreadyDeleted);
             if (await userManager.IsInRoleAsync(user, AppRoles.Admin))
                 throw new AuthorizationException(StringConstants.InsufficientPermissions);
             await RemoveAccountAsync(user, ct);
-        }, ct);
+            await transaction.CommitAsync(ct);
+        }
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Deleted user {UserId}", id);
     }
 
     /// <inheritdoc />
-    public Task DeleteSelfAsync(CancellationToken ct = default) => coordinator.ExecuteAsync(async () =>
+    public async Task DeleteSelfAsync(CancellationToken ct = default)
     {
-        var actor = await coordinator.GetActorAsync(ct);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+        var actor = await authContext.GetActorAsync(userManager, dbContext, ct);
         var roles = await userManager.GetRolesAsync(actor);
         if (roles.Contains(AppRoles.Admin) || !roles.Any(role => role is AppRoles.User or AppRoles.Moderator))
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
         await RemoveAccountAsync(actor, ct);
-    }, ct);
+        await transaction.CommitAsync(ct);
+    }
 
     private async Task RemoveAccountAsync(AppUser user, CancellationToken ct)
     {
-        var bans = await dbContext.UserBans.Where(ban => ban.UserId == user.Id
-            || ban.BannedByUserId == user.Id || ban.UnbannedByUserId == user.Id).ToListAsync(ct);
-        foreach (var ban in bans)
+        string? replacement = null;
+        for (int candidate = 0; candidate < 3; candidate++)
         {
-            if (ban.UserId == user.Id)
-                ban.UserId = null;
-            if (ban.BannedByUserId == user.Id)
-                ban.BannedByUserId = null;
-            if (ban.UnbannedByUserId == user.Id)
-                ban.UnbannedByUserId = null;
+            string name = "deleted-user-" + RandomNumberGenerator.GetString("abcdefghijklmnopqrstuvwxyz0123456789", 8);
+            if (userManager.NormalizeName(name) != user.NormalizedUserName
+                && await userManager.FindByNameAsync(name) is null)
+            {
+                replacement = name;
+                break;
+            }
         }
-        var tokens = await dbContext.RefreshTokens.Where(token => token.UserId == user.Id).ToListAsync(ct);
-        dbContext.RefreshTokens.RemoveRange(tokens);
-        AccountWriteCoordinator.EnsureSucceeded(await userManager.DeleteAsync(user));
+        if (replacement is null)
+            throw new ConflictException(StringConstants.UsernameAlreadyInUse);
+
+        (await userManager.SetUserNameAsync(user, replacement)).EnsureSucceeded();
+        var roles = await userManager.GetRolesAsync(user);
+        if (roles.Count > 0)
+            (await userManager.RemoveFromRolesAsync(user, roles)).EnsureSucceeded();
+        var claims = await userManager.GetClaimsAsync(user);
+        if (claims.Count > 0)
+            (await userManager.RemoveClaimsAsync(user, claims)).EnsureSucceeded();
+        foreach (var login in await userManager.GetLoginsAsync(user))
+            (await userManager.RemoveLoginAsync(user, login.LoginProvider, login.ProviderKey)).EnsureSucceeded();
+        (await userManager.RemovePasswordAsync(user)).EnsureSucceeded();
+        (await userManager.UpdateSecurityStampAsync(user)).EnsureSucceeded();
+
+        dbContext.UserTokens.RemoveRange(await dbContext.UserTokens.Where(token => token.UserId == user.Id).ToListAsync(ct));
+        dbContext.RefreshTokens.RemoveRange(await dbContext.RefreshTokens.Where(token => token.UserId == user.Id).ToListAsync(ct));
+        user.Email = null;
+        user.NormalizedEmail = null;
+        user.EmailConfirmed = false;
+        user.PhoneNumber = null;
+        user.PhoneNumberConfirmed = false;
+        user.PasswordHash = null;
+        user.TwoFactorEnabled = false;
+        user.LockoutEnabled = false;
+        user.LockoutEnd = null;
+        user.AccessFailedCount = 0;
+        user.CreatedAt = DateTime.UnixEpoch;
+        user.DeletedAt = DateTime.UtcNow;
+        await dbContext.SaveChangesAsync(ct);
     }
 }

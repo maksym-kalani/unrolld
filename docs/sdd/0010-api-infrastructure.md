@@ -64,7 +64,8 @@ Requests already executing are not cancelled.
 
 [Account access](0002-account-access.md) defines logout, replay, password changes, and renewal.
 [Moderation](0008-user-moderation.md) and [deletion](0007-user-deletion.md) define independent restrictions.
-[Standards](0001-project-standards.md#account-write-coordination) defines shared concurrency requirements.
+[Standards](0001-project-standards.md#account-write-coordination) defines ordinary single-attempt account transactions.
+Stronger account interleaving and parallel same-refresh single-use guarantees remain deferred.
 No lagging cache or replica may weaken the next-authentication boundary.
 
 | Policy | Accepted roles |
@@ -94,7 +95,7 @@ This HTTP throttle is not a session-count limit.
 | Missing or invalid authentication. | 401. |
 | Forbidden operation or protected ordinary-directory input. | 403. |
 | Missing resource. | 404. |
-| Expected state conflict or exhausted bounded concurrency retry. | 409. |
+| Expected state conflict or native concurrency failure. | 409 without automatic account-operation retry. |
 | Auth rate limit. | 429. |
 | Unexpected failure. | 500 with a safe generic message. |
 
@@ -138,7 +139,11 @@ Deletion privacy still applies to retained audit attribution. This design sets n
 
 ### Current implementation evidence
 
-- Bearer events load the account and compare its security stamp. They do not independently check ban or deletion state.
+- Current bearer events require `sub` and `stamp`, an existing account, and a matching security stamp.
+- Bearer events do not check deletion, active bans, or lockout directly. Direct restriction checks remain target work.
+- Ban and deletion operations rotate the stamp, which rejects older bearer tokens.
+- `AuthContextExtensions` checks deletion, active bans, and lockout for its business-operation callers, not every bearer-authenticated read.
+- A native lockout without a stamp change does not itself reject a catalog GET.
 - The production JWT guard checks 32 characters and a development-key marker. It does not establish key entropy or protected storage.
 - The configured limiter already permits ten requests per minute per IP, without a queue.
 - Limiter rejection has no custom common problem response.
@@ -195,7 +200,7 @@ The previous audit recorded an OpenAPI dependency update. It was not a fresh dep
 
 ## Implementation sequence
 
-1. Implement the shared account-state coordination and access checks from the feature SDDs.
+1. Use the ordinary single-attempt account transaction boundaries and current access checks from the feature SDDs.
 2. Standardize every application error path on explicit Problem Details responses.
 3. Verify password and recovery credential secrecy separately from the Production formatter.
 4. Validate credential options at startup without restoring the removed count setting.

@@ -18,7 +18,8 @@ public interface IBansService
     Task BanUserAsync(BanUserRequest request, CancellationToken ct = default);
 
     /// <summary>
-    /// Lifts the active ban on a lower-ranked account and clears its lockout state.
+    /// Lifts the active ban and resets the failed-access count on a lower-ranked account.
+    /// Preserves independent failed-password lockout.
     /// </summary>
     /// <param name="request">The target account and reason for lifting the ban.</param>
     /// <param name="ct">The cancellation token for database operations.</param>

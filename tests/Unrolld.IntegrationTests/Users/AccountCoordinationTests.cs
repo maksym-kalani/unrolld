@@ -22,7 +22,7 @@ public sealed class AccountCoordinationTests : IntegrationTestBase
     [InlineData(AppRoles.User)]
     [InlineData(AppRoles.Moderator)]
     [InlineData("User+Moderator")]
-    public async Task DeleteSelf_OnAuthenticatedUser_RemovesAccountAndCredentials(string role)
+    public async Task DeleteSelf_OnAuthenticatedUser_RetainsIdAndRemovesCredentials(string role)
     {
         // Arrange
         var actor = await Environment.CreateActorAsync(role.Split('+'));
@@ -35,7 +35,7 @@ public sealed class AccountCoordinationTests : IntegrationTestBase
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         await using var db = Environment.CreateDbContext();
-        Assert.False(await db.Users.AsNoTracking().AnyAsync(x => x.Id == actor.Id));
+        Assert.NotNull((await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id)).DeletedAt);
         Assert.Empty(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync());
         Assert.False(await db.UserRoles.AsNoTracking().AnyAsync(x => x.UserId == actor.Id));
         using var bearer = await client.GetAsync("/api/game-systems");
@@ -101,46 +101,6 @@ public sealed class AccountCoordinationTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
     }
 
-    [Fact]
-    public async Task DeleteSelf_OnConcurrentAdminAssignment_ReloadsAndRejectsWithoutCleanup()
-    {
-        // Arrange
-        var actor = await Environment.CreateActorAsync(AppRoles.User);
-        using var client = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
-        using var staff = await Environment.CreateAuthenticatedClientAsync(AppRoles.Admin);
-        var gate = new AsyncGate();
-        int deletionSaves = 0;
-        _save.BeforeSave = db => db.ChangeTracker.Entries<AppUser>().Any(x => x.Entity.Id == actor.Id
-            && x.State == EntityState.Deleted) && Interlocked.Increment(ref deletionSaves) == 1
-            ? gate.EnterAsync() : Task.CompletedTask;
-        string before;
-
-        // Act
-        var deleting = client.DeleteAsync("/api/users/me");
-        try
-        {
-            await gate.Arrived;
-            Assert.False(deleting.IsCompleted);
-            using var assigned = await staff.PostAsJsonAsync("/api/admin/assign-role",
-                new AssignRoleRequest { UserName = actor.UserName, Role = AppRoles.Admin });
-            Assert.Equal(HttpStatusCode.NoContent, assigned.StatusCode);
-            before = await ReadDeletionStateAsync();
-        }
-        finally
-        {
-            gate.Release();
-        }
-        using var response = await deleting;
-        _save.BeforeSave = null;
-
-        // Assert
-        await HttpAssert.ProblemAsync(response, HttpStatusCode.Forbidden);
-        Assert.Equal(1, deletionSaves);
-        Assert.True(before == await ReadDeletionStateAsync());
-        using var read = await client.GetAsync("/api/game-systems");
-        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
-    }
-
     private async Task<string> ReadDeletionStateAsync()
     {
         await using var db = Environment.CreateDbContext();
@@ -178,7 +138,6 @@ public sealed class AccountCoordinationTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Forbidden);
         await using var db = Environment.CreateDbContext();
         var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
-        Assert.Equal(before.WriteRevision, after.WriteRevision);
         Assert.True(before.SecurityStamp == after.SecurityStamp);
         Assert.Equal(memberships.Split('+').Length, await db.UserRoles.CountAsync(x => x.UserId == target.Id));
     }
@@ -218,7 +177,7 @@ public sealed class AccountCoordinationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task DeleteSelf_OnRepeatedIdentityConcurrency_ReturnsSafeConflictAfterTwoAttemptsWithoutPartialCleanup()
+    public async Task DeleteSelf_OnIdentityConcurrency_ReturnsSafeConflictAfterOneAttemptWithoutPartialCleanup()
     {
         // Arrange
         var actor = await Environment.CreateActorAsync(AppRoles.User);
@@ -228,7 +187,7 @@ public sealed class AccountCoordinationTests : IntegrationTestBase
         int attempts = 0;
         _save.BeforeSave = db =>
         {
-            if (db.ChangeTracker.Entries<AppUser>().Any(x => x.State == EntityState.Deleted && x.Entity.Id == actor.Id))
+            if (db.ChangeTracker.Entries<AppUser>().Any(x => x.State == EntityState.Modified && x.Entity.Id == actor.Id))
             {
                 Interlocked.Increment(ref attempts);
                 throw new DbUpdateConcurrencyException("injected-identity-delete-detail");
@@ -241,19 +200,18 @@ public sealed class AccountCoordinationTests : IntegrationTestBase
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
-        Assert.Equal(2, attempts);
+        Assert.Equal(1, attempts);
         Assert.DoesNotContain("injected-identity-delete-detail", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         await using var db = Environment.CreateDbContext();
         var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
         Assert.True(before.PasswordHash == after.PasswordHash);
         Assert.True(before.SecurityStamp == after.SecurityStamp);
-        Assert.Equal(before.WriteRevision, after.WriteRevision);
         Assert.Single(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id && x.RevokedAt == null).ToListAsync());
         Assert.Single(await db.UserRoles.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync());
     }
 
     [Fact]
-    public async Task DeleteSelf_OnFullIdentityInventory_RemovesBridgesAndRetainsAnonymousHistories()
+    public async Task DeleteSelf_OnFullIdentityInventory_RemovesPiiAndRetainsParticipantIds()
     {
         // Arrange
         var actor = await Environment.CreateActorAsync(AppRoles.Moderator);
@@ -273,6 +231,21 @@ public sealed class AccountCoordinationTests : IntegrationTestBase
             var user = await arrange.Users.SingleAsync(x => x.Id == actor.Id);
             user.PhoneNumber = "+123456789";
             user.PhoneNumberConfirmed = true;
+            user.EmailConfirmed = true;
+            user.AccessFailedCount = 2;
+            foreach (var reason in new RevokeReason?[] { null, RevokeReason.Rotated, RevokeReason.UserRevoked, RevokeReason.SecurityRevocation })
+            {
+                arrange.RefreshTokens.Add(new RefreshToken
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = actor.Id,
+                    Token = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
+                    CreatedAt = DateTime.UtcNow.AddDays(-2),
+                    ExpiresAt = reason is null ? DateTime.UtcNow.AddDays(-1) : DateTime.UtcNow.AddDays(1),
+                    RevokedAt = reason is null ? null : DateTime.UtcNow.AddDays(-1),
+                    RevokeReason = reason
+                });
+            }
             arrange.UserBans.Add(new UserBan
             {
                 Id = Guid.NewGuid(),
@@ -298,6 +271,20 @@ public sealed class AccountCoordinationTests : IntegrationTestBase
         }
 
         using var client = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
+        await Environment.WithIdentityAsync(async manager =>
+        {
+            var user = await manager.FindByIdAsync(actor.Id);
+            Assert.NotNull(user);
+            Assert.NotEmpty((await manager.GenerateNewTwoFactorRecoveryCodesAsync(user, 3))!);
+        });
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            (await arrange.Users.SingleAsync(x => x.Id == actor.Id)).TwoFactorEnabled = true;
+            await arrange.SaveChangesAsync();
+        }
+        await using var baseline = Environment.CreateDbContext();
+        var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        var bansBefore = await baseline.UserBans.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
 
         // Act
         using var response = await client.DeleteAsync("/api/users/me");
@@ -305,7 +292,23 @@ public sealed class AccountCoordinationTests : IntegrationTestBase
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         await using var db = Environment.CreateDbContext();
-        Assert.False(await db.Users.AsNoTracking().AnyAsync(x => x.Id == actor.Id || x.Email == actor.Email));
+        var deleted = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        Assert.NotNull(deleted.DeletedAt);
+        Assert.False(before.SecurityStamp == deleted.SecurityStamp);
+        Assert.False(before.ConcurrencyStamp == deleted.ConcurrencyStamp);
+        Assert.Matches("^deleted-user-[a-z0-9]{8}$", deleted.UserName!);
+        Assert.Equal(deleted.UserName!.ToUpperInvariant(), deleted.NormalizedUserName);
+        Assert.Null(deleted.Email);
+        Assert.Null(deleted.NormalizedEmail);
+        Assert.False(deleted.EmailConfirmed);
+        Assert.Null(deleted.PhoneNumber);
+        Assert.False(deleted.PhoneNumberConfirmed);
+        Assert.Null(deleted.PasswordHash);
+        Assert.False(deleted.TwoFactorEnabled);
+        Assert.False(deleted.LockoutEnabled);
+        Assert.Null(deleted.LockoutEnd);
+        Assert.Equal(0, deleted.AccessFailedCount);
+        Assert.Equal(DateTime.UnixEpoch, deleted.CreatedAt);
         Assert.False(await db.UserClaims.AnyAsync(x => x.UserId == actor.Id));
         Assert.False(await db.UserLogins.AnyAsync(x => x.UserId == actor.Id));
         Assert.False(await db.UserTokens.AnyAsync(x => x.UserId == actor.Id));
@@ -313,22 +316,34 @@ public sealed class AccountCoordinationTests : IntegrationTestBase
         Assert.False(await db.RefreshTokens.AnyAsync(x => x.UserId == actor.Id));
         var rows = await db.UserBans.AsNoTracking().ToListAsync();
         Assert.Equal(2, rows.Count);
-        Assert.All(rows, row =>
-        {
-            Assert.NotEqual(actor.Id, row.UserId);
-            Assert.Null(row.BannedByUserId);
-            Assert.Null(row.UnbannedByUserId);
-        });
-        Assert.Equal("retained lift", rows.Single(x => x.UserId == null).UnbanReason);
+        Assert.True(System.Text.Json.JsonSerializer.Serialize(bansBefore)
+            == System.Text.Json.JsonSerializer.Serialize(rows.OrderBy(x => x.Id)));
+        Assert.All(rows, row => Assert.Equal(actor.Id, row.BannedByUserId));
+        Assert.Equal(actor.Id, rows.Single(x => x.UserId == actor.Id).UnbannedByUserId);
+        Assert.Null(rows.Single(x => x.UserId == other.Id).UnbannedByUserId);
+        Assert.Equal("retained lift", rows.Single(x => x.UserId == actor.Id).UnbanReason);
         var history = await staff.GetFromJsonAsync<PagedResponse<UserBanResponse>>("/api/bans");
         Assert.NotNull(history);
-        Assert.All(history.Items, row => Assert.Equal("deleted user", row.BannedByEmail));
-        Assert.Equal("deleted user", history.Items.Single(x => x.UserId.Length == 0).UserEmail);
-        Assert.Equal("deleted user", history.Items.Single(x => x.UserId.Length == 0).UnbannedByEmail);
+        Assert.All(history.Items, row =>
+        {
+            Assert.Equal(actor.Id, row.BannedByUserId);
+            Assert.Equal(deleted.UserName, row.BannedByUserName);
+            Assert.Equal(string.Empty, row.BannedByEmail);
+        });
+        var deletedTarget = Assert.Single(history.Items, x => x.UserId == actor.Id);
+        Assert.Equal(deleted.UserName, deletedTarget.UserName);
+        Assert.Equal(deleted.UserName, deletedTarget.UnbannedByUserName);
+        Assert.Equal(actor.Id, deletedTarget.UnbannedByUserId);
+        Assert.Equal(string.Empty, deletedTarget.UserEmail);
+        Assert.Equal(string.Empty, deletedTarget.UnbannedByEmail);
         var former = await staff.GetFromJsonAsync<PagedResponse<UserBanResponse>>("/api/bans?TargetUserId=" + actor.Id);
         Assert.NotNull(former);
-        Assert.Empty(former.Items);
-        Assert.Equal(0, former.TotalCount);
+        Assert.Equal(actor.Id, Assert.Single(former.Items).UserId);
+        Assert.Equal(1, former.TotalCount);
+        var issuer = await staff.GetFromJsonAsync<PagedResponse<UserBanResponse>>("/api/bans?IssuerUserId=" + actor.Id);
+        Assert.NotNull(issuer);
+        Assert.Equal(2, issuer.TotalCount);
+        Assert.Equal(2, issuer.Items.Count);
     }
 
     [Theory]
@@ -477,14 +492,12 @@ public sealed class AccountCoordinationTests : IntegrationTestBase
         Assert.InRange(otherAfter.LockoutEnd.Value, started.AddMinutes(15), DateTimeOffset.UtcNow.AddMinutes(15));
         Assert.True(otherBefore.PasswordHash == otherAfter.PasswordHash);
         Assert.True(otherBefore.SecurityStamp == otherAfter.SecurityStamp);
-        Assert.NotEqual(otherBefore.WriteRevision, otherAfter.WriteRevision);
         Assert.Single(await db.UserRoles.AsNoTracking().Where(x => x.UserId == other.Id).ToListAsync());
         Assert.Single(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == other.Id && x.RevokedAt == null).ToListAsync());
         Assert.Empty(await db.UserBans.AsNoTracking().ToListAsync());
         var actorAfter = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
         Assert.True(actorBefore.PasswordHash == actorAfter.PasswordHash);
         Assert.True(actorBefore.SecurityStamp == actorAfter.SecurityStamp);
-        Assert.Equal(actorBefore.WriteRevision, actorAfter.WriteRevision);
         Assert.Null(actorAfter.DeletedAt);
         Assert.Null(actorAfter.LockoutEnd);
         Assert.Single(await db.UserRoles.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync());

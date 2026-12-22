@@ -31,7 +31,7 @@ The user approved this question-free document under REVIEW-01. Document approval
 | Map after materialization. | Explicit response mapping remains compatible with the existing layers. | Existing query helper and SDD 0001. |
 
 No new query library, snapshot transaction, cursor contract, or locale-independent normalization is selected.
-TECH-04 account-security coordination remains binding; non-snapshot lists do not weaken account-access enforcement.
+The current account contract uses ordinary single-attempt transactions and native protections. Non-snapshot lists do not weaken current account-access checks.
 
 ## Components and data
 
@@ -185,5 +185,5 @@ This sequence defines future work. Document approval does not authorize implemen
 3. Separate authorized ordinary and privileged directory requests and sort maps before applying filters.
 4. Pass one UTC ban-evaluation time through each response's filters, lookups, and mappers.
 5. Keep separate count and page reads with ascending ID ties and existing metadata calculations.
-6. Integrate shared Problem Details without weakening resource authorization or account-security coordination.
+6. Integrate shared Problem Details without weakening resource authorization or current account-access checks.
 7. Roll out contract and validation changes with explicit non-snapshot and provider-specific limits.

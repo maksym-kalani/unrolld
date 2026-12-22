@@ -64,7 +64,8 @@ Restriction effects follow the linked deletion and moderation stories.
 - Reset requires valid recovery information and an acceptable new password. Recovery information lasts one hour.
 - Successful reset clears failed-password lockout and its counter. It never clears a ban or deletion restriction.
 - Never record passwords or recovery credentials in logs.
-- Conflicting account operations must not restore terminated access or bypass independent restrictions.
+- Related account writes use one ordinary transaction attempt. Native conflicts fail safely without partial writes or automatic replay.
+- Stronger account interleaving and parallel same-refresh double-use guarantees are deferred at at most 100 users.
 
 ## Acceptance criteria
 
@@ -86,7 +87,7 @@ Restriction effects follow the linked deletion and moderation stories.
 | US-0001-AC-14 | A banned or deleted account requests recovery or completes reset. | Recovery is denied without disclosing account existence or eligibility. Neither path removes the restriction. |
 | US-0001-AC-15 | An eligible account completes reset during failed-password lockout. | Reset clears that lockout and its counter. Ban and deletion restrictions remain unchanged. The user signs in again. |
 | US-0001-AC-16 | A user registers or uses emailed recovery information. | No separate email confirmation is required. Valid recovery information establishes mailbox control for that reset and expires after one hour. |
-| US-0001-AC-17 | Termination, ban, or deletion completes during conflicting access operations. | Subsequent authentication and renewal cannot bypass the completed transition. Already executing requests are not cancelled. |
+| US-0001-AC-17 | An account operation reads current state or meets a native conflict. | Current restrictions are checked. Native conflicts fail safely without replay or partial writes. Stronger overlapping-writer guarantees are deferred; already executing requests are not cancelled. |
 | US-0001-AC-18 | Account operations produce logs or public errors. | Passwords and recovery credentials remain secret. Errors expose no internal details. |
 | US-0001-AC-19 | A required registration, password-change, reset, or credential write fails. | The operation leaves no partial successful change. Maintenance failure cannot hide an already completed successful renewal. |
 | US-0001-AC-20 | Synchronous recovery delivery fails. | The product returns a safe failure without disclosing account existence or eligibility. No secret enters the response or logs. |
@@ -101,7 +102,7 @@ Restriction effects follow the linked deletion and moderation stories.
 | Use account-wide logout, sliding lifetimes, and no count limit. | Register DEC-03–DEC-05a, DEC-13–DEC-15; AUTH-07–AUTH-09; TECH-01–TECH-03. |
 | Apply consistent passwords and explicit registration conflicts. | Register DEC-06 and AUTH-05. |
 | Deliver recovery by email with independent eligibility and lockout rules. | Register DEC-04; AUTH-01–AUTH-04 and AUTH-06. |
-| Preserve atomic writes, concurrency safety, and secret protection. | Register TECH-04, TECH-09–TECH-11, TECH-15. |
+| Preserve atomic writes and native protections without automatic account retries. | Current user-approved transactions-only revision supersedes custom coordination. TECH-09–TECH-11 and TECH-15 remain. |
 | Enforce moderation and deletion access boundaries. | Register MOD-02 and MOD-03; linked moderation and deletion PRDs. |
 
 ## Open questions

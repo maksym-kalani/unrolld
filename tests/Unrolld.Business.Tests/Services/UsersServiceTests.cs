@@ -1,5 +1,9 @@
+using System.Linq.Expressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Unrolld.Business.Constants;
@@ -23,14 +27,23 @@ public sealed class UsersServiceTests
     public UsersServiceTests()
     {
         var context = Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>());
-        var coordinator = Substitute.For<IAccountWriteCoordinator>();
-        coordinator.ExecuteAsync(Arg.Any<Func<Task>>(), Arg.Any<CancellationToken>())
-            .Returns(call => call.Arg<Func<Task>>()());
-        var actor = new AppUser { Id = "actor" };
-        coordinator.GetActorAsync(Arg.Any<CancellationToken>()).Returns(actor);
+        var database = Substitute.For<DatabaseFacade>(context);
+        context.Database.Returns(database);
+        database.BeginTransactionAsync(Arg.Any<CancellationToken>()).Returns(Substitute.For<IDbContextTransaction>());
+        var bans = Substitute.For<DbSet<UserBan>, IQueryable<UserBan>>();
+        var query = (IQueryable<UserBan>)bans;
+        var provider = Substitute.For<IAsyncQueryProvider>();
+        query.Provider.Returns(provider);
+        query.Expression.Returns(Array.Empty<UserBan>().AsQueryable().Expression);
+        provider.CreateQuery<UserBan>(Arg.Any<Expression>()).Returns(bans);
+        provider.ExecuteAsync<Task<bool>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(false));
+        context.UserBans.Returns(bans);
+        var actor = new AppUser { Id = "actor", SecurityStamp = "stamp" };
+        authContext.SecurityStamp.Returns(actor.SecurityStamp);
+        userManager.FindByIdAsync(actor.Id).Returns(actor);
         userManager.IsInRoleAsync(actor, "Admin").Returns(true);
         sut = new UsersService(context, userManager, authContext,
-            Substitute.For<ILogger<UsersService>>(), coordinator);
+            Substitute.For<ILogger<UsersService>>());
     }
 
     public static TheoryData<string?, string?> InvalidFilters => new()
