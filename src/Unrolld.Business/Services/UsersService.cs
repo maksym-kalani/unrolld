@@ -36,6 +36,12 @@ public class UsersService(
             .Include(u => u.UserRoles)
             .ThenInclude(ur => ur.Role);
 
+        if (request.Id is { } id)
+        {
+            RequestValidationHelper.ValidateId(id);
+            query = query.Where(u => u.Id == id);
+        }
+
         if (PostgresLikePattern.ForLiteralSubstring(request.Search) is { } pattern)
             query = query.Where(u => EF.Functions.ILike(u.UserName!, pattern, PostgresLikePattern.EscapeCharacter)
                 || EF.Functions.ILike(u.Email!, pattern, PostgresLikePattern.EscapeCharacter));

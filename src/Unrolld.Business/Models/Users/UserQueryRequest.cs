@@ -5,6 +5,9 @@ namespace Unrolld.Business.Models.Users;
 
 public class UserQueryRequest : PagedRequest
 {
+    [DisplayFormat(ConvertEmptyStringToNull = false)]
+    public string? Id { get; set; }
+
     [MaxLength(256)]
     [NoNullByte]
     public string? Search { get; set; }
