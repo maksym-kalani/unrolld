@@ -26,6 +26,7 @@ The parent-scoped download routes in the unreleased implementation are not part 
 | Use one `StoredFile` table with `Picture` and `Attachment` kinds. | Parent rows point to picture files. PDFs point to their game system. No generic owner ID is necessary. | User selected this schema. |
 | Issue a new ID for each picture write. Keep the ID for a PDF replacement. | An old picture link stops working. A PDF link stays valid when its bytes change. | [File uploads PRD](../prd/0011-file-uploads.md#business-rules). |
 | Include picture IDs in discovery and PDF metadata in catalog detail only. | Clients can find current IDs without a separate attachment list. Only staff get the current PDF uploader ID. | Approved discovery PRDs; user selected explicit `null` for empty picture slots. |
+| Allow one hour of private caching for successful downloads. | Clients can reuse pictures and PDFs without a new request. Access changes and file replacements do not update fresh cache entries. | The user selected one hour for all file types. |
 | Use standard MVC multipart binding and errors. | MVC can buffer files to temporary disk. It can report a request-limit failure as a form error. | User directed removal of the upload filter and the custom 413 mapping. |
 | Count PDFs in a serializable transaction. | Concurrent adds cannot exceed ten. A serialization failure returns a conflict. | Approved baseline. |
 | Give each parent service its file operations. | Each service checks its own parent and delegates file persistence. | User selected `UsersService` for profile pictures and `GameSystemService` for catalog files. |
@@ -159,7 +160,11 @@ A request over the limit can get 400 from MVC or 413 from the HTTP server or pro
 Reject empty files. Check the file extension, declared media type, and recognized format structure. Do not trust the declared type alone.
 Do not decode images, render previews, classify books, or claim to detect malware.
 Use ASP.NET Core to stream verified image types inline and emit a safe `Content-Disposition` for PDF downloads.
-Set `X-Content-Type-Options: nosniff` on downloads. Use `Cache-Control: private, no-store` for downloads and responses with file IDs or metadata.
+Set `X-Content-Type-Options: nosniff` on downloads.
+For successful downloads of pictures and PDFs, set `Cache-Control: private, max-age=3600, must-revalidate` and `Vary: Authorization`.
+A private cache can reuse a fresh response only for the same `Authorization` header. It must contact the API before it reuses a stale response.
+The API checks access on each new request. A fresh cached response can still contain old bytes for up to one hour after a replacement, removal, or access change.
+Keep `Cache-Control: private, no-store` for responses with file IDs or metadata and for download requests that return 404.
 
 | Condition | HTTP status |
 |---|---:|
@@ -213,6 +218,7 @@ Verify the final build on a live API. Results from the parent-scoped implementat
 | US-0011-AC-14 | [Context and constraints](#context-and-constraints). | Deferred to the campaign and one-shot designs. |
 | US-0011-AC-15 | [Discovery responses](#discovery-responses). | Check ordinary discovery with and without a picture. Check that staff discovery omits the field. |
 | US-0011-AC-16–17 | [Discovery responses](#discovery-responses). | Check picture IDs in list and detail. Check that only detail has PDF metadata and that only staff see the current uploader ID. |
+| US-0011-AC-18 | [Transfer and errors](#transfer-and-errors). | Check private cache headers on picture and PDF downloads. Check that failed downloads and metadata responses do not get the download cache policy. |
 
 Also test that a failure before commit preserves the prior file and that a cleanup failure after commit does not undo success.
 Use a file system substitute to check that a delete failure does not escape file cleanup.

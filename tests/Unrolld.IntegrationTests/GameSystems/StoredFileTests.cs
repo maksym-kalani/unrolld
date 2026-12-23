@@ -66,7 +66,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         Assert.Equal("attachment", download.Content.Headers.ContentDisposition?.DispositionType);
         Assert.Equal("rules.PDF", download.Content.Headers.ContentDisposition?.FileNameStar);
         Assert.Contains("nosniff", download.Headers.GetValues("X-Content-Type-Options"));
-        Assert.True(download.Headers.CacheControl?.NoStore);
+        AssertDownloadCache(download);
         var wrongParent = $"/api/game-systems/{otherSystem.Id}/attachments/{metadata.Id}";
         using var wrongForm = Form(firstBytes, "wrong.pdf", "application/pdf");
         using var wrongReplace = await staff.PutAsync(wrongParent, wrongForm);
@@ -200,8 +200,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         using var download = await reader.GetAsync(path);
         Assert.Equal(HttpStatusCode.OK, download.StatusCode);
         Assert.Equal(image, await download.Content.ReadAsByteArrayAsync());
-        Assert.True(download.Headers.CacheControl?.Private);
-        Assert.True(download.Headers.CacheControl?.NoStore);
+        AssertDownloadCache(download);
 
         var exactBytes = Jpeg(5 * 1024 * 1024);
         using var exactForm = Form(exactBytes, "picture.jpg", "image/jpeg");
@@ -215,6 +214,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         Assert.NotEqual(path, current);
         using var retired = await reader.GetAsync(path);
         await HttpAssert.ProblemAsync(retired, HttpStatusCode.NotFound);
+        AssertCacheControl(retired);
         using var latest = await reader.GetAsync(current);
         Assert.Equal(exactBytes, await latest.Content.ReadAsByteArrayAsync());
         var discovered = await owner.GetFromJsonAsync<PagedResponse<UserResponse>>($"/api/users?id={actor.Id}");
@@ -385,9 +385,11 @@ public sealed class StoredFileTests : IntegrationTestBase
         var pdfPath = pdfUpload.Headers.Location;
         using var unauthorized = await anonymous.GetAsync(logoPath);
         await HttpAssert.ProblemAsync(unauthorized, HttpStatusCode.Unauthorized);
+        Assert.Null(unauthorized.Headers.CacheControl?.MaxAge);
         using var roleless = await Environment.CreateRoleClientAsync("");
         using var unrecognized = await roleless.GetAsync(logoPath);
         await HttpAssert.ProblemAsync(unrecognized, HttpStatusCode.Forbidden);
+        Assert.Null(unrecognized.Headers.CacheControl?.MaxAge);
         using var forbidden = await reader.PostAsync(resource + "/logo", denied);
         await HttpAssert.ProblemAsync(forbidden, HttpStatusCode.Forbidden);
         Assert.Equal(png, await reader.GetByteArrayAsync(logoPath));
@@ -767,6 +769,17 @@ public sealed class StoredFileTests : IntegrationTestBase
     {
         Assert.True(response.Headers.CacheControl?.Private);
         Assert.True(response.Headers.CacheControl?.NoStore);
+    }
+
+    private static void AssertDownloadCache(HttpResponseMessage response)
+    {
+        var cache = response.Headers.CacheControl;
+        Assert.NotNull(cache);
+        Assert.True(cache.Private);
+        Assert.True(cache.MustRevalidate);
+        Assert.False(cache.NoStore);
+        Assert.Equal(TimeSpan.FromHours(1), cache.MaxAge);
+        Assert.Contains("Authorization", response.Headers.Vary);
     }
 
     private static MultipartFormDataContent Form(byte[] bytes, string fileName, string mediaType)

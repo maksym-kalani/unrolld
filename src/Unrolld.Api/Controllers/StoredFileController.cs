@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 using Unrolld.Api.Attributes;
 using Unrolld.Api.Filters;
 using Unrolld.Business.Constants;
@@ -17,14 +18,19 @@ namespace Unrolld.Controllers;
 public class StoredFileController(IStoredFileService files) : ControllerBase
 {
     [HttpGet("files/{fileId:guid}")]
-    [PrivateNoStore]
     [NoSniff]
     public async Task<IActionResult> Download([FromRoute] Guid fileId, CancellationToken ct)
     {
         var result = await files.OpenAsync(fileId, ct);
         if (result is null)
+        {
+            Response.Headers.CacheControl = "private, no-store";
             return NotFound();
+        }
+
         var (mediaType, downloadName, content) = result.Value;
+        Response.Headers.CacheControl = "private, max-age=3600, must-revalidate";
+        Response.Headers.Append(HeaderNames.Vary, HeaderNames.Authorization);
         return File(content, mediaType, downloadName);
     }
 
