@@ -29,6 +29,10 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         var includeDeletionTime = request.State != GameSystemState.Active;
         if (includeDeletionTime && !await authContext.IsAuthorizedAsync(AppPolicies.RequireModerator))
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
+        if (includeDeletionTime && IsRatingSort(request.SortBy))
+            throw new BusinessValidationException(StringConstants.UnsupportedSortField.Format(
+                request.SortBy,
+                string.Join(", ", SortMap.SupportedFields)));
 
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Retrieving game systems page {Page} size {PageSize}", request.Page, request.PageSize);
@@ -41,7 +45,9 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         if (PostgresLikePattern.ForLiteralSubstring(request.Name) is { } pattern)
             query = query.Where(g => EF.Functions.ILike(g.Name, pattern, PostgresLikePattern.EscapeCharacter));
 
-        var result = await query.ToPagedResponseAsync(
+        var result = IsRatingSort(request.SortBy)
+            ? await QueryByRatingAsync(query, request, ct)
+            : await query.ToPagedResponseAsync(
             request,
             SortMap,
             RatingProjection(),
@@ -89,6 +95,60 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         };
         return response;
     }
+
+    private async Task<PagedResponse<GameSystemResponse>> QueryByRatingAsync(
+        IQueryable<GameSystem> query,
+        GameSystemQueryRequest request,
+        CancellationToken ct)
+    {
+        var totalCount = await query.CountAsync(ct);
+        var offset = (long)(request.Page - 1) * request.PageSize;
+        if (offset > int.MaxValue)
+            throw new BusinessValidationException(StringConstants.PageTooLarge);
+
+        var projected = query.Select(RatingProjection());
+        var descending = request.SortDirection == SortDirection.Desc;
+        IOrderedQueryable<GameSystemRatingProjection> ordered;
+        if (request.SortBy?.Equals(nameof(GameSystemRatingSummary.RatingCount), StringComparison.OrdinalIgnoreCase) == true)
+        {
+            ordered = descending
+                ? projected.OrderByDescending(item => item.RatingCount)
+                : projected.OrderBy(item => item.RatingCount);
+        }
+        else
+        {
+            ordered = projected.OrderBy(item => item.AverageRating == null);
+            ordered = descending
+                ? ordered.ThenByDescending(item => item.AverageRating)
+                : ordered.ThenBy(item => item.AverageRating);
+        }
+
+        var items = await ordered
+            .ThenBy(item => item.Entity.Id)
+            .Skip((int)offset)
+            .Take(request.PageSize)
+            .ToListAsync(ct);
+        return new PagedResponse<GameSystemResponse>
+        {
+            Items = items.Select(projection =>
+            {
+                var response = projection.Entity.ToResponse();
+                response.RatingSummary = new GameSystemRatingSummary
+                {
+                    AverageRating = projection.AverageRating,
+                    RatingCount = projection.RatingCount,
+                };
+                return response;
+            }).ToList(),
+            Page = request.Page,
+            PageSize = request.PageSize,
+            TotalCount = totalCount,
+        };
+    }
+
+    private static bool IsRatingSort(string? sortBy) =>
+        sortBy?.Equals(nameof(GameSystemRatingSummary.RatingCount), StringComparison.OrdinalIgnoreCase) == true
+        || sortBy?.Equals(nameof(GameSystemRatingSummary.AverageRating), StringComparison.OrdinalIgnoreCase) == true;
 
     private Expression<Func<GameSystem, GameSystemRatingProjection>> RatingProjection() => g => new GameSystemRatingProjection
     {
