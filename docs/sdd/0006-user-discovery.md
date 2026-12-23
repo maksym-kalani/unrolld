@@ -1,248 +1,212 @@
 # User discovery — SDD 0006
 
 - Feature: `user-discovery`
-- Status: Approved baseline and account ID revisions; logging revision in draft.
+- Status: Approved directory separation revision.
+- Approved directory separation revision: Draft Git blob `c7e394a1fecb0c350c00be87efef4162529378a3`, approved by the user.
 - Approved account ID filter revision: Draft Git blob `f60f88f67beeb138e50320869448a0fd87b3664a`, approved by the user.
 - Approved visible account ID revision: Draft Git blob `d3d415637dd061f2cb97169384c9eadef0bfe9cb`, approved by the user.
 - Approved internal account ID revision: Draft Git blob `04b0be7f80f838c53bf2ca644d890025a513f950`, approved by the user.
 - Approved baseline: Draft Git blob `cedf5a08fd382390dd8c0e29d8b582ecb4927e6f`, approved by the user under REVIEW-01.
 - PRD: [User discovery PRD](../prd/0005-user-discovery.md)
-- PRD source revisions: Approved PRD Git blobs `33abe11b657e15dd442ba0b683ee0e193b811e7c` (baseline), `9bbc3190c25b54ad9b08af32d6697642b354515d` (account ID filter).
-- Codebase inspected at: `4e76979` (baseline), `a5ae178` (internal account IDs), `51070ea` (account ID filter).
-- Related PRDs/SDDs: [Project standards](0001-project-standards.md); [Shared list queries](0009-shared-list-queries.md); [API infrastructure](0010-api-infrastructure.md); [User deletion](0007-user-deletion.md); [User moderation](0008-user-moderation.md).
+- PRD source revision: Approved PRD Git blob `ce21babe9e1bab2ceacbcbff59bd65972674a06f` and the user-confirmed ordinary role display amendment.
+- Codebase inspected at: `57c065d`.
+- Related SDDs: [Project standards](0001-project-standards.md); [Shared list queries](0009-shared-list-queries.md); [API infrastructure](0010-api-infrastructure.md); [User deletion](0007-user-deletion.md); [User moderation](0008-user-moderation.md).
 
 ## Context and constraints
 
-This document defines the confirmed target, not continued approval of the current shared directory contract.
-The [review register](../specification-review.md#confirmed-answers) supplies the policy answers. Its full answers take precedence over recommendations.
-The user approved the question-free PRD and SDD under REVIEW-01. This documentation revision authorizes no implementation or test changes.
-Shared list behavior remains in SDD 0009. SDD 0010 owns shared authentication, errors, and HTTP logging.
-The account ID filter applies to the existing user list. This change does not implement the separate ordinary and staff contracts.
+This design separates ordinary and staff discovery. The approved PRD governs directory behavior.
+The [historical review register](https://github.com/maksym-kalani/unrolld/blob/a519e738141c3e5d922e8f981dc59732ce3d173d/docs/specification-review.md#confirmed-answers) records the baseline decisions.
+Earlier plans for a shared staff directory do not govern this design.
+No account deletion, moderation, role change, or resource reference changes are in scope.
 
-### Current-code evidence
+### Code evidence at the inspected revision
 
-[UsersController](../../src/Unrolld.Api/Controllers/UsersController.cs), `Query`, exposes `GET /api/users` under `RequireUser`.
-[Authorization policies](../../src/Unrolld.Api/Extensions/AuthorizationExtensions.cs) admit Admin, Moderator, and User through that policy.
-[UsersService](../../src/Unrolld.Business/Services/UsersService.cs), `QueryAsync`, uses one request type and one response type.
-It searches usernames or emails, includes roles, and permits ban and deletion filters for every recognized role.
-[UserMapper](../../src/Unrolld.Business/Mappers/UserMapper.cs) returns `Id`, `UserName`, `Email`, `CreatedAt`, `Roles`, `IsBanned`, and `IsDeleted`.
-The current service already captures one UTC time for its ban queries and displayed flags.
-It does not provide the required ordinary/staff isolation or deleted-identity privacy.
-[UserQueryRequest](../../src/Unrolld.Business/Models/Users/UserQueryRequest.cs) does not have an account ID filter.
+[UsersController](../../src/Unrolld.Api/Controllers/UsersController.cs) serves one list at `GET /api/users` under `RequireUser`.
+[UsersService](../../src/Unrolld.Business/Services/UsersService.cs) accepts one request and returns one response type for all recognized roles.
+The query permits username or email search, role and status filters, and email sorting.
+[UserMapper](../../src/Unrolld.Business/Mappers/UserMapper.cs) returns all seven staff fields for every result.
+The default query excludes deleted accounts but does not exclude accounts with a current moderation ban.
+The [account ID filter commit](https://github.com/maksym-kalani/unrolld/commit/d4b1f4c89fa5f86a5ecc20e7fedf0908be1c6d03) added `Id` to the shared request and applies exact equality before paging.
+That commit did not separate the contracts. Rejected PR #24 did not deliver this feature.
+The current list uses PostgreSQL `ILIKE` with escaped substring patterns and shares one UTC time across ban filtering and display.
+The current deletion flow stores a replacement username and email. This design does not change those writes.
 
 ## Decisions and alternatives
 
 | Decision | Rationale and trade-offs | User-confirmed answer or explicitly adopted source |
 |---|---|---|
-| Separate ordinary and staff typed contracts. | A narrow ordinary DTO prevents accidental private-field serialization. A separate staff action preserves administration capabilities. | DEC-02, DEC-02a, DEC-43; TECH-05. |
-| Reject protected ordinary inputs with 403. | Ignoring unknown query properties would permit silent capability attempts. Checks must precede query execution and binding failures. | TECH-05 full answer. |
-| Preserve staff username-or-email search. | Username-only search applies to ordinary discovery, not staff discovery. | TECH-05 full answer. |
-| Add an exact ID filter to the existing list. | This keeps the paging contract. A detail route would need a different response and error contract. | PRD 0005, AC-12 and AC-13. |
-| Return the original ID and replacement username in staff deleted-only results. | Staff can identify the account without seeing former profile details. | PRD 0005, AC-11. |
-| Permit non-snapshot lists with deterministic ordering. | Stable tie-breakers support unchanged data, not frozen traversal during writes. | TECH-07. |
-| Use PostgreSQL semantics and one response time. | InMemory cannot establish Unicode, null, or UUID behavior. | TECH-08. |
+| Use separate HTTP actions, typed requests, responses, mappers, and service methods. | The ordinary contract cannot expose staff fields. The existing `IUsersService` can retain both methods without combining their inputs. | PRD 0005, AC-01 and AC-02; user-confirmed service boundary. |
+| Retain `GET /api/users`. Add `GET /api/users/staff`. | Existing ordinary clients keep the route. Staff clients move to an explicitly authorized action. | User-confirmed route. |
+| Use an action-scoped MVC resource filter for protected input. | It checks the raw query before model binding and validation can discard inputs. | PRD 0005, AC-10; user-confirmed resource filter. |
+| Exclude currently banned accounts only from ordinary discovery. | Staff can still find and filter banned accounts. Ordinary items do not show ban status. | PRD 0005, AC-05. |
+| Show role names on ordinary items without role filtering or sorting. | Role display does not grant role query controls. Other staff fields remain absent. | PRD 0005, AC-02, AC-07, and AC-10; user-confirmed amendment. |
+| Keep exact ID filtering on both lists. | A caller can combine the ID with authorized filters. No detail endpoint is necessary. | PRD 0005, AC-12 and AC-13. |
+| Omit email and roles from deleted staff items. | Staff can identify the account without seeing former profile details. | PRD 0005, AC-11. |
+| Give all deleted rows equal email sort keys. | Email cannot change deleted result order. The ID tie-breaker applies in both directions. | User-confirmed deleted email order. |
+| Reuse PostgreSQL matching, shared paging, and one ban-evaluation time per response. | Stable ordering does not require a shared database snapshot. | PRD 0005, AC-03, AC-05, AC-07, and AC-08. |
 
 ## Components and data
 
-### Target query separation
+### Query separation
 
-The ordinary query uses a dedicated request class, response class, mapper, and sort allowlist.
-Its result item has exactly `Id`, `UserName`, and `CreatedAt`.
-It must not inherit private response fields or serialize empty private-field placeholders.
-The ordinary request contains `Search`, `Id`, and shared page/sort controls only.
-The query always requires `DeletedAt == null` and searches `UserName` only.
-Private fields must not influence ordinary search, filters, totals, projection, or ordering.
+The ordinary request accepts `Id`, `Search`, and the shared `PagedRequest` controls only.
+The ordinary response and mapper use only `Id`, `UserName`, `CreatedAt`, and `Roles`.
+Project the role names through the role navigation. Do not read other staff fields for display.
+Apply `DeletedAt == null` and the absence of a current moderation ban to the query for both items and totals.
+Those fixed visibility checks are not client filters. No private field can drive ordinary search or ordering.
 
-The staff query uses a separate typed request and response.
-For non-deleted accounts, the staff item includes the seven currently exposed fields.
-Staff filters retain `Role`, `IsBanned`, and `IsDeleted`; staff search retains username-or-email matching.
-This design does not add unspecified service filters. Any future protected capability requires explicit staff authorization.
-Ordinary page controls remain available and are not service filters.
-
-Role navigation is needed only for staff fields and staff role filtering.
-[AppUser](../../src/Unrolld.Data/Entities/AppUser.cs) and [AppDbContext](../../src/Unrolld.Data/AppDbContext.cs) currently have no global deletion filter.
-Each query must therefore apply its own audience and deletion constraints.
+The staff request accepts `Id`, `Search`, `Role`, `IsBanned`, `IsDeleted`, and the shared page and sort controls.
+Staff filters combine with AND. The design does not add unspecified service filters.
+A non-deleted staff item contains `Id`, `UserName`, `CreatedAt`, `Email`, `Roles`, `IsBanned`, and `IsDeleted`.
+The default staff view includes both banned and non-banned accounts. It selects only non-deleted accounts.
+`IsDeleted=false` also selects only non-deleted accounts. `IsDeleted=true` selects only deleted accounts.
+No query combines both deletion states.
 
 ### Account ID filter
 
-Add nullable string `Id` to `UserQueryRequest`. Account IDs are strings, not GUID parameters.
-Keep an omitted ID as `null`. Bind supplied values without converting blank text to `null`.
-Validate a supplied ID with the existing [ID validation helper](../../src/Unrolld.Business/Helpers/RequestValidationHelper.cs) before the list query.
-The helper rejects empty text, whitespace-only text, and NUL. Do not trim, change case, or parse a valid ID.
-
-In `UsersService.QueryAsync`, add an EF Core equality predicate on `AppUser.Id` when the ID is present.
-Apply the predicate to the same query as the existing filters before `ToPagedResponseAsync` reads the count and page.
-Do not run a separate account lookup. Keep the same projection, sort map, ban evaluation, and result envelope.
+Keep the nullable string `Id` on the ordinary request and add it to the staff request.
+Keep an omitted ID as `null`. Preserve supplied blank text through query binding.
+Use the existing [ID validation helper](../../src/Unrolld.Business/Helpers/RequestValidationHelper.cs) to reject empty text, whitespace-only text, and NUL.
+Do not trim, change case, or parse a valid ID.
+Apply an EF Core equality predicate on `AppUser.Id` before counting and selecting a page.
+Do not use a separate account lookup. The account must meet the same visibility rules and other filters as any list result.
 
 ### Deleted entries and attribution
 
-Ordinary results and ordinary totals exclude deleted accounts without exception.
-Staff default results also exclude deleted accounts. `IsDeleted=true` selects only deleted entries; false selects only non-deleted entries.
-No filter combines both states.
-[SDD 0007](0007-user-deletion.md#deletion-inventory-and-invariants) keeps `AppUser.Id` and assigns a unique replacement username.
-In staff deleted-only results, return that ID and the stored replacement username. Do not return former profile details.
-Use the replacement username for search and ordering. Former names and email addresses must not affect matches or totals.
-No historic email snapshot is introduced.
+[SDD 0007](0007-user-deletion.md#deletion-inventory-and-invariants) retains `AppUser.Id` and assigns a unique replacement username.
+Use the original ID and the stored replacement username. Do not generate a new name on read.
+A deleted staff item contains exactly `Id`, `UserName`, `CreatedAt`, `IsBanned`, and `IsDeleted`.
+Omit `Email` and `Roles` from JSON for these items. Do not serialize placeholders or add an email snapshot.
+The deleted-only view searches only the replacement username. It never matches stored email values or former roles.
+A nonblank role filter cannot match a deleted account. Its ban filter still uses current moderation records.
+Former usernames and email addresses cannot affect matches, order, or totals.
 
 ### Matching and ban status
 
-Search and role text permit 256 characters and reject NUL.
-Whitespace-only values do not filter staff queries. Ordinary whitespace-only search also has no effect.
-Other values retain surrounding spaces. Search retains the current lowercase substring algorithm.
-Role filtering uses exact equality without trimming, role-name normalization, or a new recognized-role allowlist.
-All staff filters combine with AND; staff search combines username and email with OR.
+Reuse [the literal substring pattern helper](../../src/Unrolld.Business/Helpers/PostgresLikePattern.cs) and PostgreSQL `ILIKE`.
+Search uses username only on the ordinary list. Staff search uses username or email for non-deleted accounts.
+Search and staff role text permit 256 characters and reject NUL.
+Blank search and role text add no filter. Nonblank text retains surrounding spaces.
+Role matching uses exact equality without normalization or a new allowlist of role names.
+PostgreSQL defines casing, collation, and null ordering. Do not substitute provider-independent rules.
 
-PostgreSQL is authoritative for provider-specific matching and ordering.
-Tests must cover Unicode, nulls, and UUIDs without claiming universal equivalence across providers.
-Current [active-ban queries](../../src/Unrolld.Business/Services/UserBanQueryExtensions.cs) use this predicate:
-
-```csharp
-b.UnbannedAt == null && (b.BannedUntil == null || b.BannedUntil > evaluationTime)
-```
-
-Each response captures one `evaluationTime` for ban filters and response flags.
-General failed-password lockout does not make `IsBanned` true.
-Equality at `BannedUntil` makes the ban inactive.
-The mapper must accept evaluated status, not obtain another clock reading.
-One evaluation time does not make the separate database reads a snapshot.
+Capture one UTC `evaluationTime` per response before any directory reads.
+Reuse [the active-ban query](../../src/Unrolld.Business/Services/UserBanQueryExtensions.cs) for ordinary visibility, staff ban filters, and staff item status.
+A ban is current when `UnbannedAt` is null and `BannedUntil` is null or later than `evaluationTime`.
+A ban at its end time is no longer current. Failed-password lockout does not count as a moderation ban.
+Pass the evaluated status to the staff mapper. Do not read the clock again in the mapper.
 
 ### Ordering and pagination
 
 | Contract | Sort allowlist | Default | Tie-breaker |
 |---|---|---|---|
-| Ordinary | `UserName`, `CreatedAt`. | `UserName` ascending. | `Id` ascending for non-deleted accounts. |
-| Staff | `UserName`, `Email`, `CreatedAt`. | `UserName` ascending. | Account `Id` ascending. |
+| Ordinary | `UserName`, `CreatedAt`. | `UserName` ascending. | `Id` ascending. |
+| Staff | `UserName`, `Email`, `CreatedAt`. | `UserName` ascending. | `Id` ascending. |
 
-Sort names remain case-insensitive. Both directions are available for each allowed field.
-Without `SortBy`, the complete default applies; direction alone does not override it.
-The same tie-breaker applies to staff deleted-only results.
-Pages start at 1, default to 20 items, and permit sizes 1–100.
-The [shared helper](../../src/Unrolld.Business/Services/PagedQueryExtensions.cs) supplies counts, bounds, and the page envelope.
-`PagedResponse<T>` retains `Items`, `Page`, `PageSize`, `TotalCount`, `TotalPages`, `HasNextPage`, and `HasPreviousPage`.
-Beyond-range pages contain no items and still report the applicable count.
-Offset overflow remains a validation failure.
-Count and page reads need not share a transaction snapshot.
-Concurrent writes can change totals, membership, flags, and later pages. Unchanged data retains stable ordering.
-This list tolerance does not weaken account-access checks.
+Sort names ignore case. Both directions are available for each allowed field.
+If `SortBy` is missing or blank, use the default field and direction.
+In a deleted-only email sort, treat all primary keys as equal. Only `Id` ascending determines the order, for either direction.
+For username sorting in that view, use the replacement username.
+
+Reuse the [shared paging helper](../../src/Unrolld.Business/Services/PagedQueryExtensions.cs) and `PagedResponse<T>` metadata.
+Pages start at 1. The default size is 20. Valid sizes are 1 through 100.
+A page beyond the last item is empty but retains the applicable total. Reject offsets that exceed `int.MaxValue`.
+Count and item reads do not share a snapshot. Concurrent writes can change totals, membership, status, and later pages.
+Unchanged data has stable order. One ban-evaluation time fixes the expiry boundary, not the database state.
 
 ## Contracts and access control
 
 ### Directory contract
 
-The target retains `GET /api/users` for the ordinary typed contract.
-A distinct staff directory action must use the separate staff types and `RequireModerator` policy.
-The staff route name is an implementation detail to record before changing the public API.
-It must not select a response type from an untrusted client flag.
-Recognized roles can use the ordinary action; only Moderator and Admin can use the staff action.
-Neither action grants anonymous access or creates a profile detail API.
+| Route | Policy | Result |
+|---|---|---|
+| `GET /api/users` | `RequireUser`: User, Moderator, or Admin. | Ordinary typed page. |
+| `GET /api/users/staff` | `RequireModerator`: Moderator or Admin. | Staff typed page. |
+
+The route selects the contract. No request flag can switch from the ordinary contract to the staff contract.
+Keep separate typed methods on [IUsersService](../../src/Unrolld.Business/Interfaces/IUsersService.cs).
+Each method checks its named policy through `IAuthContext` before it validates the request or reads directory data.
+No route grants anonymous access or adds a single-account detail API.
 
 ### ID query parameter
 
-`GET /api/users?id=<account-id>` uses the existing `RequireUser` policy and returns the existing `PagedResponse<UserResponse>`.
-The optional query parameter `id` is an exact match filter. It operates with all other filters, not in place of them.
-`GET /api/users` without `id` keeps its current behavior.
+Both list actions accept `id=<account-id>`. This parameter does not change their response types or paging controls.
 
 | Condition | HTTP result |
 |---|---|
-| A visible account matches the ID and all other filters. | 200 with the requested page. The total count is one for unchanged data. |
-| No visible account matches all filters. | 200 with no items and a total count of zero. |
-| The caller supplies `?id=` or whitespace-only ID text. | 400 with the shared Problem Details response. |
-
-This filter does not change current access checks or deleted-account visibility.
-The future ordinary directory keeps the `id` filter and still excludes deleted accounts.
-This revision adds to the ordinary directory filter list in [SDD 0009](0009-shared-list-queries.md#resource-settings).
+| A visible account matches the ID and all other filters. | 200 with the requested page. For unchanged data, the total is one even if the selected page is empty. |
+| No visible account matches all filters. | 200 with no items and a total of zero. |
+| The caller omits `id`. | The list does not filter by ID. |
+| The caller supplies an empty ID, a whitespace-only ID, or an ID with NUL. | 400 with shared Problem Details. |
 
 ### Protected-input gate
 
-Ordinary-User requests must inspect raw query keys and sort intent before model validation discards unknown fields.
-The gate recognizes protected capabilities, including `Role`, `IsBanned`, `IsDeleted`, email filtering, and `SortBy=Email`.
-Names follow the same case-insensitive handling as query binding and sort lookup.
-Presence is sufficient for protected filters, including empty, whitespace, false, repeated, malformed, or otherwise ignored values.
-Malformed protected booleans must produce 403 for ordinary Users, not a binding-driven 400.
-Other protected role, status, service, or deleted-discovery inputs follow the same gate.
-The gate must reject before count or item queries execute.
-The typed service boundary must also prevent ordinary queries from accepting staff filters.
-A forged staff request cannot silently affect ordinary items or totals.
-Authentication and role denial remain separate from ordinary public-input validation.
+Use a resource filter on the ordinary list action. Run it after access checks and before model binding.
+For all callers who can use the ordinary list, inspect the raw query keys and all supplied `SortBy` values.
+Recognize protected names without case sensitivity, including `Email`, `Role`, `Roles`, `IsBanned`, and `IsDeleted`.
+Check protected names in query forms that binding can ignore, such as prefixed or indexed keys.
+A protected filter key causes denial regardless of its value. This includes missing, blank, false, repeated, and malformed values.
+A protected sort value causes denial even if another supplied value would take precedence during binding.
+Return 403 with shared Problem Details before any input validation or directory count or item query.
+The ordinary service request has no staff filter properties. The service denies protected sort fields before public input validation.
 
 ### Validation, errors, and logs
 
-Permitted inputs reject invalid enum values, NUL text, overlong mapped fields, and unsupported sorts before query execution.
-Protected ordinary attempts retain their 403 priority even when the supplied protected value is invalid.
+Validate permitted inputs before directory reads. This includes paging, an invalid sort field or direction, NUL text, and text length limits.
+A protected ordinary input takes priority over binding and validation failures for other inputs.
 
-| Condition | Target HTTP result |
+| Condition | HTTP result |
 |---|---|
-| Successful authorized query | 200, audience-specific typed page. |
-| Invalid permitted input, unsupported public sort, or offset overflow | 400. |
-| Missing or invalid authentication | 401. |
-| No recognized role, staff-action denial, or protected ordinary input | 403. |
-| Unexpected failure | 500, without internal details. |
+| Authorized, valid query. | 200 with the typed page. |
+| Invalid permitted input, unsupported sort, or offset overflow. | 400. |
+| Missing or invalid authentication. | 401. |
+| No recognized role, denial of staff access, or protected ordinary input. | 403. |
+| Unexpected failure. | 500 without internal details. |
 
-TECH-10 requires one explicit Problem Details shape with `traceId`, including validation, authentication, and rate-limit failures.
-[API infrastructure](0010-api-infrastructure.md#request-logging) defines the Production formatter under TECH-11.
-The formatter does not mask staff email searches inside raw query strings.
+Use the shared Problem Details response with `traceId`.
+[SDD 0010](0010-api-infrastructure.md#request-logging) owns request logging. The current formatter does not mask email search text in raw query strings.
+Do not change the logging contract in this work.
 
 ## Migration and rollout
 
-This documentation task changes no API, schema, or data.
-The account ID filter needs no schema or data migration. It adds one optional query parameter without changing the route or response fields.
-The target ordinary contract intentionally removes formerly exposed private fields and capabilities.
-Client compatibility work must accompany the future contract split; the old broad ordinary response is not an approved fallback.
-Verify staff projections and filters against retained account IDs after deletion.
-Startup migrations remain the selected deployment mechanism under TECH-14.
+No database or data migration is necessary. Do not change account IDs, resource references, or the deletion workflow.
+Ordinary clients must stop reading private fields and sending protected controls. Staff clients that need them must use the staff route.
+Update the in-repository HTTP consumers and check external callers before rollout. Do not retain the broad ordinary contract as a fallback.
+The repository contains tests for the current list. It has no application client for that route.
 
 ## Requirements coverage and verification
 
-The deferred checks for `US-0005-AC-01` through `US-0005-AC-11` are in [SDD 0014](0014-integration-test-policy.md#account-discovery).
-The register records earlier unit-test results. They do not establish the revised target.
+Use the [integration test policy](0014-integration-test-policy.md#account-discovery). Exercise HTTP routing and binding against PostgreSQL.
+Use direct service tests for authorization and typed input validation. The current tests are evidence of the shared contract, not the target split.
+[DirectoryTests](../../tests/Unrolld.IntegrationTests/Users/DirectoryTests.cs) already covers exact ID, paging, staff-style filters, ban timing, and an interleaved deletion on the existing route.
+Update those cases to use the correct route and assert the new visibility rules.
 
-### Planned account ID filter checks
-
-Add HTTP and PostgreSQL tests to `Unrolld.IntegrationTests/Users`.
-
-| PRD criterion | Design section | Planned check |
+| PRD criterion | Design section | Planned verification |
 |---|---|---|
-| US-0005-AC-12 | [Account ID filter](#account-id-filter), [ID query parameter](#id-query-parameter). | Check the item and total for an exact ID. Check an unknown or partial ID, a conflicting search, a deleted account in the default view, and page two of a one-item result. |
-| US-0005-AC-13 | [Account ID filter](#account-id-filter), [ID query parameter](#id-query-parameter). | Omit `id` and check existing paging. Send an empty ID, a whitespace-only ID, and NUL. Check HTTP 400 and no directory count or item query. |
-
-### Existing verification evidence
-
-[UsersServiceTests](../../tests/Unrolld.Business.Tests/Services/UsersServiceTests.cs) contains current-contract query and deletion tests.
-Examples include `QueryAsync_WithSearch_MatchesUserNameOrEmailSubstring` and `QueryAsync_UserWithMultipleRoles_ReturnsAllRoleNamesInResponse`.
-Those definitions demonstrate the old broad contract, not ordinary/staff isolation.
-Other existing tests cover default order, role/ban/deletion filters, unsupported sorts, and beyond-range pages.
-[UsersControllerTests](../../tests/Unrolld.Api.Tests/Controllers/UsersControllerTests.cs) checks policy attributes and direct action forwarding.
-Service tests use EF InMemory and substituted Identity services. Controller tests do not execute the complete HTTP pipeline.
-No existing definition proves PostgreSQL matching, deleted-identity cleanup, or protected raw-query rejection.
-Shared error checks must verify actual Problem Details content types.
+| US-0005-AC-01 | [Directory contract](#directory-contract). | Test both routes for every recognized role, an unrecognized role, and missing or invalid authentication. Test direct service denial. |
+| US-0005-AC-02 | [Query separation](#query-separation). | Assert exact ordinary and non-deleted staff JSON fields, including all role names. |
+| US-0005-AC-03–04 | [Matching and ban status](#matching-and-ban-status). | Verify email-only terms cannot change ordinary items or totals. Cover literal wildcards, Unicode, blanks, spaces, and exact role and filter combinations. |
+| US-0005-AC-05 | [Matching and ban status](#matching-and-ban-status). | Check ordinary items and totals for current, expired, lifted, and permanent bans, exact expiry, and failed-password lockout. Check staff default, both ban filters, and one evaluation time across reads. |
+| US-0005-AC-06 | [Query separation](#query-separation). | Check that ordinary and default staff lists exclude deleted accounts. Check the deleted-only view and explicit `IsDeleted=false`. |
+| US-0005-AC-07–08 | [Ordering and pagination](#ordering-and-pagination). | Test all allowed sorts and directions, default order, null staff email, ID ties, and empty later pages. Interleave count and item reads. Do not require snapshot results. |
+| US-0005-AC-09 | [Validation, errors, and logs](#validation-errors-and-logs). | Check length limits, NUL, enum values, sort fields, page limits, and overflow. Verify 400 Problem Details and no directory reads. |
+| US-0005-AC-10 | [Protected-input gate](#protected-input-gate). | Test all recognized roles. Check varied casing, blank, false, malformed, prefixed, indexed, and repeated protected inputs. Combine them with invalid ordinary inputs. Verify 403 Problem Details and no directory reads. |
+| US-0005-AC-11 | [Deleted entries and attribution](#deleted-entries-and-attribution). | Assert exact deleted item fields and the stored ID and replacement username. Check former identity terms and both email sort directions with multiple deleted rows. |
+| US-0005-AC-12–13 | [ID query parameter](#id-query-parameter). | Test both routes with an exact, missing, unknown, partial, or invalid ID. Check a banned target on the ordinary route and a deleted target in both staff views. Combine ID with other filters and a later page. |
 
 ## Open questions and risks
 
-- No discovery question remains open. The user approved this question-free document under REVIEW-01.
-- Current DTOs, controller actions, service methods, and mappers still expose the broad shared contract.
-- Raw-query capability checks and separate typed service paths are implementation gaps.
-- The staff route name still requires a decision.
-- Staff deletion discovery depends on the complete account-data inventory in SDD 0007.
-- PostgreSQL Unicode, null, UUID, ordering, and concurrency checks remain planned, not proven.
-- Protected-input rejection must precede model binding failures and database reads.
-- Fixed evaluation time prevents clock disagreement, not changes caused by independent writes.
-- If query binding converts blank ID text to `null`, an invalid lookup can return an unrestricted page. Test this at the HTTP boundary.
+- No design question remains open.
+- The ordinary route has a breaking response and visibility change. External consumers need to adopt the new contract.
+- If binding converts blank ID text to `null`, the list can return an unrestricted page. Check this at the HTTP boundary.
+- Deleted-only discovery uses the username that the deletion flow stored. This read path does not repair incomplete deletion data.
+- The current paging helper reads the count before it rejects an unsupported sort or an overflow. Validate those inputs before directory reads in the target design.
 
 ## Implementation sequence
 
-This sequence describes future dependencies. It authorizes no implementation during documentation work.
-
-For the account ID filter:
-
-1. Add `Id` to `UserQueryRequest` and preserve the difference between an omitted ID and blank text.
-2. Validate supplied IDs and apply the equality predicate before counting and paging.
-3. Verify the HTTP response, query results, and existing visibility rules with PostgreSQL integration tests.
-
-For directory contract separation:
-
-1. Complete the account-data inventory and deleted-attribution contract from SDD 0007.
-2. Define separate ordinary and staff request, response, mapper, and service types.
-3. Add protected-input authorization before binding failures and query execution.
-4. Apply audience-specific search, deletion rules, projections, and sort maps.
-5. Preserve shared paging and one ban-evaluation time per response.
-6. Review compatibility and exact PRD binding before requesting final approval.
+1. Add ordinary and staff request types, response types, mappers, and typed service methods.
+2. Add the staff action and its policy. Add the raw-query resource filter to the ordinary action.
+3. Apply exact ID, audience visibility, matching, and permitted filters before counting and paging.
+4. Share the evaluation time across ban checks. Apply separate sort maps and omit email and roles from deleted items.
+5. Update in-repository consumers and run authorization, HTTP, and PostgreSQL checks.
+6. Confirm external client migration before release.
