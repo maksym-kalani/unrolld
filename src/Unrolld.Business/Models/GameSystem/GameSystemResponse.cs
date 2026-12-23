@@ -10,4 +10,6 @@ public class GameSystemResponse
     public string? Description { get; set; }
     public string? CoverImageUrl { get; set; }
     public DateTime CreatedAt { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GameSystemRatingSummary? RatingSummary { get; set; }
 }

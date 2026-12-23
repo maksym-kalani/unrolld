@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Unrolld.Business.Constants;
@@ -40,7 +41,25 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         if (PostgresLikePattern.ForLiteralSubstring(request.Name) is { } pattern)
             query = query.Where(g => EF.Functions.ILike(g.Name, pattern, PostgresLikePattern.EscapeCharacter));
 
-        var result = await query.ToPagedResponseAsync(request, SortMap, e => e.ToResponse(includeDeletionTime), ct);
+        var result = await query.ToPagedResponseAsync(
+            request,
+            SortMap,
+            RatingProjection(),
+            projection =>
+            {
+                var response = projection.Entity.ToResponse(includeDeletionTime);
+                if (projection.Entity.DeletedAt is null)
+                {
+                    response.RatingSummary = new GameSystemRatingSummary
+                    {
+                        AverageRating = projection.AverageRating,
+                        RatingCount = projection.RatingCount,
+                    };
+                }
+
+                return response;
+            },
+            ct);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Retrieved {Count} of {Total} game systems", result.Items.Count, result.TotalCount);
         return result;
@@ -51,11 +70,36 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
     {
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Retrieving game system {Id}", id);
-        var entity = await context.GameSystems.AsNoTracking().SingleOrDefaultAsync(g => g.Id == id, ct);
-        if (entity is null && logger.IsEnabled(LogLevel.Debug))
-            logger.LogDebug("Game system {Id} not found", id);
-        return entity?.ToResponse();
+        var projection = await context.GameSystems.AsNoTracking()
+            .Where(g => g.Id == id)
+            .Select(RatingProjection())
+            .SingleOrDefaultAsync(ct);
+        if (projection is null)
+        {
+            if (logger.IsEnabled(LogLevel.Debug))
+                logger.LogDebug("Game system {Id} not found", id);
+            return null;
+        }
+
+        var response = projection.Entity.ToResponse();
+        response.RatingSummary = new GameSystemRatingSummary
+        {
+            AverageRating = projection.AverageRating,
+            RatingCount = projection.RatingCount,
+        };
+        return response;
     }
+
+    private Expression<Func<GameSystem, GameSystemRatingProjection>> RatingProjection() => g => new GameSystemRatingProjection
+    {
+        Entity = g,
+        RatingCount = g.DeletedAt == null ? context.GameSystemReviews.LongCount(r => r.GameSystemId == g.Id) : 0,
+        AverageRating = g.DeletedAt == null && context.GameSystemReviews.Any(r => r.GameSystemId == g.Id)
+            ? (decimal?)Math.Round(context.GameSystemReviews
+                .Where(r => r.GameSystemId == g.Id)
+                .Average(r => (decimal)r.Rating), 1)
+            : null,
+    };
 
     /// <inheritdoc />
     public async Task<GameSystemResponse> CreateAsync(CreateGameSystemRequest request, CancellationToken ct = default)
@@ -133,4 +177,11 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         logger.LogDebug("Restored game system {Id}", id);
         return true;
     }
+}
+
+internal sealed class GameSystemRatingProjection
+{
+    public GameSystem Entity { get; init; } = default!;
+    public decimal? AverageRating { get; init; }
+    public long RatingCount { get; init; }
 }
