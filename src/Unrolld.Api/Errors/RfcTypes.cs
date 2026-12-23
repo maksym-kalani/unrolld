@@ -14,6 +14,7 @@ public static class RfcTypes
         [404] = $"{Base}15.5.5",
         [405] = $"{Base}15.5.6",
         [409] = $"{Base}15.5.10",
+        [413] = $"{Base}15.5.14",
         [415] = $"{Base}15.5.16",
         [429] = "https://tools.ietf.org/html/rfc6585#section-4",
         [500] = $"{Base}15.6.1",

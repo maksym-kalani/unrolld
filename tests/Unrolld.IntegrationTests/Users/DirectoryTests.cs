@@ -44,9 +44,12 @@ public sealed class DirectoryTests : IntegrationTestBase
         Assert.Equal(expected, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var first = json.RootElement.GetProperty("items")[0];
-        string[] keys = ["createdAt", "id", "roles", "userName"];
+        string[] keys = ["createdAt", "id", "profilePictureId", "roles", "userName"];
         Assert.Equal(keys, first.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal));
         Assert.Equal(JsonValueKind.String, first.GetProperty("id").ValueKind);
+        Assert.Equal(JsonValueKind.Null, first.GetProperty("profilePictureId").ValueKind);
+        Assert.True(response.Headers.CacheControl?.Private);
+        Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.Equal(JsonValueKind.String, first.GetProperty("userName").ValueKind);
         Assert.Equal(JsonValueKind.Array, first.GetProperty("roles").ValueKind);
         Assert.True(first.GetProperty("createdAt").TryGetDateTime(out _));

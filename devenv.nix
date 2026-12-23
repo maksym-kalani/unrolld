@@ -50,11 +50,13 @@ in
 
   env = {
     ASPNETCORE_ENVIRONMENT = "Development";
+    FileStorage__RootPath = "${config.devenv.state}/uploads";
     ConnectionStrings__DefaultConnection =
       "Host=localhost;Port=5432;Database=app;Username=api;Password=devpassword";
   };
   
   enterShell = ''
+    install -d -m 700 "$FileStorage__RootPath"
     dotnet tool restore
   '';
 

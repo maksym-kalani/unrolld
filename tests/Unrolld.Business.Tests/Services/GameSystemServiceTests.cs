@@ -19,27 +19,25 @@ public sealed class GameSystemServiceTests
     public GameSystemServiceTests()
     {
         sut = new GameSystemService(Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>()),
-            authContext, Substitute.For<ILogger<GameSystemService>>());
+            authContext, Substitute.For<IStoredFileService>(), Substitute.For<ILogger<GameSystemService>>());
     }
 
-    public static TheoryData<string?, string?, string?> InvalidText => new()
+    public static TheoryData<string?, string?> InvalidText => new()
     {
-        { null, null, null },
-        { "   ", null, null },
-        { "Valid\0Name", null, null },
-        { new string('x', 201), null, null },
-        { "Valid", new string('d', 2001), null },
-        { "Valid", "Description\0", null },
-        { "Valid", null, new string('c', 501) },
-        { "Valid", null, "cover\0" }
+        { null, null },
+        { "   ", null },
+        { "Valid\0Name", null },
+        { new string('x', 201), null },
+        { "Valid", new string('d', 2001) },
+        { "Valid", "Description\0" }
     };
 
     [Theory]
     [MemberData(nameof(InvalidText))]
-    public async Task CreateAsync_OnInvalidText_RejectsBeforeStorage(string? name, string? description, string? coverImageUrl)
+    public async Task CreateAsync_OnInvalidText_RejectsBeforeStorage(string? name, string? description)
     {
         // Arrange
-        var request = new CreateGameSystemRequest { Name = name!, Description = description, CoverImageUrl = coverImageUrl };
+        var request = new CreateGameSystemRequest { Name = name!, Description = description };
 
         // Act & Assert
         await Assert.ThrowsAsync<BusinessValidationException>(() => sut.CreateAsync(request));
@@ -47,10 +45,10 @@ public sealed class GameSystemServiceTests
 
     [Theory]
     [MemberData(nameof(InvalidText))]
-    public async Task UpdateAsync_OnInvalidText_RejectsBeforeStorage(string? name, string? description, string? coverImageUrl)
+    public async Task UpdateAsync_OnInvalidText_RejectsBeforeStorage(string? name, string? description)
     {
         // Arrange
-        var request = new UpdateGameSystemRequest { Name = name!, Description = description, CoverImageUrl = coverImageUrl };
+        var request = new UpdateGameSystemRequest { Name = name!, Description = description };
 
         // Act & Assert
         await Assert.ThrowsAsync<BusinessValidationException>(() => sut.UpdateAsync(Guid.Empty, request));

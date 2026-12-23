@@ -61,7 +61,20 @@ public static class StringConstants
     public const string GameSystemNotFound = "Game system not found.";
     public const string GameSystemReviewNotFound = "Game system review not found.";
 
+    // Stored files
+    public const string AccountNotFound = "Account not found.";
+    public const string StoredFileNotFound = "File not found.";
+    public const string StoredFileChangedConcurrently = "The file changed concurrently.";
+    public const string InvalidStoredFileName = "The file name is invalid.";
+    public const string InvalidStoredFileType = "The file extension and media type do not match.";
+    public const string InvalidStoredFileFormat = "The file format is malformed or unsupported.";
+    public const string StoredFileSinglePartRequired = "The form must contain one file part named file.";
+    public const string EmptyStoredFile = "File is empty.";
+    public const string StoredFileTooLarge = "File exceeds the size limit.";
+    public const string StoredFileAttachmentCapReached = "A game system can have no more than ten documents.";
+
     // User deletion
+    public const string AccountChangedConcurrently = "The account changed concurrently.";
     public const string CannotDeleteSelf = "You cannot delete your own account.";
     public const string UserAlreadyDeleted = "User is already deleted.";
 }

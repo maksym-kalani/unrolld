@@ -14,7 +14,8 @@ public class GameSystemMapperTests
             Id = Guid.NewGuid(),
             Name = "D&D 5e",
             Description = "Fantasy RPG",
-            CoverImageUrl = "https://example.com/cover.png",
+            LogoId = Guid.NewGuid(),
+            ArtworkId = Guid.NewGuid(),
             CreatedAt = new DateTime(2025, 1, 15, 10, 30, 0, DateTimeKind.Utc),
         };
 
@@ -25,7 +26,8 @@ public class GameSystemMapperTests
         Assert.Equal(entity.Id, result.Id);
         Assert.Equal(entity.Name, result.Name);
         Assert.Equal(entity.Description, result.Description);
-        Assert.Equal(entity.CoverImageUrl, result.CoverImageUrl);
+        Assert.Equal(entity.LogoId, result.LogoId);
+        Assert.Equal(entity.ArtworkId, result.ArtworkId);
         Assert.Equal(entity.CreatedAt, result.CreatedAt);
     }
 }

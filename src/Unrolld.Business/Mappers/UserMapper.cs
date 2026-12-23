@@ -10,6 +10,7 @@ public static class UserMapper
         Id = projection.Id,
         UserName = projection.UserName,
         CreatedAt = projection.CreatedAt,
+        ProfilePictureId = projection.ProfilePictureId,
         Roles = projection.Roles,
     };
 

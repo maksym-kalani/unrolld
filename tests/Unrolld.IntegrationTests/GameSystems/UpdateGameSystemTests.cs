@@ -18,7 +18,6 @@ public sealed class UpdateGameSystemTests : IntegrationTestBase
             Id = Guid.NewGuid(),
             Name = "Original name",
             Description = "Original description",
-            CoverImageUrl = "https://example.test/original.png",
             CreatedAt = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc)
         };
         await using (var db = Environment.CreateDbContext())
@@ -32,7 +31,6 @@ public sealed class UpdateGameSystemTests : IntegrationTestBase
         {
             Name = "Updated name",
             Description = "Updated description",
-            CoverImageUrl = null
         };
 
         // Act
@@ -45,7 +43,6 @@ public sealed class UpdateGameSystemTests : IntegrationTestBase
         Assert.Equal(original.Id, updated.Id);
         Assert.Equal(request.Name, updated.Name);
         Assert.Equal(request.Description, updated.Description);
-        Assert.Null(updated.CoverImageUrl);
         Assert.Equal(original.CreatedAt, updated.CreatedAt);
 
         await using var verificationDb = Environment.CreateDbContext();
@@ -53,7 +50,6 @@ public sealed class UpdateGameSystemTests : IntegrationTestBase
         Assert.Equal(original.Id, stored.Id);
         Assert.Equal(request.Name, stored.Name);
         Assert.Equal(request.Description, stored.Description);
-        Assert.Null(stored.CoverImageUrl);
         Assert.Equal(original.CreatedAt, stored.CreatedAt);
     }
 }

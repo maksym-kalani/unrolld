@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using Unrolld.Business.Interfaces;
@@ -14,7 +15,10 @@ public class UsersControllerTests
 
     public UsersControllerTests()
     {
-        sut = new UsersController(_service);
+        sut = new UsersController(_service)
+        {
+            ControllerContext = new() { HttpContext = new DefaultHttpContext() },
+        };
     }
 
     [Fact]

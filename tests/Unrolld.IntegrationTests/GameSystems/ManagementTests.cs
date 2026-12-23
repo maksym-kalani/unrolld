@@ -18,7 +18,7 @@ public sealed class ManagementTests : IntegrationTestBase
     {
         // Arrange
         using var client = await Environment.CreateAuthenticatedClientAsync(role);
-        var request = new CreateGameSystemRequest { Name = "  published edition  ", CoverImageUrl = "not an address" };
+        var request = new { Name = "  published edition  ", CoverImageUrl = "legacy-reference" };
 
         // Act
         using var first = await client.PostAsJsonAsync("/api/game-systems", request);
@@ -27,6 +27,7 @@ public sealed class ManagementTests : IntegrationTestBase
         // Assert
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.DoesNotContain("CoverImageUrl", await first.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
         var created = await first.Content.ReadFromJsonAsync<GameSystemResponse>();
         Assert.NotNull(created);
         Assert.NotEqual(Guid.Empty, created.Id);
@@ -39,11 +40,11 @@ public sealed class ManagementTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         var stored = await db.GameSystems.AsNoTracking().ToListAsync();
         Assert.Equal(2, stored.Count);
+        Assert.Empty(await db.StoredFiles.AsNoTracking().ToListAsync());
         Assert.All(stored, item =>
         {
             Assert.Equal(request.Name, item.Name);
             Assert.Null(item.Description);
-            Assert.Equal(request.CoverImageUrl, item.CoverImageUrl);
             Assert.Equal(DateTimeKind.Utc, item.CreatedAt.Kind);
         });
     }
@@ -64,7 +65,6 @@ public sealed class ManagementTests : IntegrationTestBase
         var stored = await db.GameSystems.AsNoTracking().SingleAsync();
         Assert.Equal(request.Name, stored.Name);
         Assert.Null(stored.Description);
-        Assert.Null(stored.CoverImageUrl);
     }
 
     [Theory]
@@ -95,7 +95,6 @@ public sealed class ManagementTests : IntegrationTestBase
         Assert.Equal(original.CreatedAt, stored.CreatedAt);
         Assert.Equal(request.Name, stored.Name);
         Assert.Null(stored.Description);
-        Assert.Null(stored.CoverImageUrl);
         Assert.Equal(2, await db.GameSystems.CountAsync(x => x.Name == request.Name));
     }
 
@@ -174,7 +173,6 @@ public sealed class ManagementTests : IntegrationTestBase
         Assert.Equal(original.Id, stored.Id);
         Assert.Equal(original.Name, stored.Name);
         Assert.Equal(original.Description, stored.Description);
-        Assert.Equal(original.CoverImageUrl, stored.CoverImageUrl);
         Assert.Equal(original.CreatedAt, stored.CreatedAt);
         Assert.NotNull(stored.DeletedAt);
         Assert.Equal(DateTimeKind.Utc, stored.DeletedAt.Value.Kind);
@@ -218,8 +216,6 @@ public sealed class ManagementTests : IntegrationTestBase
     {
         { "Name", 0, false }, { "Name", 200, true }, { "Name", 201, false },
         { "Description", 2000, true }, { "Description", 2001, false },
-        { "CoverImageUrl", 500, true }, { "CoverImageUrl", 501, false },
-        { "Name", -1, false }, { "Description", -1, false }, { "CoverImageUrl", -1, false },
         { "Name", -2, false }, { "Name", -3, false }
     };
 
@@ -235,7 +231,6 @@ public sealed class ManagementTests : IntegrationTestBase
         {
             Name = field == "Name" ? value : "valid",
             Description = field == "Description" ? value : null,
-            CoverImageUrl = field == "CoverImageUrl" ? value : null
         };
 
         // Act
@@ -244,7 +239,6 @@ public sealed class ManagementTests : IntegrationTestBase
         {
             Name = request.Name,
             Description = request.Description,
-            CoverImageUrl = request.CoverImageUrl
         });
 
         // Assert
@@ -264,7 +258,6 @@ public sealed class ManagementTests : IntegrationTestBase
         {
             Assert.Equal(request.Name, item.Name);
             Assert.Equal(request.Description, item.Description);
-            Assert.Equal(request.CoverImageUrl, item.CoverImageUrl);
         });
     }
 
@@ -288,7 +281,6 @@ public sealed class ManagementTests : IntegrationTestBase
         var stored = await db.GameSystems.AsNoTracking().SingleAsync();
         Assert.Equal(original.Name, stored.Name);
         Assert.Equal(original.Description, stored.Description);
-        Assert.Null(stored.CoverImageUrl);
         Assert.Equal(original.CreatedAt, stored.CreatedAt);
     }
 
@@ -300,7 +292,6 @@ public sealed class ManagementTests : IntegrationTestBase
             Id = Guid.NewGuid(),
             Name = "original",
             Description = "retained",
-            CoverImageUrl = "old",
             CreatedAt = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc),
             DeletedAt = deletedAt,
         };
@@ -316,7 +307,6 @@ public sealed class ManagementTests : IntegrationTestBase
         Assert.Equal(original.Id, stored.Id);
         Assert.Equal(original.Name, stored.Name);
         Assert.Equal(original.Description, stored.Description);
-        Assert.Equal(original.CoverImageUrl, stored.CoverImageUrl);
         Assert.Equal(original.CreatedAt, stored.CreatedAt);
         Assert.Null(stored.DeletedAt);
     }

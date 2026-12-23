@@ -2,8 +2,9 @@
 
 - Feature: `game-system-discovery`
 - Status: Approved
+- Approved file API revision: Draft Git blob `21ee1ff048928218611245b8693bba3cd78148b1`, approved by the user.
 - Approved requirements: Draft Git blob `0343dd2cba72e10d594661de83422c24385e78f1`, approved by the user under REVIEW-01.
-- Related PRDs/SDDs: [Discovery SDD](../sdd/0005-game-system-discovery.md), all sections; [Management PRD](0003-game-system-management.md), Business rules.
+- Related PRDs/SDDs: [Discovery SDD](../sdd/0005-game-system-discovery.md), all sections; [Management PRD](0003-game-system-management.md), Business rules; [File uploads PRD](0011-file-uploads.md), Business rules.
 
 ## Problem and desired outcome
 
@@ -31,7 +32,7 @@ A user can browse a page, search by name, change the order, and inspect one entr
 ## Non-goals
 
 - Anonymous discovery.
-- Search within descriptions or cover image references.
+- Search within descriptions or file metadata.
 - Full-text search, relevance ranking, or extra filters.
 - Deleted-entry lists and restoration.
 - Ratings, reviews, favorites, uploads, and session links.
@@ -44,7 +45,7 @@ A user can browse a page, search by name, change the order, and inspect one entr
 
 1. Every authenticated Admin, Moderator, and User can browse, search, and inspect entries.
 2. A person without valid authentication or a recognized role cannot use catalog discovery.
-3. Each result provides the entry reference, name, optional description, optional cover image reference, and creation time.
+3. Each result provides the entry reference, name, optional description, and creation time.
 4. Name search uses lowercase substring comparison.
 5. An omitted, empty, or whitespace-only search does not restrict results.
 6. A nonblank search retains its spaces.
@@ -65,6 +66,7 @@ A user can browse a page, search by name, change the order, and inspect one entr
 21. Concurrent changes can alter totals, page entries, and later pages. Lists do not promise a shared data snapshot.
 22. Search and ordering do not promise universal case equivalence across languages.
 23. Text containing a null character and invalid order directions fail validation.
+24. Catalog lists and detail provide optional logo and artwork IDs. Only detail lists the PDF attachments, as specified in the [file uploads PRD](0011-file-uploads.md).
 
 ## Acceptance criteria
 
@@ -72,9 +74,9 @@ A user can browse a page, search by name, change the order, and inspect one entr
 |---|---|---|
 | US-GSD-AC-01 | An authenticated Admin, Moderator, or User browses, searches, or inspects an entry. | Each recognized role can use discovery. |
 | US-GSD-AC-02 | A person lacks valid authentication or an authenticated user lacks a recognized role. | The person cannot browse, search, or inspect catalog entries. |
-| US-GSD-AC-03 | A user browses or searches the catalog. | Each result supplies the entry reference, name, optional description, optional cover image reference, and creation time. |
+| US-GSD-AC-03 | A user browses or searches the catalog. | Each result supplies the entry reference, name, optional description, creation time, and optional logo and artwork IDs. It does not include PDF metadata. |
 | US-GSD-AC-04 | A user supplies a name search or leaves it blank. | Nonblank search uses lowercase substring comparison and retains spaces. Omitted, empty, and whitespace-only searches do not restrict results. |
-| US-GSD-AC-05 | A user requests an existing individual entry. | The user receives that entry's reference, name, optional description, optional cover image reference, and creation time. |
+| US-GSD-AC-05 | A user requests an existing individual entry. | The user receives the list fields and the PDF attachment list. The [file uploads PRD](0011-file-uploads.md) defines the metadata and access rules. |
 | US-GSD-AC-06 | A user requests an individual entry that does not exist. | The product reports that the entry is missing. |
 | US-GSD-AC-07 | A user selects name or creation-time ordering, or omits the order field. | Explicit ordering supports both directions. An omitted field uses name ascending. Equal primary values retain a stable secondary order for an unchanged catalog. |
 | US-GSD-AC-08 | A user omits page controls or selects valid page controls. | Defaults are page 1 and 20 entries. The product returns the selected page and page size. Valid sizes range from 1 through 100. |
@@ -94,6 +96,7 @@ A user can browse a page, search by name, change the order, and inspect one entr
 | Existing lowercase substring and spacing semantics remain. | Review register, DEC-46 and TECH-08. Provider-specific details belong in the Discovery SDD. |
 | Invalid enums and null characters fail validation. | Review register, DEC-47 and TECH-09. |
 | Management remains a separate story. | The user grouped creation, changes, and permanent deletion in the Management PRD. |
+| Show picture IDs and put PDF metadata on detail only. | The user selected this response contract in the [file uploads PRD](0011-file-uploads.md). |
 
 ## Open questions
 

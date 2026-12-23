@@ -11,8 +11,8 @@ public class GameSystem : ISoftDeletable
     [MaxLength(2000)]
     public string? Description { get; set; }
 
-    [MaxLength(500)]
-    public string? CoverImageUrl { get; set; }
+    public Guid? LogoId { get; set; }
+    public Guid? ArtworkId { get; set; }
     public DateTime CreatedAt { get; set; }
 
     /// <inheritdoc />
