@@ -34,15 +34,62 @@ public sealed class UsersServiceTests
         { null, new string('r', 257) }
     };
 
+    [Fact]
+    public async Task QueryAsync_OnUnauthorizedCaller_RejectsBeforeValidationOrStorage()
+    {
+        // Arrange
+        var request = new UserQueryRequest { Search = new string('x', 257) };
+        authContext.IsAuthorizedAsync("RequireUser").Returns(false);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<AuthorizationException>(() => sut.QueryAsync(request));
+        Assert.Empty(userManager.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task QueryAsync_OnProtectedSort_RejectsBeforeValidation()
+    {
+        // Arrange
+        var request = new UserQueryRequest { SortBy = "eMaIl", Search = new string('x', 257) };
+        authContext.IsAuthorizedAsync("RequireUser").Returns(true);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<AuthorizationException>(() => sut.QueryAsync(request));
+    }
+
+    [Fact]
+    public async Task QueryAsync_OnRolesSort_RejectsBeforeValidation()
+    {
+        // Arrange
+        var request = new UserQueryRequest { SortBy = "roles" };
+        authContext.IsAuthorizedAsync("RequireUser").Returns(true);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<AuthorizationException>(() => sut.QueryAsync(request));
+    }
+
+    [Fact]
+    public async Task QueryStaffAsync_OnUnauthorizedCaller_RejectsBeforeValidationOrStorage()
+    {
+        // Arrange
+        var request = new StaffUserQueryRequest { Search = new string('x', 257) };
+        authContext.IsAuthorizedAsync("RequireModerator").Returns(false);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<AuthorizationException>(() => sut.QueryStaffAsync(request));
+        Assert.Empty(userManager.ReceivedCalls());
+    }
+
     [Theory]
     [MemberData(nameof(InvalidFilters))]
     public async Task QueryAsync_OnInvalidFilter_RejectsBeforeStorage(string? search, string? role)
     {
         // Arrange
-        var request = new UserQueryRequest { Search = search, Role = role };
+        var request = new StaffUserQueryRequest { Search = search, Role = role };
+        authContext.IsAuthorizedAsync("RequireModerator").Returns(true);
 
         // Act & Assert
-        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.QueryAsync(request));
+        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.QueryStaffAsync(request));
     }
 
     [Fact]
@@ -50,6 +97,7 @@ public sealed class UsersServiceTests
     {
         // Arrange
         var request = new UserQueryRequest { SortDirection = (SortDirection)42 };
+        authContext.IsAuthorizedAsync("RequireUser").Returns(true);
 
         // Act & Assert
         await Assert.ThrowsAsync<BusinessValidationException>(() => sut.QueryAsync(request));

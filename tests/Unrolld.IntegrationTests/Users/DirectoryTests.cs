@@ -21,9 +21,10 @@ public sealed class DirectoryTests : IntegrationTestBase
     [InlineData(null, HttpStatusCode.Unauthorized)]
     [InlineData("invalid", HttpStatusCode.Unauthorized)]
     [InlineData("", HttpStatusCode.Forbidden)]
+    [InlineData("User", HttpStatusCode.OK)]
     [InlineData("Moderator", HttpStatusCode.OK)]
     [InlineData("Admin", HttpStatusCode.OK)]
-    public async Task Query_OnCaller_EnforcesAuthenticationAndStaffAccess(string? role, HttpStatusCode expected)
+    public async Task Query_OnCaller_EnforcesAuthenticationAndReturnsOrdinaryContract(string? role, HttpStatusCode expected)
     {
         // Arrange
         string? actorRole = role == "invalid" ? null : role;
@@ -43,15 +44,58 @@ public sealed class DirectoryTests : IntegrationTestBase
         Assert.Equal(expected, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var first = json.RootElement.GetProperty("items")[0];
-        string[] keys = ["createdAt", "email", "id", "isBanned", "isDeleted", "roles", "userName"];
+        string[] keys = ["createdAt", "id", "roles", "userName"];
         Assert.Equal(keys, first.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal));
         Assert.Equal(JsonValueKind.String, first.GetProperty("id").ValueKind);
         Assert.Equal(JsonValueKind.String, first.GetProperty("userName").ValueKind);
-        Assert.Equal(JsonValueKind.String, first.GetProperty("email").ValueKind);
         Assert.Equal(JsonValueKind.Array, first.GetProperty("roles").ValueKind);
         Assert.True(first.GetProperty("createdAt").TryGetDateTime(out _));
         Assert.Equal(1, json.RootElement.GetProperty("page").GetInt32());
         Assert.Equal(20, json.RootElement.GetProperty("pageSize").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("User", HttpStatusCode.Forbidden)]
+    [InlineData("Moderator", HttpStatusCode.OK)]
+    [InlineData("Admin", HttpStatusCode.OK)]
+    public async Task QueryStaff_OnCaller_EnforcesStaffAuthorization(string role, HttpStatusCode expected)
+    {
+        // Arrange
+        using var client = await Environment.CreateAuthenticatedClientAsync(role);
+
+        // Act
+        using var response = await client.GetAsync("/api/users/staff");
+
+        // Assert
+        if (expected == HttpStatusCode.Forbidden)
+            await HttpAssert.ProblemAsync(response, expected);
+        else
+            Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("Email=")]
+    [InlineData("Roles=")]
+    [InlineData("SortBy=Roles")]
+    [InlineData("Role=false")]
+    [InlineData("IsBanned=garbage")]
+    [InlineData("IsDeleted=false")]
+    [InlineData("eMaIl[0]=x")]
+    [InlineData("filter.Email=x")]
+    [InlineData("SortBy=UserName&SortBy=Email")]
+    [InlineData("SortBy=Email&Page=garbage")]
+    public async Task Query_OnProtectedRawInput_ReturnsForbiddenWithoutReadingDirectory(string query)
+    {
+        // Arrange
+        using var client = await Environment.CreateAuthenticatedClientAsync("User");
+        var directoryReads = TrackDirectoryReads();
+
+        // Act
+        using var response = await client.GetAsync("/api/users?" + query);
+
+        // Assert
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.Forbidden);
+        Assert.Equal(0, directoryReads());
     }
 
     [Fact]
@@ -110,6 +154,18 @@ public sealed class DirectoryTests : IntegrationTestBase
     {
         // Arrange
         using var client = await Environment.CreateAuthenticatedClientAsync("User");
+        var directoryReads = TrackDirectoryReads();
+
+        // Act
+        using var response = await client.GetAsync($"/api/users?id={encodedId}");
+
+        // Assert
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal(0, directoryReads());
+    }
+
+    private Func<int> TrackDirectoryReads()
+    {
         int reads = 0;
         _query.BeforeRead = sql =>
         {
@@ -118,13 +174,7 @@ public sealed class DirectoryTests : IntegrationTestBase
                 Interlocked.Increment(ref reads);
             return Task.CompletedTask;
         };
-
-        // Act
-        using var response = await client.GetAsync($"/api/users?id={encodedId}");
-
-        // Assert
-        await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
-        Assert.Equal(0, reads);
+        return () => Volatile.Read(ref reads);
     }
 
     [Theory]
@@ -176,7 +226,7 @@ public sealed class DirectoryTests : IntegrationTestBase
         string query = $"Search={Uri.EscapeDataString(search)}&Role={Uri.EscapeDataString(role)}";
 
         // Act
-        var page = await client.GetFromJsonAsync<PagedResponse<UserResponse>>("/api/users?" + query);
+        var page = await client.GetFromJsonAsync<PagedResponse<StaffUserResponse>>("/api/users/staff?" + query);
 
         // Assert
         Assert.NotNull(page);
@@ -186,9 +236,40 @@ public sealed class DirectoryTests : IntegrationTestBase
         {
             var item = Assert.Single(page.Items);
             Assert.Equal(actor.Id, item.Id);
-            Assert.Contains("Moderator", item.Roles);
-            Assert.Contains("User", item.Roles);
+            Assert.Contains("Moderator", item.Roles!);
+            Assert.Contains("User", item.Roles!);
         }
+    }
+
+    [Fact]
+    public async Task Query_OnCurrentlyBannedAccount_HidesItFromOrdinaryButKeepsItForStaff()
+    {
+        // Arrange
+        var target = await Environment.CreateActorAsync("User");
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            arrange.UserBans.Add(new UserBan
+            {
+                Id = Guid.NewGuid(),
+                UserId = target.Id,
+                Reason = "directory visibility",
+                BannedAt = DateTime.UtcNow
+            });
+            await arrange.SaveChangesAsync();
+        }
+        using var user = await Environment.CreateAuthenticatedClientAsync("User");
+        using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
+
+        // Act
+        var ordinary = await user.GetFromJsonAsync<PagedResponse<UserResponse>>($"/api/users?id={target.Id}");
+        var staffPage = await staff.GetFromJsonAsync<PagedResponse<StaffUserResponse>>($"/api/users/staff?id={target.Id}");
+
+        // Assert
+        Assert.NotNull(ordinary);
+        Assert.NotNull(staffPage);
+        Assert.Empty(ordinary.Items);
+        Assert.Equal(0, ordinary.TotalCount);
+        Assert.True(Assert.Single(staffPage.Items).IsBanned);
     }
 
     [Theory]
@@ -225,9 +306,9 @@ public sealed class DirectoryTests : IntegrationTestBase
         }
 
         // Act
-        var filtered = await client.GetFromJsonAsync<PagedResponse<UserResponse>>($"/api/users?Search={actor.UserName}&IsBanned={active}");
-        var opposite = await client.GetFromJsonAsync<PagedResponse<UserResponse>>($"/api/users?Search={actor.UserName}&IsBanned={!active}");
-        var unfiltered = await client.GetFromJsonAsync<PagedResponse<UserResponse>>($"/api/users?Search={actor.UserName}");
+        var filtered = await client.GetFromJsonAsync<PagedResponse<StaffUserResponse>>($"/api/users/staff?Search={actor.UserName}&IsBanned={active}");
+        var opposite = await client.GetFromJsonAsync<PagedResponse<StaffUserResponse>>($"/api/users/staff?Search={actor.UserName}&IsBanned={!active}");
+        var unfiltered = await client.GetFromJsonAsync<PagedResponse<StaffUserResponse>>($"/api/users/staff?Search={actor.UserName}");
 
         // Assert
         Assert.NotNull(filtered);
@@ -275,8 +356,8 @@ public sealed class DirectoryTests : IntegrationTestBase
         };
 
         // Act
-        var page = await client.GetFromJsonAsync<PagedResponse<UserResponse>>(
-            $"/api/users?Search={target.UserName}" + (filtered ? "&IsBanned=true" : ""));
+        var page = await client.GetFromJsonAsync<PagedResponse<StaffUserResponse>>(
+            $"/api/users/staff?Search={target.UserName}" + (filtered ? "&IsBanned=true" : ""));
         _query.BeforeRead = null;
 
         // Assert
@@ -296,10 +377,10 @@ public sealed class DirectoryTests : IntegrationTestBase
         Assert.Null(stored.UnbannedAt);
         Assert.Null(stored.UnbannedByUserId);
         Assert.Null(stored.UnbanReason);
-        var later = await client.GetFromJsonAsync<PagedResponse<UserResponse>>($"/api/users?Search={target.UserName}&IsBanned=true");
+        var later = await client.GetFromJsonAsync<PagedResponse<StaffUserResponse>>($"/api/users/staff?Search={target.UserName}&IsBanned=true");
         Assert.NotNull(later);
         Assert.Empty(later.Items);
-        var laterUnfiltered = await client.GetFromJsonAsync<PagedResponse<UserResponse>>($"/api/users?Search={target.UserName}");
+        var laterUnfiltered = await client.GetFromJsonAsync<PagedResponse<StaffUserResponse>>($"/api/users/staff?Search={target.UserName}");
         Assert.NotNull(laterUnfiltered);
         Assert.False(Assert.Single(laterUnfiltered.Items).IsBanned);
     }
@@ -340,9 +421,9 @@ public sealed class DirectoryTests : IntegrationTestBase
         string query = $"Search={marker}&SortBy={field}&SortDirection={direction}&PageSize=2";
 
         // Act
-        var first = await client.GetFromJsonAsync<PagedResponse<UserResponse>>("/api/users?" + query);
-        var second = await client.GetFromJsonAsync<PagedResponse<UserResponse>>("/api/users?" + query + "&Page=2");
-        var empty = await client.GetFromJsonAsync<PagedResponse<UserResponse>>("/api/users?" + query + "&Page=3");
+        var first = await client.GetFromJsonAsync<PagedResponse<StaffUserResponse>>("/api/users/staff?" + query);
+        var second = await client.GetFromJsonAsync<PagedResponse<StaffUserResponse>>("/api/users/staff?" + query + "&Page=2");
+        var empty = await client.GetFromJsonAsync<PagedResponse<StaffUserResponse>>("/api/users/staff?" + query + "&Page=3");
 
         // Assert
         Assert.NotNull(first);
@@ -370,16 +451,22 @@ public sealed class DirectoryTests : IntegrationTestBase
         using var staff = await Environment.CreateAuthenticatedClientAsync("Admin");
 
         // Act
-        var omitted = await staff.GetFromJsonAsync<PagedResponse<UserResponse>>($"/api/users?id={actor.Id}");
-        var explicitFalse = await staff.GetFromJsonAsync<PagedResponse<UserResponse>>($"/api/users?id={actor.Id}&IsDeleted=false");
+        var omitted = await staff.GetFromJsonAsync<PagedResponse<StaffUserResponse>>($"/api/users/staff?id={actor.Id}");
+        var explicitFalse = await staff.GetFromJsonAsync<PagedResponse<StaffUserResponse>>($"/api/users/staff?id={actor.Id}&IsDeleted=false");
+        var deletedOnly = await staff.GetFromJsonAsync<PagedResponse<StaffUserResponse>>($"/api/users/staff?id={actor.Id}&IsDeleted=true");
 
         // Assert
         Assert.NotNull(omitted);
         Assert.NotNull(explicitFalse);
+        Assert.NotNull(deletedOnly);
         Assert.Empty(omitted.Items);
         Assert.Empty(explicitFalse.Items);
         Assert.Equal(0, omitted.TotalCount);
         Assert.Equal(0, explicitFalse.TotalCount);
+        var deleted = Assert.Single(deletedOnly.Items);
+        Assert.True(deleted.IsDeleted);
+        Assert.Null(deleted.Email);
+        Assert.Null(deleted.Roles);
     }
 
     [Fact]
@@ -394,7 +481,7 @@ public sealed class DirectoryTests : IntegrationTestBase
             && sql.Contains("ORDER BY", StringComparison.Ordinal) && Interlocked.Exchange(ref armed, 0) == 1 ? gate.EnterAsync() : Task.CompletedTask;
 
         // Act
-        var response = staff.GetFromJsonAsync<PagedResponse<UserResponse>>("/api/users?Search=" + actor.UserName);
+        var response = staff.GetFromJsonAsync<PagedResponse<StaffUserResponse>>("/api/users/staff?Search=" + actor.UserName);
         try
         {
             await gate.Arrived;

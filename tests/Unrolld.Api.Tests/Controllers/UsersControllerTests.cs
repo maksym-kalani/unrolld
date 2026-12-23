@@ -21,10 +21,10 @@ public class UsersControllerTests
     public async Task Query_OnSuccess_ReturnsServiceEnvelope()
     {
         // Arrange
-        var request = new UserQueryRequest { Search = "alice", Role = "Moderator", IsBanned = false };
+        var request = new UserQueryRequest { Search = "alice" };
         var expected = new PagedResponse<UserResponse>
         {
-            Items = [new() { Id = "user-1", UserName = "alice", Email = "alice@example.com" }],
+            Items = [new() { Id = "user-1", UserName = "alice" }],
             Page = 1,
             PageSize = 20,
             TotalCount = 1,

@@ -28,11 +28,12 @@ internal static class PagedQueryExtensions
         Func<TProjection, TResponse> map,
         CancellationToken ct)
     {
-        var totalCount = await query.CountAsync(ct);
         var offset = (long)(request.Page - 1) * request.PageSize;
         if (offset > int.MaxValue)
             throw new BusinessValidationException(StringConstants.PageTooLarge);
+        ValidateSort(request, sortMap);
 
+        var totalCount = await query.CountAsync(ct);
         var projected = await query
             .ApplySort(request, sortMap)
             .Skip((int)offset)
@@ -49,6 +50,15 @@ internal static class PagedQueryExtensions
         };
     }
 
+    private static void ValidateSort<TEntity>(PagedRequest request, SortMap<TEntity> sortMap)
+    {
+        var field = string.IsNullOrWhiteSpace(request.SortBy) ? sortMap.DefaultField : request.SortBy;
+        if (!sortMap.TryGet(field, out _))
+            throw new BusinessValidationException(StringConstants.UnsupportedSortField.Format(
+                field,
+                string.Join(", ", sortMap.SupportedFields)));
+    }
+
     private static IQueryable<TEntity> ApplySort<TEntity>(
         this IQueryable<TEntity> query,
         PagedRequest request,
@@ -57,11 +67,7 @@ internal static class PagedQueryExtensions
         var (field, direction) = string.IsNullOrWhiteSpace(request.SortBy)
             ? (sortMap.DefaultField, sortMap.DefaultDirection)
             : (request.SortBy, request.SortDirection);
-
-        if (!sortMap.TryGet(field, out var keySelector))
-            throw new BusinessValidationException(StringConstants.UnsupportedSortField.Format(
-                field,
-                string.Join(", ", sortMap.SupportedFields)));
+        sortMap.TryGet(field, out var keySelector);
 
         var ordered = direction == SortDirection.Desc
             ? query.OrderByDescending(keySelector)

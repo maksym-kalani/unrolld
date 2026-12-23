@@ -9,13 +9,21 @@ namespace Unrolld.Business.Interfaces;
 public interface IUsersService
 {
     /// <summary>
-    /// Lists accounts with the requested search, role, ban, deletion, and pagination filters.
-    /// Excludes deleted accounts when no deletion filter is supplied.
+    /// Lists visible accounts using username search and public paging controls.
+    /// Returns account ID, username, creation time, and role names only.
     /// </summary>
-    /// <param name="request">The account filters, sort order, and page selection.</param>
+    /// <param name="request">The account ID, search, sort order, and page selection.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>The selected account page and pagination data.</returns>
     Task<PagedResponse<UserResponse>> QueryAsync(UserQueryRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Lists account details for staff using staff filters and paging controls.
+    /// </summary>
+    /// <param name="request">The staff filters, sort order, and page selection.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The selected account page and pagination data.</returns>
+    Task<PagedResponse<StaffUserResponse>> QueryStaffAsync(StaffUserQueryRequest request, CancellationToken ct = default);
 
     /// <summary>
     /// Marks another account as deleted and replaces its identity details.
