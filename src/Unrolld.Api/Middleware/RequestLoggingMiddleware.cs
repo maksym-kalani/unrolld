@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Unrolld.Api.Attributes;
 
 namespace Unrolld.Middleware;
 
@@ -23,8 +24,12 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
         var traceId = Activity.Current?.Id ?? context.TraceIdentifier;
 
         var originalBodyStream = context.Response.Body;
-        using var responseBody = new MemoryStream();
-        context.Response.Body = responseBody;
+        var endpoint = context.GetEndpoint();
+        var skipBodies = endpoint?.Metadata.GetMetadata<SkipBodyLoggingAttribute>() is not null
+            || request.ContentType?.TrimStart().StartsWith("multipart/", StringComparison.OrdinalIgnoreCase) == true;
+        using var responseBody = skipBodies ? null : new MemoryStream();
+        if (responseBody is not null)
+            context.Response.Body = responseBody;
 
         try
         {
@@ -37,7 +42,8 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
                 if (logger.IsEnabled(LogLevel.Debug))
                 {
                     LogSanitizedHeaders(request.Headers, traceId);
-                    await LogRequestBody(request, traceId);
+                    if (!skipBodies && endpoint is null or RouteEndpoint)
+                        await LogRequestBody(request, traceId);
                 }
 
                 await next(ctx);
@@ -49,13 +55,13 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
                 logger.LogInformation("[{TraceId}] {Method} {Path} responded {StatusCode} in {ElapsedMs}ms",
                     traceId, request.Method, request.Path, context.Response.StatusCode, stopwatch.ElapsedMilliseconds);
 
-            if (logger.IsEnabled(LogLevel.Debug))
+            if (responseBody is not null)
             {
-                await LogResponseBody(responseBody, traceId);
+                if (logger.IsEnabled(LogLevel.Debug))
+                    await LogResponseBody(responseBody, traceId);
+                responseBody.Seek(0, SeekOrigin.Begin);
+                await responseBody.CopyToAsync(originalBodyStream, CancellationToken.None);
             }
-
-            responseBody.Seek(0, SeekOrigin.Begin);
-            await responseBody.CopyToAsync(originalBodyStream, CancellationToken.None);
         }
         finally
         {

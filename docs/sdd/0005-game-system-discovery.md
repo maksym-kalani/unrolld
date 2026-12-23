@@ -1,19 +1,20 @@
 # Game system discovery — SDD 0005
 
 - Feature: `game-system-discovery`
-- Status: Approved baseline; logging revision draft.
+- Status: Draft — file API revision. The prior logging revision remains a draft.
 - Approved baseline: Draft Git blob `125aaa6ebe61762c7a2114322e659f0e0dac8798`, approved by the user under REVIEW-01.
 - PRD: [Game system discovery](../prd/0004-game-system-discovery.md)
-- PRD source revision: Approved PRD Git blob `615208155aa0d4549be9457329e85f441f94beb0`.
-- Codebase inspected at: `4e76979`
-- Related PRDs/SDDs: [Project standards](0001-project-standards.md), all sections; [Management](0004-game-system-management.md), Components and data; [Shared list queries](0009-shared-list-queries.md), shared query contracts; [API infrastructure](0010-api-infrastructure.md), authentication and errors.
+- PRD source revision: Git blob `75c9d659f3f598202d8876fb834bcb02444a4703`; approved file API draft blob `21ee1ff048928218611245b8693bba3cd78148b1`.
+- Codebase inspected at: `4e76979` for the baseline; `86f946dce58c48c3dc178699db2cd85854334f17` and the unreleased upload changes for this revision.
+- Related SDDs: [Project standards](0001-project-standards.md), [Management](0004-game-system-management.md), [Shared list queries](0009-shared-list-queries.md), [API infrastructure](0010-api-infrastructure.md), and [File uploads](0018-file-uploads.md#discovery-responses).
 
 ## Context and constraints
 
 This document defines target discovery behavior for `US-GSD` and records current implementation evidence.
 The user confirmed the browse, name-search, detail, sort, and page grouping.
 CAT-01 preserves reads for Admin, Moderator, and User; only catalog writes become staff-only.
-The user approved this question-free SDD and its PRD under REVIEW-01.
+The user approved the baseline SDD and its PRD under REVIEW-01.
+This draft specifies the file response fields. It does not change routes, sorting, pagination, ratings, or role access.
 Confirmed choices authorize specification changes, not implementation or deployment.
 
 The [project standards](0001-project-standards.md) remain binding.
@@ -31,14 +32,15 @@ It identifies required validation and shared-infrastructure changes without auth
 | Preserve name-only substring search. | `GetAllAsync` filters `Name` through lowercase substring matching. It does not search descriptions. | The user adopted observed behavior and excluded extra search behavior. |
 | Reuse the shared query components. | The service already uses `PagedRequest`, `SortMap`, and `ToPagedResponseAsync`. No parallel query design is needed. | The user requested a shared technical SDD and a retrospective catalog SDD. |
 | Preserve sorting and empty-page behavior. | Explicit sort keys, the complete default, ascending ID ties, and count-derived metadata remain. | Existing behavior; DEC-45–DEC-46 and TECH-07–TECH-08. |
-| Permit non-snapshot lists. | Count and item reads can observe different data. Later pages can change during writes. | [Review register](../specification-review.md#confirmed-answers), DEC-45 and TECH-07 option A. |
+| Permit non-snapshot lists. | Count and item reads can observe different data. Later pages can change during writes. | [Historical review register](https://github.com/maksym-kalani/unrolld/blob/a519e738141c3e5d922e8f981dc59732ce3d173d/docs/specification-review.md#confirmed-answers), DEC-45 and TECH-07 option A. |
 | Keep PostgreSQL authoritative. | Lowercase substring and no-trim rules remain; Unicode, null, and UUID behavior is provider-specific. | DEC-46 and TECH-08 option A. |
 | Reject unsafe invalid input. | NUL text and invalid enums fail validation; mapped write limits remain storage-aligned. | DEC-47 and TECH-09 option A. |
 | Keep discovery API-only. | Observable acceptance criteria measure success. Interface terminology, empty-state presentation, and analytics remain excluded. | CAT-04–CAT-06. |
+| Return picture IDs in both reads. Return PDF metadata in detail only. | List reads need no PDF query. Detail shows the current files without a separate list endpoint. | Approved discovery PRD and [SDD 0018](0018-file-uploads.md#discovery-responses). |
 
 ## Components and data
 
-### Existing components
+### Baseline components
 
 | Component | Current responsibility | Source |
 |---|---|---|
@@ -49,26 +51,29 @@ It identifies required validation and shared-infrastructure changes without auth
 | `GameSystemQueryRequest` | Add `Name` to `PagedRequest`. | [Query model](../../src/Unrolld.Business/Models/GameSystem/GameSystemQueryRequest.cs) |
 | `GameSystemMapper.ToResponse` | Copy all catalog response fields. | [Mapper](../../src/Unrolld.Business/Mappers/GameSystemMapper.cs) |
 
-The service reads `AppDbContext.GameSystems`.
-No catalog soft-delete state or global query filter exists.
-Management physically removes deleted rows.
-The [Management SDD](0004-game-system-management.md) owns the entity and migration details.
+The service reads `AppDbContext.GameSystems`. Normal discovery excludes soft-deleted systems under [SDD 0015](0015-shared-soft-delete.md).
+[SDD 0018](0018-file-uploads.md#metadata-and-ownership) owns file relationships and the replacement migration.
 
 ### Response fields and stored limits
 
-[GameSystemResponse](../../src/Unrolld.Business/Models/GameSystem/GameSystemResponse.cs) contains these fields.
-The limits describe stored values, not limits on the name-search input.
+The table lists the base catalog fields for list and detail. Stored limits do not apply to the name-search input.
+The file changes do not alter the rating summary fields from [SDD 0016](0016-game-system-ratings-and-reviews.md).
 
 | Property | Response type | Stored constraint |
 |---|---|---|
 | `Id` | `Guid` | Non-null UUID primary key. |
 | `Name` | `string` | Non-null; maximum 200 characters; not unique. |
 | `Description` | `string?` | Nullable; maximum 2000 characters. |
-| `CoverImageUrl` | `string?` | Nullable; maximum 500 characters; no URL-format validation. |
 | `CreatedAt` | `DateTime` | Non-null timestamp with time zone; creation uses UTC. |
 
-The [entity](../../src/Unrolld.Data/Entities/GameSystem.cs) and [model snapshot](../../src/Unrolld.Data/Migrations/AppDbContextModelSnapshot.cs) supply these constraints.
-The mapper does not add derived catalog fields.
+### File fields
+
+Both reads return nullable UUID properties `logoId` and `artworkId` from the game system's current slots. Return explicit `null` for an empty slot.
+Catalog detail also returns `attachments`. Return `[]` if the system has no PDFs. Do not include `attachments` in list items.
+Use a detail response shape that adds the array. Do not add it to the shared list item shape.
+Each PDF entry returns `id`, `fileName`, `size`, and `extension`. Only Moderators and Admins receive `uploaderId`.
+Project the picture IDs with the catalog data. Read the bounded PDF list for the selected system only.
+[SDD 0018](0018-file-uploads.md#discovery-responses) defines PDF ordering, access, and file downloads.
 
 ## Contracts and access control
 
@@ -77,12 +82,10 @@ The mapper does not add derived catalog fields.
 | Method and route | Request | Success | Missing resource |
 |---|---|---|---|
 | `GET /api/game-systems` | `[FromQuery] GameSystemQueryRequest`. | 200; `PagedResponse<GameSystemResponse>`. | An empty result is 200, not 404. |
-| `GET /api/game-systems/{id:guid}` | GUID path value. | 200; `GameSystemResponse`. | 404 from `NotFound()`. |
+| `GET /api/game-systems/{id:guid}` | GUID path value. | 200; detail response with `attachments`. | 404 from `NotFound()`. |
 
 Both actions pass the supplied `CancellationToken` to the service.
-`GetByIdAsync` uses `FindAsync([id], ct)`.
-Malformed path values cannot match the `{id:guid}` route constraint.
-No live routing test was performed.
+The detail read requires an active system. Malformed path values cannot match `{id:guid}`.
 
 ### Catalog query fields
 
@@ -98,7 +101,7 @@ Current `Name` has no length validator and no `NoNullByte` attribute.
 The target rejects NUL in `Name` and other query text before provider execution.
 The 200-character stored-name limit does not restrict search input because the search value is not stored.
 Mapped write-field validation remains in the [Management SDD](0004-game-system-management.md#request-fields).
-The service does not search `Description` or `CoverImageUrl`.
+The service does not search `Description` or file metadata.
 A blank `SortBy` selects `Name Asc`.
 An explicit `SortBy` is not trimmed.
 Explicit primary sorting supports both directions.
@@ -149,7 +152,7 @@ The [shared list query SDD](0009-shared-list-queries.md) owns the common impleme
 
 The controller applies `[Authorize(Policy = AppPolicies.RequireUser)]` to both read actions.
 [AuthorizationExtensions](../../src/Unrolld.Api/Extensions/AuthorizationExtensions.cs) accepts `Admin`, `Moderator`, and `User` for this policy.
-The service applies no ownership or extra role restriction.
+The service applies no ownership or extra role restriction to active catalog reads. The caller's role controls only the PDF uploader field.
 
 | Condition | Target contract |
 |---|---|
@@ -177,14 +180,11 @@ Uniform serialization and problem content types remain implementation and full H
 
 ## Migration and rollout
 
-The existing catalog schema supports the target reads without a migration.
-The [Management SDD](0004-game-system-management.md) records existing migrations and mapped field limits.
-Routes, valid query parameters, defaults, and response fields remain unchanged.
+The [file uploads migration](0018-file-uploads.md#migration-and-rollout) adds the picture references and drops `CoverImageUrl`. Do not backfill the old column.
+Routes, valid query parameters, and defaults remain unchanged. Clients use the picture IDs in place of the old cover field.
 NUL and invalid-enum rejection tighten invalid-input handling; clients must correct invalid requests.
 No snapshot transaction, cursor contract, collation migration, or search index is added.
 Shared validation, error, and logging changes require an application rollout after approval.
-Catalog staff-only write rollout does not change ordinary-User discovery.
-Startup migrations remain under TECH-14; no separate migration step is introduced.
 This revision does not start the application, apply migrations, access PostgreSQL, or run tests.
 
 ## Requirements coverage and verification
@@ -210,6 +210,11 @@ Source test files:
 | US-GSD-AC-09 | `GetAllAsync_WhenNoData_ReturnsEmptyEnvelope`, `ToPagedResponseAsync_OnPageBeyondLast_ReturnsEmptyItemsWithTotalCount`, `TotalPages_OnVariousCounts_RoundsUpToFullPages`, and `HasNextAndPreviousPage_OnPagePosition_ReflectNeighbouringPages`. |
 | US-GSD-AC-10 | `ToPagedResponseAsync_OnUnknownSortBy_ThrowsBusinessValidationException` and `ToPagedResponseAsync_OnPageOffsetOverflow_ThrowsBusinessValidationException`. |
 
+| PRD criterion | Design section | Planned file API verification |
+|---|---|---|
+| US-GSD-AC-03 | [File fields](#file-fields). | Check list items for populated and null picture IDs. Check that `attachments` and the old cover field are absent. |
+| US-GSD-AC-05 | [File fields](#file-fields). | Check detail with and without uploads. Check current IDs, an empty PDF array, PDF metadata, and uploader visibility for each role. |
+
 Service and query-helper tests use EF InMemory.
 Controller tests directly call controllers with mocked services.
 They do not verify live HTTP authorization, query binding, model validation, routing, or serialization.
@@ -231,9 +236,10 @@ No test result in this document represents a new execution.
 
 This sequence defines future work. Document approval does not authorize implementation now.
 
-1. Retain `RequireUser`, response fields, detail lookup, and existing sort maps.
+1. Retain `RequireUser`, active-only reads, and the existing sort maps.
 2. Add NUL checks to catalog query text and enum validation to the shared request boundary.
 3. Keep lowercase substring matching and current blank-input and no-trim rules.
 4. Keep separate count and page reads with ascending ID ties.
 5. Integrate shared Problem Details changes.
-6. Roll out validation changes without promising snapshot traversal or universal provider equivalence.
+6. Add picture IDs to both reads and PDF metadata to detail after the file schema is available.
+7. Verify the discovery contract with the redesigned file API.

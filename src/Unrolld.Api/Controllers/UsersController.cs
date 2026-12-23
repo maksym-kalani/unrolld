@@ -15,10 +15,9 @@ public class UsersController(IUsersService service) : ControllerBase
 {
     [HttpGet]
     [TypeFilter(typeof(OrdinaryUserQueryFilter))]
-    public async Task<ActionResult<PagedResponse<UserResponse>>> Query([FromQuery] UserQueryRequest request, CancellationToken ct)
-    {
-        return await service.QueryAsync(request, ct);
-    }
+    [PrivateNoStore]
+    public async Task<ActionResult<PagedResponse<UserResponse>>> Query([FromQuery] UserQueryRequest request, CancellationToken ct) =>
+        await service.QueryAsync(request, ct);
 
     [HttpGet("staff")]
     [Authorize(Policy = AppPolicies.RequireModerator)]

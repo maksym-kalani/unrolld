@@ -1,5 +1,6 @@
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.GameSystem;
+using Unrolld.Business.Models.StoredFiles;
 
 namespace Unrolld.Business.Interfaces;
 
@@ -18,12 +19,12 @@ public interface IGameSystemService
     Task<PagedResponse<GameSystemResponse>> QueryAsync(GameSystemQueryRequest request, CancellationToken ct = default);
 
     /// <summary>
-    /// Retrieves an active game system by its ID.
+    /// Retrieves active game-system detail and visible PDF metadata.
     /// </summary>
     /// <param name="id">The game-system ID.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>The active game system, or null when it is deleted or missing.</returns>
-    Task<GameSystemResponse?> GetByIdAsync(Guid id, CancellationToken ct = default);
+    Task<GameSystemDetailResponse?> GetByIdAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>
     /// Creates a game system with a new ID and creation time.
@@ -34,7 +35,7 @@ public interface IGameSystemService
     Task<GameSystemResponse> CreateAsync(CreateGameSystemRequest request, CancellationToken ct = default);
 
     /// <summary>
-    /// Replaces an active game system's name, description, and cover-image URL.
+    /// Replaces an active game system's name and description.
     /// </summary>
     /// <param name="id">The game-system ID.</param>
     /// <param name="request">The replacement game-system details.</param>
@@ -57,4 +58,40 @@ public interface IGameSystemService
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>True when restored; false when already active or missing.</returns>
     Task<bool> RestoreAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>Sets a catalog picture with a new ID.</summary>
+    /// <param name="gameSystemId">The active game system ID.</param>
+    /// <param name="slot">The catalog picture slot.</param>
+    /// <param name="fileName">The supplied file name.</param>
+    /// <param name="mediaType">The declared media type.</param>
+    /// <param name="content">The picture content.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The new picture ID and whether the slot was empty.</returns>
+    Task<(StoredFilePictureResponse Picture, bool Created)> SetCatalogPictureAsync(Guid gameSystemId,
+        StoredFileCatalogPictureSlot slot, string fileName, string mediaType, Stream content,
+        CancellationToken ct = default);
+
+    /// <summary>Removes a catalog picture from its slot.</summary>
+    /// <param name="gameSystemId">The active game system ID.</param>
+    /// <param name="slot">The catalog picture slot.</param>
+    /// <param name="ct">The cancellation token.</param>
+    Task RemoveCatalogPictureAsync(Guid gameSystemId, StoredFileCatalogPictureSlot slot,
+        CancellationToken ct = default);
+
+    /// <summary>Adds a PDF up to the catalog limit or replaces it at the same ID.</summary>
+    /// <param name="gameSystemId">The active game system ID.</param>
+    /// <param name="fileId">The ID of the PDF to replace, or null to add a PDF.</param>
+    /// <param name="fileName">The supplied file name.</param>
+    /// <param name="mediaType">The declared media type.</param>
+    /// <param name="content">The PDF content.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The PDF metadata with the current uploader ID.</returns>
+    Task<StoredFileAttachmentResponse> WriteAttachmentAsync(Guid gameSystemId, Guid? fileId,
+        string fileName, string mediaType, Stream content, CancellationToken ct = default);
+
+    /// <summary>Removes a PDF from its active game system.</summary>
+    /// <param name="gameSystemId">The active game system ID.</param>
+    /// <param name="fileId">The PDF ID.</param>
+    /// <param name="ct">The cancellation token.</param>
+    Task RemoveAttachmentAsync(Guid gameSystemId, Guid fileId, CancellationToken ct = default);
 }

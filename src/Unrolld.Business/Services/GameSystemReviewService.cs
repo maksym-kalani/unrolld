@@ -38,7 +38,7 @@ public class GameSystemReviewService(AppDbContext context, IAuthContext authCont
     {
         RequestValidationHelper.Validate(request);
         var authorId = authContext.GetUserIdOrThrow();
-        var parent = await GetParentAsync(gameSystemId, ct);
+        await GameSystemTrackingHelper.TrackForWriteAsync(context, gameSystemId, ct);
         var now = DateTime.UtcNow;
         var review = new GameSystemReview
         {
@@ -50,7 +50,6 @@ public class GameSystemReviewService(AppDbContext context, IAuthContext authCont
             CreatedAt = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond)),
         };
         context.GameSystemReviews.Add(review);
-        MarkParentForConcurrencyCheck(parent);
         await context.SaveChangesAsync(ct);
         return review.ToResponse();
     }
@@ -61,7 +60,7 @@ public class GameSystemReviewService(AppDbContext context, IAuthContext authCont
     {
         RequestValidationHelper.Validate(request);
         var authorId = authContext.GetUserIdOrThrow();
-        var parent = await GetParentAsync(gameSystemId, ct);
+        await GameSystemTrackingHelper.TrackForWriteAsync(context, gameSystemId, ct);
         var review = await GetReviewAsync(gameSystemId, reviewId, ct);
         if (review.AuthorId != authorId)
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
@@ -69,7 +68,6 @@ public class GameSystemReviewService(AppDbContext context, IAuthContext authCont
         review.Text = request.Text;
         context.Entry(review).Property(item => item.Rating).IsModified = true;
         context.Entry(review).Property(item => item.Text).IsModified = true;
-        MarkParentForConcurrencyCheck(parent);
         await context.SaveChangesAsync(ct);
         return review.ToResponse();
     }
@@ -78,23 +76,15 @@ public class GameSystemReviewService(AppDbContext context, IAuthContext authCont
     public async Task DeleteAsync(Guid gameSystemId, Guid reviewId, CancellationToken ct = default)
     {
         var actorId = authContext.GetUserIdOrThrow();
-        var parent = await GetParentAsync(gameSystemId, ct);
+        await GameSystemTrackingHelper.TrackForWriteAsync(context, gameSystemId, ct);
         var review = await GetReviewAsync(gameSystemId, reviewId, ct);
         if (review.AuthorId != actorId && !await authContext.IsAuthorizedAsync(AppPolicies.RequireModerator))
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
         context.GameSystemReviews.Remove(review);
-        MarkParentForConcurrencyCheck(parent);
         await context.SaveChangesAsync(ct);
     }
-
-    private async Task<GameSystem> GetParentAsync(Guid gameSystemId, CancellationToken ct) =>
-        await context.GameSystems.SingleOrDefaultAsync(system => system.Id == gameSystemId, ct)
-        ?? throw new NotFoundException(StringConstants.GameSystemNotFound);
 
     private async Task<GameSystemReview> GetReviewAsync(Guid gameSystemId, Guid reviewId, CancellationToken ct) =>
         await context.GameSystemReviews.SingleOrDefaultAsync(review => review.Id == reviewId && review.GameSystemId == gameSystemId, ct)
         ?? throw new NotFoundException(StringConstants.GameSystemReviewNotFound);
-
-    private void MarkParentForConcurrencyCheck(GameSystem parent) =>
-        context.Entry(parent).Property(system => system.DeletedAt).IsModified = true;
 }

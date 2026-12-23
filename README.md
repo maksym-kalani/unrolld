@@ -54,7 +54,7 @@ Create a new migration:
 dotnet ef migrations add MigrationName --project src/Unrolld.Data --startup-project src/Unrolld.Api
 ```
 
-Migrations are applied automatically when the API starts.
+The API applies migrations at startup. Use the artwork upload route for new cover images. Back up PostgreSQL and the file volume together.
 
 ## Production environment variables
 
@@ -62,3 +62,4 @@ Migrations are applied automatically when the API starts.
 |----------|-------------|---------|
 | `ConnectionStrings__DefaultConnection` | PostgreSQL connection string | `Host=db;Port=5432;Database=app;Username=api;Password=secret` |
 | `Jwt__Key` | JWT signing key (min 32 bytes, must not contain "dev-key") | |
+| `FileStorage__RootPath` | Required absolute path to a private, writable, persistent directory outside the web root. | `/var/lib/unrolld/files` |

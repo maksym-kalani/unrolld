@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using Unrolld.Business.Interfaces;
@@ -14,7 +15,10 @@ public class GameSystemsControllerTests
 
     public GameSystemsControllerTests()
     {
-        sut = new GameSystemsController(_service);
+        sut = new GameSystemsController(_service)
+        {
+            ControllerContext = new() { HttpContext = new DefaultHttpContext() },
+        };
     }
 
     [Fact]
@@ -44,7 +48,7 @@ public class GameSystemsControllerTests
     {
         // Arrange
         var id = Guid.NewGuid();
-        var expected = new GameSystemResponse { Id = id, Name = "D&D 5e" };
+        var expected = new GameSystemDetailResponse { Id = id, Name = "D&D 5e" };
         _service.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(expected);
 
         // Act
@@ -59,7 +63,7 @@ public class GameSystemsControllerTests
     {
         // Arrange
         _service.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns((GameSystemResponse?)null);
+            .Returns((GameSystemDetailResponse?)null);
 
         // Act
         var result = await sut.GetById(Guid.NewGuid(), default);

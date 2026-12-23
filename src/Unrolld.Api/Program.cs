@@ -18,6 +18,7 @@ builder.Services.AddSwaggerWithJwt();
 
 var app = builder.Build();
 
+app.ValidateFileStorage();
 app.ApplyMigrations();
 app.UseAppMiddleware();
 app.UseDeveloperStubUi();

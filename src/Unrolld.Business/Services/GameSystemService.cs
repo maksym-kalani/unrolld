@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.Extensions.Logging;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
@@ -9,13 +10,15 @@ using Unrolld.Business.Mappers;
 using Unrolld.Business.Models.Auth;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.GameSystem;
+using Unrolld.Business.Models.StoredFiles;
 using Unrolld.Data;
 using Unrolld.Data.Configurations;
 using Unrolld.Data.Entities;
 
 namespace Unrolld.Business.Services;
 
-public class GameSystemService(AppDbContext context, IAuthContext authContext, ILogger<GameSystemService> logger) : IGameSystemService
+public class GameSystemService(AppDbContext context, IAuthContext authContext, IStoredFileService files,
+    ILogger<GameSystemService> logger) : IGameSystemService
 {
     private static readonly SortMap<GameSystem> SortMap =
         new SortMap<GameSystem>(nameof(GameSystem.Name), SortDirection.Asc, g => g.Id)
@@ -72,7 +75,7 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
     }
 
     /// <inheritdoc />
-    public async Task<GameSystemResponse?> GetByIdAsync(Guid id, CancellationToken ct = default)
+    public async Task<GameSystemDetailResponse?> GetByIdAsync(Guid id, CancellationToken ct = default)
     {
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Retrieving game system {Id}", id);
@@ -87,7 +90,14 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
             return null;
         }
 
-        var response = projection.Entity.ToResponse();
+        var staff = await authContext.IsAuthorizedAsync(AppPolicies.RequireModerator);
+        var attachments = await context.StoredFiles.AsNoTracking()
+            .Where(file => file.Kind == StoredFileKind.Attachment && file.GameSystemId == id)
+            .OrderByDescending(file => file.CreatedAt).ThenBy(file => file.Id)
+            .Select(file => StoredFileMapper.ToAttachmentResponse(file.Id, file.FileName, file.Size,
+                staff ? file.UploaderId : null))
+            .ToListAsync(ct);
+        var response = projection.Entity.ToDetailResponse(attachments);
         response.RatingSummary = new GameSystemRatingSummary
         {
             AverageRating = projection.AverageRating,
@@ -170,7 +180,6 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
             Id = Guid.NewGuid(),
             Name = request.Name,
             Description = request.Description,
-            CoverImageUrl = request.CoverImageUrl,
             CreatedAt = DateTime.UtcNow,
         };
         context.GameSystems.Add(entity);
@@ -196,7 +205,6 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
 
         existing.Name = request.Name;
         existing.Description = request.Description;
-        existing.CoverImageUrl = request.CoverImageUrl;
 
         await context.SaveChangesAsync(ct);
         if (logger.IsEnabled(LogLevel.Debug))
@@ -236,6 +244,50 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         await context.SaveChangesAsync(ct);
         logger.LogDebug("Restored game system {Id}", id);
         return true;
+    }
+
+    /// <inheritdoc />
+    public Task<(StoredFilePictureResponse Picture, bool Created)> SetCatalogPictureAsync(Guid gameSystemId,
+        StoredFileCatalogPictureSlot slot, string fileName, string mediaType, Stream content, CancellationToken ct = default) =>
+        files.SavePictureAsync(token => LockPictureSlotAsync(gameSystemId, slot, token), authContext.GetUserIdOrThrow(),
+            StoredFileLimits.CatalogPictureBytes, fileName, mediaType, content, ct);
+
+    /// <inheritdoc />
+    public Task RemoveCatalogPictureAsync(Guid gameSystemId, StoredFileCatalogPictureSlot slot,
+        CancellationToken ct = default) =>
+        files.DeletePictureAsync(token => LockPictureSlotAsync(gameSystemId, slot, token), ct);
+
+    /// <inheritdoc />
+    public Task<StoredFileAttachmentResponse> WriteAttachmentAsync(Guid gameSystemId, Guid? fileId,
+        string fileName, string mediaType, Stream content, CancellationToken ct = default) =>
+        files.SaveAttachmentAsync(gameSystemId, fileId, token => PrepareAttachmentWriteAsync(gameSystemId, fileId, token),
+            authContext.GetUserIdOrThrow(), fileName, mediaType, content, ct);
+
+    /// <inheritdoc />
+    public Task RemoveAttachmentAsync(Guid gameSystemId, Guid fileId, CancellationToken ct = default) =>
+        files.DeleteAttachmentAsync(gameSystemId, fileId,
+            token => GameSystemTrackingHelper.TrackForWriteAsync(context, gameSystemId, token), ct);
+
+    private async Task<PropertyEntry> LockPictureSlotAsync(Guid gameSystemId, StoredFileCatalogPictureSlot slot,
+        CancellationToken ct)
+    {
+        var system = await GameSystemTrackingHelper.TrackForWriteAsync(context, gameSystemId, ct);
+        var entry = context.Entry(system);
+        var picture = slot == StoredFileCatalogPictureSlot.Logo
+            ? entry.Property(x => x.LogoId) : entry.Property(x => x.ArtworkId);
+        await context.SaveChangesAsync(ct);
+        var current = await entry.GetDatabaseValuesAsync(ct);
+        if (current is null || current.GetValue<Guid?>(picture.Metadata.Name) != picture.CurrentValue)
+            throw new ConflictException(StringConstants.StoredFileChangedConcurrently);
+        return picture;
+    }
+
+    private async Task PrepareAttachmentWriteAsync(Guid gameSystemId, Guid? fileId, CancellationToken ct)
+    {
+        await GameSystemTrackingHelper.TrackForWriteAsync(context, gameSystemId, ct);
+        if (fileId is null && await context.StoredFiles.CountAsync(file => file.GameSystemId == gameSystemId, ct)
+            >= StoredFileLimits.AttachmentsPerSystem)
+            throw new ConflictException(StringConstants.StoredFileAttachmentCapReached);
     }
 }
 

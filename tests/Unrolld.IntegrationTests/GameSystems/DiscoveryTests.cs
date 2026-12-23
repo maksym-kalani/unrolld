@@ -47,13 +47,74 @@ public sealed class DiscoveryTests : IntegrationTestBase
             await HttpAssert.ProblemAsync(detail, status);
             return;
         }
-        var item = await detail.Content.ReadFromJsonAsync<GameSystemResponse>();
+        var item = await detail.Content.ReadFromJsonAsync<GameSystemDetailResponse>();
         Assert.NotNull(item);
         Assert.Equal(rows[0].Id, item.Id);
         Assert.Equal(rows[0].Name, item.Name);
         Assert.Equal(rows[0].Description, item.Description);
-        Assert.Equal(rows[0].CoverImageUrl, item.CoverImageUrl);
         Assert.Equal(rows[0].CreatedAt, item.CreatedAt);
+        Assert.Empty(item.Attachments);
+        using var listJson = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+        using var detailJson = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
+        var listed = Assert.Single(listJson.RootElement.GetProperty("items").EnumerateArray());
+        string[] listFields = ["artworkId", "createdAt", "description", "id", "logoId", "name", "ratingSummary"];
+        string[] detailFields = ["artworkId", "attachments", "createdAt", "description", "id", "logoId", "name", "ratingSummary"];
+        Assert.Equal(listFields, listed.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(detailFields, detailJson.RootElement.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal));
+        Assert.Empty(detailJson.RootElement.GetProperty("attachments").EnumerateArray());
+        foreach (var result in new[] { listed, detailJson.RootElement })
+        {
+            Assert.Equal(JsonValueKind.Null, result.GetProperty("logoId").ValueKind);
+            Assert.Equal(JsonValueKind.Null, result.GetProperty("artworkId").ValueKind);
+        }
+        Assert.True(list.Headers.CacheControl?.Private);
+        Assert.True(list.Headers.CacheControl?.NoStore);
+    }
+
+    [Fact]
+    public async Task Get_OnAttachmentsForMultipleSystems_OrdersOnlyTheSelectedSystemsPdfs()
+    {
+        // Arrange
+        var systems = await SeedAsync(["selected", "other"]);
+        var actor = await Environment.CreateActorAsync("Moderator");
+        var older = DateTime.UnixEpoch;
+        var newer = older.AddDays(1);
+        Guid[] expectedIds =
+        [
+            Guid.Parse("00000000-0000-0000-0000-000000000002"),
+            Guid.Parse("00000000-0000-0000-0000-000000000003"),
+            Guid.Parse("00000000-0000-0000-0000-000000000001"),
+        ];
+        await using (var db = Environment.CreateDbContext())
+        {
+            db.StoredFiles.AddRange(
+                Attachment(expectedIds[2], systems[0].Id, older),
+                Attachment(expectedIds[1], systems[0].Id, newer),
+                Attachment(expectedIds[0], systems[0].Id, newer),
+                Attachment(Guid.NewGuid(), systems[1].Id, newer));
+            await db.SaveChangesAsync();
+        }
+        using var client = await Environment.CreateAuthenticatedClientAsync("User");
+
+        // Act
+        var detail = await client.GetFromJsonAsync<GameSystemDetailResponse>($"/api/game-systems/{systems[0].Id}");
+
+        // Assert
+        Assert.NotNull(detail);
+        Assert.Equal(expectedIds, detail.Attachments.Select(x => x.Id));
+
+        StoredFile Attachment(Guid id, Guid systemId, DateTime createdAt) => new()
+        {
+            Id = id,
+            Kind = StoredFileKind.Attachment,
+            GameSystemId = systemId,
+            UploaderId = actor.Id,
+            BlobKey = Guid.NewGuid(),
+            FileName = "sheet.pdf",
+            MediaType = "application/pdf",
+            Size = 20,
+            CreatedAt = createdAt,
+        };
     }
 
     [Theory]

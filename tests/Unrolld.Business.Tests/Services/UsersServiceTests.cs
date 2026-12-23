@@ -23,7 +23,8 @@ public sealed class UsersServiceTests
     public UsersServiceTests()
     {
         var context = Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>());
-        sut = new UsersService(context, userManager, authContext, Substitute.For<ILogger<UsersService>>());
+        sut = new UsersService(context, userManager, authContext,
+            Substitute.For<IStoredFileService>(), Substitute.For<ILogger<UsersService>>());
     }
 
     public static TheoryData<string?, string?> InvalidFilters => new()

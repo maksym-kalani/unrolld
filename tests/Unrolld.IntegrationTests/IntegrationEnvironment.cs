@@ -21,6 +21,7 @@ internal sealed class IntegrationEnvironment : IAsyncDisposable
     private ApiFactory? _factory;
     private PostgresRun? _postgres;
     private string? _keyDirectory;
+    private string? _fileDirectory;
 
     public Dictionary<string, string?> Settings { get; } = new()
     {
@@ -56,6 +57,10 @@ internal sealed class IntegrationEnvironment : IAsyncDisposable
             _keyDirectory = Path.Combine(_postgres.RootDirectory, _databaseName);
             if (OperatingSystem.IsWindows())
                 throw new PlatformNotSupportedException("Integration tests require Linux.");
+            _fileDirectory = Path.Combine(_postgres.RootDirectory, _databaseName + "-files");
+            Directory.CreateDirectory(_fileDirectory,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Settings["FileStorage:RootPath"] = _fileDirectory;
             Directory.CreateDirectory(_keyDirectory,
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             Settings["ConnectionStrings:DefaultConnection"] = _postgres.ConnectionString(_databaseName);
@@ -255,6 +260,19 @@ internal sealed class IntegrationEnvironment : IAsyncDisposable
             {
                 Directory.Delete(_keyDirectory, recursive: true);
                 _keyDirectory = null;
+            }
+        }
+        catch (Exception exception)
+        {
+            failures.Add(exception);
+        }
+
+        try
+        {
+            if (_fileDirectory is not null && Directory.Exists(_fileDirectory))
+            {
+                Directory.Delete(_fileDirectory, recursive: true);
+                _fileDirectory = null;
             }
         }
         catch (Exception exception)

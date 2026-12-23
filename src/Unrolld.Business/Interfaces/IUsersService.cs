@@ -1,4 +1,5 @@
 using Unrolld.Business.Models.Common;
+using Unrolld.Business.Models.StoredFiles;
 using Unrolld.Business.Models.Users;
 
 namespace Unrolld.Business.Interfaces;
@@ -10,7 +11,7 @@ public interface IUsersService
 {
     /// <summary>
     /// Lists visible accounts using username search and public paging controls.
-    /// Returns account ID, username, creation time, and role names only.
+    /// Returns the account details allowed in ordinary discovery.
     /// </summary>
     /// <param name="request">The account ID, search, sort order, and page selection.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
@@ -24,6 +25,19 @@ public interface IUsersService
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>The selected account page and pagination data.</returns>
     Task<PagedResponse<StaffUserResponse>> QueryStaffAsync(StaffUserQueryRequest request, CancellationToken ct = default);
+
+    /// <summary>Sets the authenticated account's profile picture with a new ID.</summary>
+    /// <param name="fileName">The supplied file name.</param>
+    /// <param name="mediaType">The declared media type.</param>
+    /// <param name="content">The picture content.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The new picture ID and whether the slot was empty.</returns>
+    Task<(StoredFilePictureResponse Picture, bool Created)> SetProfilePictureAsync(string fileName,
+        string mediaType, Stream content, CancellationToken ct = default);
+
+    /// <summary>Removes the authenticated account's profile picture.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    Task RemoveProfilePictureAsync(CancellationToken ct = default);
 
     /// <summary>
     /// Marks another account as deleted and replaces its identity details.

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.Extensions.Logging;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
@@ -8,6 +9,7 @@ using Unrolld.Business.Interfaces;
 using Unrolld.Business.Mappers;
 using Unrolld.Business.Models.Auth;
 using Unrolld.Business.Models.Common;
+using Unrolld.Business.Models.StoredFiles;
 using Unrolld.Business.Models.Users;
 using Unrolld.Data;
 using Unrolld.Data.Entities;
@@ -18,6 +20,7 @@ public class UsersService(
     AppDbContext dbContext,
     UserManager<AppUser> userManager,
     IAuthContext authContext,
+    IStoredFileService files,
     ILogger<UsersService> logger) : IUsersService
 {
     private static readonly SortMap<AppUser> DirectorySortMap =
@@ -43,9 +46,7 @@ public class UsersService(
             RequestValidationHelper.ValidateId(id);
 
         var now = DateTime.UtcNow;
-        var query = dbContext.Users.AsNoTracking()
-            .Where(u => u.DeletedAt == null)
-            .Where(u => !dbContext.UserBans.Active(now).Any(b => b.UserId == u.Id));
+        var query = dbContext.VisibleDirectoryUsers(now).AsNoTracking();
         if (request.Id is { } accountId)
             query = query.Where(u => u.Id == accountId);
         if (PostgresLikePattern.ForLiteralSubstring(request.Search) is { } pattern)
@@ -57,6 +58,7 @@ public class UsersService(
                 Id = u.Id,
                 UserName = u.UserName ?? string.Empty,
                 CreatedAt = u.CreatedAt,
+                ProfilePictureId = u.ProfilePictureId,
                 Roles = u.UserRoles.Select(ur => ur.Role.Name!).ToList()
             },
             projection => projection.ToDirectoryResponse(), ct);
@@ -116,6 +118,31 @@ public class UsersService(
         || string.Equals(sortBy, "IsDeleted", StringComparison.OrdinalIgnoreCase);
 
     /// <inheritdoc />
+    public Task<(StoredFilePictureResponse Picture, bool Created)> SetProfilePictureAsync(string fileName,
+        string mediaType, Stream content, CancellationToken ct = default)
+    {
+        var accountId = authContext.GetUserIdOrThrow();
+        return files.SavePictureAsync(token => LockProfilePictureAsync(accountId, token), accountId,
+            StoredFileLimits.ProfilePictureBytes, fileName, mediaType, content, ct);
+    }
+
+    /// <inheritdoc />
+    public Task RemoveProfilePictureAsync(CancellationToken ct = default)
+    {
+        var accountId = authContext.GetUserIdOrThrow();
+        return files.DeletePictureAsync(token => LockProfilePictureAsync(accountId, token), ct);
+    }
+
+    private async Task<PropertyEntry> LockProfilePictureAsync(string accountId, CancellationToken ct)
+    {
+        var account = await dbContext.Users.SingleOrDefaultAsync(x => x.Id == accountId && x.DeletedAt == null, ct)
+            ?? throw new NotFoundException(StringConstants.AccountNotFound);
+        account.ConcurrencyStamp = Guid.NewGuid().ToString();
+        await dbContext.SaveChangesAsync(ct);
+        return dbContext.Entry(account).Property(x => x.ProfilePictureId);
+    }
+
+    /// <inheritdoc />
     public async Task DeleteAsync(string id, CancellationToken ct = default)
     {
         RequestValidationHelper.ValidateId(id);
@@ -151,8 +178,14 @@ public class UsersService(
         await EnsureSucceededAsync(await userManager.UpdateAsync(user));
 
         await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id, ct);
+        var picture = user.ProfilePictureId is null ? null
+            : await files.RetirePictureAsync(dbContext.Entry(user).Property(x => x.ProfilePictureId), ct);
+        if (picture is not null)
+            await dbContext.SaveChangesAsync(ct);
 
         await transaction.CommitAsync(ct);
+        if (picture is { } retired)
+            files.CleanUpBlob(retired.BlobKey, retired.FileId);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Deleted user {UserId}", id);
     }
@@ -161,6 +194,9 @@ public class UsersService(
     {
         if (result.Succeeded)
             return Task.CompletedTask;
+
+        if (result.Errors.Any(error => error.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure)))
+            throw new ConflictException(StringConstants.AccountChangedConcurrently);
 
         throw new BusinessValidationException(string.Join(", ", result.Errors.Select(e => e.Description)));
     }

@@ -14,7 +14,4 @@ public class UpdateGameSystemRequest
     [NoNullByte]
     public string? Description { get; set; }
 
-    [MaxLength(500)]
-    [NoNullByte]
-    public string? CoverImageUrl { get; set; }
 }
