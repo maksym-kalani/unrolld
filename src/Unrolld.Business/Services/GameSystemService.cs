@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Unrolld.Business.Constants;
@@ -28,6 +29,10 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         var includeDeletionTime = request.State != GameSystemState.Active;
         if (includeDeletionTime && !await authContext.IsAuthorizedAsync(AppPolicies.RequireModerator))
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
+        if (includeDeletionTime && IsRatingSort(request.SortBy))
+            throw new BusinessValidationException(StringConstants.UnsupportedSortField.Format(
+                request.SortBy,
+                string.Join(", ", SortMap.SupportedFields)));
 
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Retrieving game systems page {Page} size {PageSize}", request.Page, request.PageSize);
@@ -40,7 +45,27 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         if (PostgresLikePattern.ForLiteralSubstring(request.Name) is { } pattern)
             query = query.Where(g => EF.Functions.ILike(g.Name, pattern, PostgresLikePattern.EscapeCharacter));
 
-        var result = await query.ToPagedResponseAsync(request, SortMap, e => e.ToResponse(includeDeletionTime), ct);
+        var result = IsRatingSort(request.SortBy)
+            ? await QueryByRatingAsync(query, request, ct)
+            : await query.ToPagedResponseAsync(
+            request,
+            SortMap,
+            RatingProjection(),
+            projection =>
+            {
+                var response = projection.Entity.ToResponse(includeDeletionTime);
+                if (projection.Entity.DeletedAt is null)
+                {
+                    response.RatingSummary = new GameSystemRatingSummary
+                    {
+                        AverageRating = projection.AverageRating,
+                        RatingCount = projection.RatingCount,
+                    };
+                }
+
+                return response;
+            },
+            ct);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Retrieved {Count} of {Total} game systems", result.Items.Count, result.TotalCount);
         return result;
@@ -51,11 +76,90 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
     {
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Retrieving game system {Id}", id);
-        var entity = await context.GameSystems.AsNoTracking().SingleOrDefaultAsync(g => g.Id == id, ct);
-        if (entity is null && logger.IsEnabled(LogLevel.Debug))
-            logger.LogDebug("Game system {Id} not found", id);
-        return entity?.ToResponse();
+        var projection = await context.GameSystems.AsNoTracking()
+            .Where(g => g.Id == id)
+            .Select(RatingProjection())
+            .SingleOrDefaultAsync(ct);
+        if (projection is null)
+        {
+            if (logger.IsEnabled(LogLevel.Debug))
+                logger.LogDebug("Game system {Id} not found", id);
+            return null;
+        }
+
+        var response = projection.Entity.ToResponse();
+        response.RatingSummary = new GameSystemRatingSummary
+        {
+            AverageRating = projection.AverageRating,
+            RatingCount = projection.RatingCount,
+        };
+        return response;
     }
+
+    private async Task<PagedResponse<GameSystemResponse>> QueryByRatingAsync(
+        IQueryable<GameSystem> query,
+        GameSystemQueryRequest request,
+        CancellationToken ct)
+    {
+        var totalCount = await query.CountAsync(ct);
+        var offset = (long)(request.Page - 1) * request.PageSize;
+        if (offset > int.MaxValue)
+            throw new BusinessValidationException(StringConstants.PageTooLarge);
+
+        var projected = query.Select(RatingProjection());
+        var descending = request.SortDirection == SortDirection.Desc;
+        IOrderedQueryable<GameSystemRatingProjection> ordered;
+        if (request.SortBy?.Equals(nameof(GameSystemRatingSummary.RatingCount), StringComparison.OrdinalIgnoreCase) == true)
+        {
+            ordered = descending
+                ? projected.OrderByDescending(item => item.RatingCount)
+                : projected.OrderBy(item => item.RatingCount);
+        }
+        else
+        {
+            ordered = projected.OrderBy(item => item.AverageRating == null);
+            ordered = descending
+                ? ordered.ThenByDescending(item => item.AverageRating)
+                : ordered.ThenBy(item => item.AverageRating);
+        }
+
+        var items = await ordered
+            .ThenBy(item => item.Entity.Id)
+            .Skip((int)offset)
+            .Take(request.PageSize)
+            .ToListAsync(ct);
+        return new PagedResponse<GameSystemResponse>
+        {
+            Items = items.Select(projection =>
+            {
+                var response = projection.Entity.ToResponse();
+                response.RatingSummary = new GameSystemRatingSummary
+                {
+                    AverageRating = projection.AverageRating,
+                    RatingCount = projection.RatingCount,
+                };
+                return response;
+            }).ToList(),
+            Page = request.Page,
+            PageSize = request.PageSize,
+            TotalCount = totalCount,
+        };
+    }
+
+    private static bool IsRatingSort(string? sortBy) =>
+        sortBy?.Equals(nameof(GameSystemRatingSummary.RatingCount), StringComparison.OrdinalIgnoreCase) == true
+        || sortBy?.Equals(nameof(GameSystemRatingSummary.AverageRating), StringComparison.OrdinalIgnoreCase) == true;
+
+    private Expression<Func<GameSystem, GameSystemRatingProjection>> RatingProjection() => g => new GameSystemRatingProjection
+    {
+        Entity = g,
+        RatingCount = g.DeletedAt == null ? context.GameSystemReviews.LongCount(r => r.GameSystemId == g.Id) : 0,
+        AverageRating = g.DeletedAt == null && context.GameSystemReviews.Any(r => r.GameSystemId == g.Id)
+            ? (decimal?)Math.Round(context.GameSystemReviews
+                .Where(r => r.GameSystemId == g.Id)
+                .Average(r => (decimal)r.Rating), 1)
+            : null,
+    };
 
     /// <inheritdoc />
     public async Task<GameSystemResponse> CreateAsync(CreateGameSystemRequest request, CancellationToken ct = default)
@@ -133,4 +237,11 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         logger.LogDebug("Restored game system {Id}", id);
         return true;
     }
+}
+
+internal sealed class GameSystemRatingProjection
+{
+    public GameSystem Entity { get; init; } = default!;
+    public decimal? AverageRating { get; init; }
+    public long RatingCount { get; init; }
 }
