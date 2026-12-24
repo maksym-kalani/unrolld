@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
@@ -227,28 +227,75 @@ public class UsersService(
         || string.Equals(sortBy, "IsDeleted", StringComparison.OrdinalIgnoreCase);
 
     /// <inheritdoc />
-    public Task<(StoredFilePictureResponse Picture, bool Created)> SetProfilePictureAsync(string fileName,
+    public async Task<(StoredFilePictureResponse Picture, bool Created)> SetProfilePictureAsync(string fileName,
         string mediaType, Stream content, CancellationToken ct = default)
     {
         var accountId = authContext.GetUserIdOrThrow();
-        return files.SavePictureAsync(token => LockProfilePictureAsync(accountId, token), accountId,
-            StoredFileLimits.ProfilePictureBytes, fileName, mediaType, content, ct);
+        var staged = await files.StageAsync(StoredFileKind.Picture, StoredFileLimits.ProfilePictureBytes,
+            fileName, mediaType, content, ct);
+        IDbContextTransaction? transaction = null;
+        var commitAttempted = false;
+        try
+        {
+            transaction = await dbContext.Database.BeginTransactionAsync(ct);
+            var account = await LockProfilePictureAsync(accountId, ct);
+            var previous = await RetireProfilePictureAsync(account, ct);
+            var picture = staged.ToEntity(StoredFileKind.Picture, accountId);
+            dbContext.StoredFiles.Add(picture);
+            account.ProfilePictureId = picture.Id;
+            await dbContext.SaveChangesAsync(ct);
+            commitAttempted = true;
+            await transaction.CommitAsync(ct);
+            if (previous is not null)
+                files.CleanUpBlob(previous.BlobKey, previous.Id);
+            return (new StoredFilePictureResponse { Id = picture.Id }, previous is null);
+        }
+        catch (Exception ex)
+        {
+            await StoredFileWriteHelper.CleanUpFailedWriteAsync(files, logger, staged.BlobKey,
+                transaction, commitAttempted, ex);
+            if (StoredFileWriteHelper.IsSerializationFailure(ex))
+                throw new ConflictException(StringConstants.StoredFileChangedConcurrently);
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+                await transaction.DisposeAsync();
+        }
     }
 
     /// <inheritdoc />
-    public Task RemoveProfilePictureAsync(CancellationToken ct = default)
+    public async Task RemoveProfilePictureAsync(CancellationToken ct = default)
     {
         var accountId = authContext.GetUserIdOrThrow();
-        return files.DeletePictureAsync(token => LockProfilePictureAsync(accountId, token), ct);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+        var account = await LockProfilePictureAsync(accountId, ct);
+        var picture = await RetireProfilePictureAsync(account, ct)
+            ?? throw new NotFoundException(StringConstants.StoredFileNotFound);
+        await dbContext.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        files.CleanUpBlob(picture.BlobKey, picture.Id);
     }
 
-    private async Task<PropertyEntry> LockProfilePictureAsync(string accountId, CancellationToken ct)
+    private async Task<AppUser> LockProfilePictureAsync(string accountId, CancellationToken ct)
     {
         var account = await dbContext.Users.SingleOrDefaultAsync(x => x.Id == accountId && x.DeletedAt == null, ct)
             ?? throw new NotFoundException(StringConstants.AccountNotFound);
         account.ConcurrencyStamp = Guid.NewGuid().ToString();
         await dbContext.SaveChangesAsync(ct);
-        return dbContext.Entry(account).Property(x => x.ProfilePictureId);
+        return account;
+    }
+
+    private async Task<StoredFile?> RetireProfilePictureAsync(AppUser account, CancellationToken ct)
+    {
+        if (account.ProfilePictureId is not { } pictureId)
+            return null;
+        var picture = await dbContext.StoredFiles.SingleAsync(file => file.Id == pictureId
+            && file.Kind == StoredFileKind.Picture, ct);
+        account.ProfilePictureId = null;
+        dbContext.StoredFiles.Remove(picture);
+        return picture;
     }
 
     /// <inheritdoc />
@@ -288,14 +335,13 @@ public class UsersService(
 
         await dbContext.UserProfileLinks.Where(link => link.UserId == user.Id).ExecuteDeleteAsync(ct);
         await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id, ct);
-        var picture = user.ProfilePictureId is null ? null
-            : await files.RetirePictureAsync(dbContext.Entry(user).Property(x => x.ProfilePictureId), ct);
+        var picture = await RetireProfilePictureAsync(user, ct);
         if (picture is not null)
             await dbContext.SaveChangesAsync(ct);
 
         await transaction.CommitAsync(ct);
         if (picture is { } retired)
-            files.CleanUpBlob(retired.BlobKey, retired.FileId);
+            files.CleanUpBlob(retired.BlobKey, retired.Id);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Deleted user {UserId}", id);
     }

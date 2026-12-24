@@ -21,6 +21,7 @@ public sealed class StoredFileTests : IntegrationTestBase
 {
     private readonly SaveProbe _save = new();
     private readonly QueryProbe _query = new();
+    private readonly CommitProbe _commit = new();
     private string FileRoot => Environment.Settings["FileStorage:RootPath"]!;
 
     /// <inheritdoc />
@@ -28,6 +29,7 @@ public sealed class StoredFileTests : IntegrationTestBase
     {
         Environment.Interceptors.Add(_save);
         Environment.Interceptors.Add(_query);
+        Environment.Interceptors.Add(_commit);
         Environment.Settings[$"Logging:LogLevel:{typeof(RequestLoggingMiddleware).FullName}"] = "Debug";
     }
 
@@ -748,6 +750,95 @@ public sealed class StoredFileTests : IntegrationTestBase
         Assert.Contains(logs, x => x.Message.Contains($"{upload.Headers.Location} responded 200", StringComparison.Ordinal));
         Assert.Contains(logs, x => x.Message.Contains("/api/no-route responded 404", StringComparison.Ordinal));
         Assert.DoesNotContain(logs, x => x.Message.Contains(marker, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("profile", false)]
+    [InlineData("profile", true)]
+    [InlineData("logo", false)]
+    [InlineData("logo", true)]
+    [InlineData("artwork", false)]
+    [InlineData("artwork", true)]
+    [InlineData("attachment", false)]
+    [InlineData("attachment", true)]
+    public async Task Replace_OnUnconfirmedCommit_RetainsBlobsAndPreservesDatabaseOutcome(string target, bool committed)
+    {
+        var actor = await Environment.CreateActorAsync("Moderator");
+        using var staff = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
+        var system = await CreateSystemAsync(staff);
+        var pdf = target == "attachment";
+        var slot = pdf ? "attachments" : target;
+        var route = target == "profile" ? "/api/users/me/pfp" : $"/api/game-systems/{system.Id}/{slot}";
+        var name = pdf ? "file.pdf" : "picture.jpg";
+        var mediaType = pdf ? "application/pdf" : "image/jpeg";
+        var previousBytes = pdf ? Pdf("previous") : Jpeg();
+        var nextBytes = pdf ? Pdf("next") : Jpeg(Jpeg().Length + 100);
+        using var initialForm = Form(previousBytes, name, mediaType);
+        using var initial = await staff.PostAsync(route, initialForm);
+        Assert.Equal(HttpStatusCode.Created, initial.StatusCode);
+        using var initialJson = JsonDocument.Parse(await initial.Content.ReadAsStringAsync());
+        var previousId = initialJson.RootElement.GetProperty("id").GetGuid();
+        await using var before = Environment.CreateDbContext();
+        var previous = await before.StoredFiles.AsNoTracking().SingleAsync();
+        using var form = Form(nextBytes, name, mediaType);
+        _commit.Fail = !committed;
+        _commit.FailAfterCommit = committed;
+
+        using var response = pdf ? await staff.PutAsync($"{route}/{previousId}", form) : await staff.PostAsync(route, form);
+        _commit.Fail = false;
+        _commit.FailAfterCommit = false;
+
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.InternalServerError);
+        await using var db = Environment.CreateDbContext();
+        var current = await db.StoredFiles.AsNoTracking().SingleAsync();
+        if (pdf || !committed)
+            Assert.Equal(previous.CreatedAt, current.CreatedAt);
+        Assert.Equal(pdf || !committed, previousId == current.Id);
+        Assert.Equal(committed, previous.BlobKey != current.BlobKey);
+        Assert.Equal(committed ? nextBytes : previousBytes, await staff.GetByteArrayAsync(DownloadPath(current.Id)));
+        Guid? pictureId = target switch
+        {
+            "profile" => await db.Users.Where(user => user.Id == actor.Id).Select(user => user.ProfilePictureId).SingleAsync(),
+            "logo" => await db.GameSystems.Select(parent => parent.LogoId).SingleAsync(),
+            "artwork" => await db.GameSystems.Select(parent => parent.ArtworkId).SingleAsync(),
+            _ => null,
+        };
+        if (!pdf)
+            Assert.Equal(current.Id, pictureId);
+        Assert.Equal(2, Directory.GetFiles(FileRoot).Length);
+        Assert.True(File.Exists(Path.Combine(FileRoot, previous.BlobKey.ToString("N"))));
+        Assert.DoesNotContain(Directory.GetFiles(FileRoot), path => path.EndsWith(".staging", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("profile")]
+    [InlineData("logo")]
+    [InlineData("artwork")]
+    [InlineData("attachment")]
+    public async Task Remove_OnCommitFailure_PreservesMetadataAndBytes(string target)
+    {
+        using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
+        var system = await CreateSystemAsync(staff);
+        var pdf = target == "attachment";
+        var slot = pdf ? "attachments" : target;
+        var route = target == "profile" ? "/api/users/me/pfp" : $"/api/game-systems/{system.Id}/{slot}";
+        var bytes = pdf ? Pdf("retained") : Jpeg();
+        using var form = Form(bytes, pdf ? "file.pdf" : "picture.jpg", pdf ? "application/pdf" : "image/jpeg");
+        using var initial = await staff.PostAsync(route, form);
+        Assert.Equal(HttpStatusCode.Created, initial.StatusCode);
+        using var json = JsonDocument.Parse(await initial.Content.ReadAsStringAsync());
+        var fileId = json.RootElement.GetProperty("id").GetGuid();
+        var oldPath = Assert.Single(Directory.GetFiles(FileRoot));
+        _commit.Fail = true;
+
+        using var response = await staff.DeleteAsync(pdf ? $"{route}/{fileId}" : route);
+        _commit.Fail = false;
+
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.InternalServerError);
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(fileId, (await db.StoredFiles.AsNoTracking().SingleAsync()).Id);
+        Assert.Equal(bytes, await staff.GetByteArrayAsync(DownloadPath(fileId)));
+        Assert.Equal(oldPath, Assert.Single(Directory.GetFiles(FileRoot)));
     }
 
     private static string DownloadPath(Guid fileId) => $"/api/files/{fileId}";

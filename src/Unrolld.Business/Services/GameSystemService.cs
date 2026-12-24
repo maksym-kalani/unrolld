@@ -1,6 +1,7 @@
+using System.Data;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
@@ -308,48 +309,182 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
     }
 
     /// <inheritdoc />
-    public Task<(StoredFilePictureResponse Picture, bool Created)> SetCatalogPictureAsync(Guid gameSystemId,
-        StoredFileCatalogPictureSlot slot, string fileName, string mediaType, Stream content, CancellationToken ct = default) =>
-        files.SavePictureAsync(token => LockPictureSlotAsync(gameSystemId, slot, token), authContext.GetUserIdOrThrow(),
-            StoredFileLimits.CatalogPictureBytes, fileName, mediaType, content, ct);
+    public async Task<(StoredFilePictureResponse Picture, bool Created)> SetCatalogPictureAsync(Guid gameSystemId,
+        StoredFileCatalogPictureSlot slot, string fileName, string mediaType, Stream content, CancellationToken ct = default)
+    {
+        var uploaderId = authContext.GetUserIdOrThrow();
+        var staged = await files.StageAsync(StoredFileKind.Picture, StoredFileLimits.CatalogPictureBytes,
+            fileName, mediaType, content, ct);
+        IDbContextTransaction? transaction = null;
+        var commitAttempted = false;
+        try
+        {
+            transaction = await context.Database.BeginTransactionAsync(ct);
+            var system = await LockPictureSlotAsync(gameSystemId, slot, ct);
+            var previousId = slot == StoredFileCatalogPictureSlot.Logo ? system.LogoId : system.ArtworkId;
+            var previous = previousId is { } id ? await FindPictureAsync(id, ct) : null;
+            var picture = staged.ToEntity(StoredFileKind.Picture, uploaderId);
+            context.StoredFiles.Add(picture);
+            SetPictureId(system, slot, picture.Id);
+            if (previous is not null)
+                context.StoredFiles.Remove(previous);
+            await context.SaveChangesAsync(ct);
+            commitAttempted = true;
+            await transaction.CommitAsync(ct);
+            if (previous is not null)
+                files.CleanUpBlob(previous.BlobKey, previous.Id);
+            return (new StoredFilePictureResponse { Id = picture.Id }, previous is null);
+        }
+        catch (Exception ex)
+        {
+            await StoredFileWriteHelper.CleanUpFailedWriteAsync(files, logger, staged.BlobKey,
+                transaction, commitAttempted, ex);
+            if (StoredFileWriteHelper.IsSerializationFailure(ex))
+                throw new ConflictException(StringConstants.StoredFileChangedConcurrently);
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+                await transaction.DisposeAsync();
+        }
+    }
 
     /// <inheritdoc />
-    public Task RemoveCatalogPictureAsync(Guid gameSystemId, StoredFileCatalogPictureSlot slot,
-        CancellationToken ct = default) =>
-        files.DeletePictureAsync(token => LockPictureSlotAsync(gameSystemId, slot, token), ct);
+    public async Task RemoveCatalogPictureAsync(Guid gameSystemId, StoredFileCatalogPictureSlot slot,
+        CancellationToken ct = default)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(ct);
+        var system = await LockPictureSlotAsync(gameSystemId, slot, ct);
+        var pictureId = slot == StoredFileCatalogPictureSlot.Logo ? system.LogoId : system.ArtworkId;
+        if (pictureId is not { } id)
+            throw new NotFoundException(StringConstants.StoredFileNotFound);
+        var picture = await FindPictureAsync(id, ct);
+        SetPictureId(system, slot, null);
+        context.StoredFiles.Remove(picture);
+        await context.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        files.CleanUpBlob(picture.BlobKey, picture.Id);
+    }
 
     /// <inheritdoc />
     public Task<StoredFileAttachmentResponse> WriteAttachmentAsync(Guid gameSystemId, Guid? fileId,
-        string fileName, string mediaType, Stream content, CancellationToken ct = default) =>
-        files.SaveAttachmentAsync(gameSystemId, fileId, token => PrepareAttachmentWriteAsync(gameSystemId, fileId, token),
-            authContext.GetUserIdOrThrow(), fileName, mediaType, content, ct);
+        string fileName, string mediaType, Stream content, CancellationToken ct = default) => fileId is { } id
+        ? ReplaceAttachmentAsync(gameSystemId, id, fileName, mediaType, content, ct)
+        : AddAttachmentAsync(gameSystemId, fileName, mediaType, content, ct);
+
+    private async Task<StoredFileAttachmentResponse> AddAttachmentAsync(Guid gameSystemId, string fileName,
+        string mediaType, Stream content, CancellationToken ct)
+    {
+        var uploaderId = authContext.GetUserIdOrThrow();
+        var staged = await files.StageAsync(StoredFileKind.Attachment, StoredFileLimits.AttachmentBytes,
+            fileName, mediaType, content, ct);
+        IDbContextTransaction? transaction = null;
+        var commitAttempted = false;
+        try
+        {
+            transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            await GameSystemTrackingHelper.TrackForWriteAsync(context, gameSystemId, ct);
+            if (await context.StoredFiles.CountAsync(file => file.GameSystemId == gameSystemId, ct)
+                >= StoredFileLimits.AttachmentsPerSystem)
+                throw new ConflictException(StringConstants.StoredFileAttachmentCapReached);
+            var file = staged.ToEntity(StoredFileKind.Attachment, uploaderId, gameSystemId);
+            context.StoredFiles.Add(file);
+            await context.SaveChangesAsync(ct);
+            commitAttempted = true;
+            await transaction.CommitAsync(ct);
+            return file.ToAttachmentResponse();
+        }
+        catch (Exception ex)
+        {
+            await StoredFileWriteHelper.CleanUpFailedWriteAsync(files, logger, staged.BlobKey,
+                transaction, commitAttempted, ex);
+            if (StoredFileWriteHelper.IsSerializationFailure(ex))
+                throw new ConflictException(StringConstants.StoredFileChangedConcurrently);
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+                await transaction.DisposeAsync();
+        }
+    }
+
+    private async Task<StoredFileAttachmentResponse> ReplaceAttachmentAsync(Guid gameSystemId, Guid fileId,
+        string fileName, string mediaType, Stream content, CancellationToken ct)
+    {
+        var uploaderId = authContext.GetUserIdOrThrow();
+        var staged = await files.StageAsync(StoredFileKind.Attachment, StoredFileLimits.AttachmentBytes,
+            fileName, mediaType, content, ct);
+        IDbContextTransaction? transaction = null;
+        var commitAttempted = false;
+        try
+        {
+            transaction = await context.Database.BeginTransactionAsync(ct);
+            await GameSystemTrackingHelper.TrackForWriteAsync(context, gameSystemId, ct);
+            var file = await FindAttachmentAsync(gameSystemId, fileId, ct);
+            var previousBlob = file.BlobKey;
+            file.ApplyContent(staged, uploaderId);
+            await context.SaveChangesAsync(ct);
+            commitAttempted = true;
+            await transaction.CommitAsync(ct);
+            files.CleanUpBlob(previousBlob, file.Id);
+            return file.ToAttachmentResponse();
+        }
+        catch (Exception ex)
+        {
+            await StoredFileWriteHelper.CleanUpFailedWriteAsync(files, logger, staged.BlobKey,
+                transaction, commitAttempted, ex);
+            if (StoredFileWriteHelper.IsSerializationFailure(ex))
+                throw new ConflictException(StringConstants.StoredFileChangedConcurrently);
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+                await transaction.DisposeAsync();
+        }
+    }
 
     /// <inheritdoc />
-    public Task RemoveAttachmentAsync(Guid gameSystemId, Guid fileId, CancellationToken ct = default) =>
-        files.DeleteAttachmentAsync(gameSystemId, fileId,
-            token => GameSystemTrackingHelper.TrackForWriteAsync(context, gameSystemId, token), ct);
+    public async Task RemoveAttachmentAsync(Guid gameSystemId, Guid fileId, CancellationToken ct = default)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(ct);
+        await GameSystemTrackingHelper.TrackForWriteAsync(context, gameSystemId, ct);
+        var file = await FindAttachmentAsync(gameSystemId, fileId, ct);
+        context.StoredFiles.Remove(file);
+        await context.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        files.CleanUpBlob(file.BlobKey, file.Id);
+    }
 
-    private async Task<PropertyEntry> LockPictureSlotAsync(Guid gameSystemId, StoredFileCatalogPictureSlot slot,
+    private async Task<GameSystem> LockPictureSlotAsync(Guid gameSystemId, StoredFileCatalogPictureSlot slot,
         CancellationToken ct)
     {
         var system = await GameSystemTrackingHelper.TrackForWriteAsync(context, gameSystemId, ct);
-        var entry = context.Entry(system);
-        var picture = slot == StoredFileCatalogPictureSlot.Logo
-            ? entry.Property(x => x.LogoId) : entry.Property(x => x.ArtworkId);
+        var propertyName = slot == StoredFileCatalogPictureSlot.Logo ? nameof(GameSystem.LogoId) : nameof(GameSystem.ArtworkId);
+        var pictureId = slot == StoredFileCatalogPictureSlot.Logo ? system.LogoId : system.ArtworkId;
         await context.SaveChangesAsync(ct);
-        var current = await entry.GetDatabaseValuesAsync(ct);
-        if (current is null || current.GetValue<Guid?>(picture.Metadata.Name) != picture.CurrentValue)
+        var current = await context.Entry(system).GetDatabaseValuesAsync(ct);
+        if (current is null || current.GetValue<Guid?>(propertyName) != pictureId)
             throw new ConflictException(StringConstants.StoredFileChangedConcurrently);
-        return picture;
+        return system;
     }
 
-    private async Task PrepareAttachmentWriteAsync(Guid gameSystemId, Guid? fileId, CancellationToken ct)
+    private static void SetPictureId(GameSystem system, StoredFileCatalogPictureSlot slot, Guid? pictureId)
     {
-        await GameSystemTrackingHelper.TrackForWriteAsync(context, gameSystemId, ct);
-        if (fileId is null && await context.StoredFiles.CountAsync(file => file.GameSystemId == gameSystemId, ct)
-            >= StoredFileLimits.AttachmentsPerSystem)
-            throw new ConflictException(StringConstants.StoredFileAttachmentCapReached);
+        if (slot == StoredFileCatalogPictureSlot.Logo)
+            system.LogoId = pictureId;
+        else
+            system.ArtworkId = pictureId;
     }
+
+    private Task<StoredFile> FindPictureAsync(Guid pictureId, CancellationToken ct) =>
+        context.StoredFiles.SingleAsync(file => file.Id == pictureId && file.Kind == StoredFileKind.Picture, ct);
+
+    private async Task<StoredFile> FindAttachmentAsync(Guid gameSystemId, Guid fileId, CancellationToken ct) =>
+        await context.StoredFiles.SingleOrDefaultAsync(file => file.Id == fileId && file.Kind == StoredFileKind.Attachment
+            && file.GameSystemId == gameSystemId, ct) ?? throw new NotFoundException(StringConstants.StoredFileNotFound);
 }
 
 internal sealed class GameSystemRatingProjection
