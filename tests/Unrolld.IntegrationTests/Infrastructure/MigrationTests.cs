@@ -17,9 +17,10 @@ public sealed class MigrationTests : IntegrationTestBase
         var seed = await baseline.Users.AsNoTracking().SingleAsync();
         var roles = await baseline.Roles.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
         var migrations = (await baseline.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.Equal(14, migrations.Length);
-        Assert.EndsWith("_AddGameSystemReviews", migrations[^2], StringComparison.Ordinal);
-        Assert.EndsWith("_AddStoredFilesAndDropCoverImageUrl", migrations[^1], StringComparison.Ordinal);
+        Assert.Equal(15, migrations.Length);
+        Assert.EndsWith("_AddGameSystemReviews", migrations[^3], StringComparison.Ordinal);
+        Assert.EndsWith("_AddStoredFilesAndDropCoverImageUrl", migrations[^2], StringComparison.Ordinal);
+        Assert.EndsWith("_AddGameSystemLinks", migrations[^1], StringComparison.Ordinal);
         Assert.Empty(await baseline.Database.GetPendingMigrationsAsync());
         Assert.Equal(3, roles.Count);
         Assert.Single(await baseline.UserRoles.AsNoTracking().ToListAsync());
@@ -56,7 +57,7 @@ public sealed class EmptyDatabaseStartupTests : IntegrationTestBase
         Environment.PrepareDatabase = async db =>
         {
             Assert.Empty(await db.Database.GetAppliedMigrationsAsync());
-            Assert.Equal(14, (await db.Database.GetPendingMigrationsAsync()).Count());
+            Assert.Equal(15, (await db.Database.GetPendingMigrationsAsync()).Count());
             _verifiedEmpty = true;
         };
     }
@@ -74,7 +75,7 @@ public sealed class EmptyDatabaseStartupTests : IntegrationTestBase
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Unauthorized);
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(14, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(15, (await db.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.Single(await db.Users.AsNoTracking().ToListAsync());
         Assert.Equal(3, await db.Roles.CountAsync());
@@ -94,7 +95,7 @@ public sealed class ReviewUpgradeTests : IntegrationTestBase
         Environment.PrepareDatabase = async db =>
         {
             await db.GetService<IMigrator>().MigrateAsync("20261221202550_AddGameSystemSoftDelete");
-            Assert.Equal(2, (await db.Database.GetPendingMigrationsAsync()).Count());
+            Assert.Equal(3, (await db.Database.GetPendingMigrationsAsync()).Count());
             await using var priorCatalog = new CatalogWithCoverReferencesContext(
                 new DbContextOptionsBuilder<CatalogWithCoverReferencesContext>()
                     .UseNpgsql(db.Database.GetDbConnection()).Options);
@@ -142,12 +143,20 @@ public sealed class StoredFileUpgradeTests : IntegrationTestBase
         Environment.PrepareDatabase = async db =>
         {
             await db.GetService<IMigrator>().MigrateAsync("20261221215322_AddGameSystemReviews");
-            var pending = Assert.Single(await db.Database.GetPendingMigrationsAsync());
-            Assert.EndsWith("_AddStoredFilesAndDropCoverImageUrl", pending, StringComparison.Ordinal);
+            var pending = (await db.Database.GetPendingMigrationsAsync()).ToArray();
+            Assert.Equal(2, pending.Length);
+            Assert.EndsWith("_AddStoredFilesAndDropCoverImageUrl", pending[0], StringComparison.Ordinal);
+            Assert.EndsWith("_AddGameSystemLinks", pending[1], StringComparison.Ordinal);
             await using var priorCatalog = new CatalogWithCoverReferencesContext(
                 new DbContextOptionsBuilder<CatalogWithCoverReferencesContext>()
                     .UseNpgsql(db.Database.GetDbConnection()).Options);
-            var entry = priorCatalog.Add(new GameSystem { Id = _systemId, Name = "Legacy", CreatedAt = DateTime.UnixEpoch });
+            var entry = priorCatalog.Add(new GameSystem
+            {
+                Id = _systemId,
+                Name = "Legacy",
+                Description = new string('d', 2000),
+                CreatedAt = DateTime.UnixEpoch
+            });
             entry.Property("CoverImageUrl").CurrentValue = "released-cover-reference";
             await priorCatalog.SaveChangesAsync();
             Assert.Equal("released-cover-reference", await priorCatalog.Set<GameSystem>()
@@ -156,7 +165,7 @@ public sealed class StoredFileUpgradeTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Startup_OnReleasedSchema_OnlyAppliesStoredFileMigrationAndDoesNotBackfill()
+    public async Task Startup_OnReleasedSchema_AppliesNewMigrationsWithoutBackfill()
     {
         // Arrange
         using var client = await Environment.CreateAuthenticatedClientAsync("User");
@@ -168,8 +177,11 @@ public sealed class StoredFileUpgradeTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         await using var db = Environment.CreateDbContext();
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
-        var system = await db.GameSystems.AsNoTracking().SingleAsync();
+        var system = await db.GameSystems.AsNoTracking().Include(x => x.Links).SingleAsync();
         Assert.Equal((_systemId, "Legacy", DateTime.UnixEpoch), (system.Id, system.Name, system.CreatedAt));
+        Assert.Equal(new string('d', 2000), system.Description);
+        Assert.Empty(system.Links);
+        Assert.False(await db.GameSystemLinks.AnyAsync());
         Assert.Null(system.ArtworkId);
         Assert.Null(system.LogoId);
         Assert.False(await db.Users.AnyAsync(x => x.ProfilePictureId != null));
@@ -191,6 +203,7 @@ internal sealed class CatalogWithCoverReferencesContext(DbContextOptions<Catalog
         system.Property(x => x.DeletedAt).HasColumnName("deleted_at");
         system.Ignore(x => x.LogoId);
         system.Ignore(x => x.ArtworkId);
+        system.Ignore(x => x.Links);
         system.Property<string>("CoverImageUrl");
     }
 }
@@ -224,7 +237,7 @@ public sealed class UpgradeStartupTests : IntegrationTestBase
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Unauthorized);
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(14, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(15, (await db.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.Single(await db.Users.AsNoTracking().ToListAsync());
         Assert.Equal(3, await db.Roles.CountAsync());

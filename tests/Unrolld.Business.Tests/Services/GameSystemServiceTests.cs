@@ -28,7 +28,7 @@ public sealed class GameSystemServiceTests
         { "   ", null },
         { "Valid\0Name", null },
         { new string('x', 201), null },
-        { "Valid", new string('d', 2001) },
+        { "Valid", new string('d', 5001) },
         { "Valid", "Description\0" }
     };
 
@@ -52,6 +52,36 @@ public sealed class GameSystemServiceTests
 
         // Act & Assert
         await Assert.ThrowsAsync<BusinessValidationException>(() => sut.UpdateAsync(Guid.Empty, request));
+    }
+
+    public static TheoryData<GameSystemLinkRequest?[]> InvalidLinks => new()
+    {
+        { [null] },
+        { [new() { Name = "   ", Url = "https://example.test" }] },
+        { [new() { Name = "Name\0", Url = "https://example.test" }] },
+        { [new() { Name = new string('n', 201), Url = "https://example.test" }] },
+        { [new() { Name = "Name", Url = null! }] },
+        { [new() { Name = "Name", Url = "https://example.test/" + new string('u', 2001 - "https://example.test/".Length) }] },
+        { [new() { Name = "Name", Url = "ftp://example.test" }] },
+        { [new() { Name = "Name", Url = "https://" }] }
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidLinks))]
+    public async Task CreateAsync_OnInvalidLinks_RejectsBeforeStorage(GameSystemLinkRequest?[] links)
+    {
+        var request = new CreateGameSystemRequest { Name = "System", Links = links };
+
+        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.CreateAsync(request));
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidLinks))]
+    public async Task UpdateAsync_OnInvalidLinks_RejectsBeforeStorage(GameSystemLinkRequest?[] links)
+    {
+        var request = new UpdateGameSystemRequest { Name = "Changed", Links = links };
+
+        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.UpdateAsync(Guid.NewGuid(), request));
     }
 
     [Theory]

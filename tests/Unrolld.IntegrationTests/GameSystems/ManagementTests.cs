@@ -215,7 +215,7 @@ public sealed class ManagementTests : IntegrationTestBase
     public static TheoryData<string, int, bool> FieldCases => new()
     {
         { "Name", 0, false }, { "Name", 200, true }, { "Name", 201, false },
-        { "Description", 2000, true }, { "Description", 2001, false },
+        { "Description", 2000, true }, { "Description", 5000, true }, { "Description", 5001, false },
         { "Name", -2, false }, { "Name", -3, false }
     };
 

@@ -40,7 +40,7 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Retrieving game systems page {Page} size {PageSize}", request.Page, request.PageSize);
 
-        var query = context.GameSystems.AsNoTracking();
+        IQueryable<GameSystem> query = context.GameSystems.AsNoTracking().Include(g => g.Links);
         if (includeDeletionTime)
             query = query.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]);
         if (request.State == GameSystemState.Deleted)
@@ -79,7 +79,7 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
     {
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Retrieving game system {Id}", id);
-        var projection = await context.GameSystems.AsNoTracking()
+        var projection = await context.GameSystems.AsNoTracking().Include(g => g.Links)
             .Where(g => g.Id == id)
             .Select(RatingProjection())
             .SingleOrDefaultAsync(ct);
@@ -180,6 +180,7 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
             Id = Guid.NewGuid(),
             Name = request.Name,
             Description = request.Description,
+            Links = request.Links.ToEntities(),
             CreatedAt = DateTime.UtcNow,
         };
         context.GameSystems.Add(entity);
@@ -195,7 +196,7 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         RequestValidationHelper.Validate(request);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Updating game system {Id}", id);
-        var existing = await context.GameSystems.SingleOrDefaultAsync(g => g.Id == id, ct);
+        var existing = await context.GameSystems.Include(g => g.Links).SingleOrDefaultAsync(g => g.Id == id, ct);
         if (existing is null)
         {
             if (logger.IsEnabled(LogLevel.Debug))
@@ -205,6 +206,9 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
 
         existing.Name = request.Name;
         existing.Description = request.Description;
+        existing.Links.Clear();
+        existing.Links.AddRange(request.Links.ToEntities());
+        context.GameSystemLinks.AddRange(existing.Links);
 
         await context.SaveChangesAsync(ct);
         if (logger.IsEnabled(LogLevel.Debug))

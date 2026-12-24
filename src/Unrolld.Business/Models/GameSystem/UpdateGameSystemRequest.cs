@@ -10,8 +10,10 @@ public class UpdateGameSystemRequest
     [NoNullByte]
     public string Name { get; set; } = default!;
 
-    [MaxLength(2000)]
+    [MaxLength(5000)]
     [NoNullByte]
     public string? Description { get; set; }
 
+    [GameSystemLinks]
+    public IReadOnlyList<GameSystemLinkRequest?>? Links { get; set; }
 }
