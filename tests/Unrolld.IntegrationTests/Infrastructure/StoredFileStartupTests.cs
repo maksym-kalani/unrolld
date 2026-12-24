@@ -21,7 +21,8 @@ public sealed class StoredFileStartupTests : IntegrationTestBase
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var document = await response.Content.ReadFromJsonAsync<JsonElement>();
-        var upload = document.GetProperty("paths").GetProperty("/api/users/me/pfp").GetProperty("post");
+        var upload = document.GetProperty("paths").GetProperty("/api/users/me/profile-picture").GetProperty("post");
+        Assert.False(document.GetProperty("paths").TryGetProperty("/api/users/me/pfp", out _));
         var schema = upload.GetProperty("requestBody").GetProperty("content").GetProperty("multipart/form-data").GetProperty("schema");
         Assert.Equal("binary", schema.GetProperty("properties").GetProperty("file").GetProperty("format").GetString());
     }

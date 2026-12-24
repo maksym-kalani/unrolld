@@ -34,7 +34,7 @@ public class StoredFileController(IStoredFileService files) : ControllerBase
         return File(content, mediaType, downloadName);
     }
 
-    [HttpPost("users/me/pfp")]
+    [HttpPost("users/me/profile-picture")]
     [PrivateNoStore]
     [RequestSizeLimit(StoredFileLimits.ProfilePictureRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = StoredFileLimits.ProfilePictureRequestBytes, ValueCountLimit = 1)]
@@ -46,7 +46,7 @@ public class StoredFileController(IStoredFileService files) : ControllerBase
         return WriteResult(picture.Id, picture, created);
     }
 
-    [HttpDelete("users/me/pfp")]
+    [HttpDelete("users/me/profile-picture")]
     public async Task<IActionResult> RemoveProfilePicture([FromServices] IUsersService users, CancellationToken ct)
     {
         await users.RemoveProfilePictureAsync(ct);
