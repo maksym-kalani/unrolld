@@ -44,6 +44,22 @@ public class GameSystemsController(IGameSystemService service) : ControllerBase
         return result is null ? NotFound() : result;
     }
 
+    [HttpPost("{id:guid}/tags")]
+    [Authorize(Policy = AppPolicies.RequireModerator)]
+    public async Task<IActionResult> AddTag(Guid id, GameSystemTagRequest request, CancellationToken ct)
+    {
+        await service.AddTagAsync(id, request, ct);
+        return StatusCode(StatusCodes.Status201Created);
+    }
+
+    [HttpDelete("{id:guid}/tags")]
+    [Authorize(Policy = AppPolicies.RequireModerator)]
+    public async Task<IActionResult> RemoveTag(Guid id, [FromQuery] GameSystemTagRequest request, CancellationToken ct)
+    {
+        await service.RemoveTagAsync(id, request, ct);
+        return NoContent();
+    }
+
     [HttpDelete("{id:guid}")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)

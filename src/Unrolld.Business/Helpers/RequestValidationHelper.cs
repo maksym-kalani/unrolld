@@ -38,10 +38,14 @@ internal static class RequestValidationHelper
         if (!Validator.TryValidateObject(request, new ValidationContext(request), errors, true))
             throw new BusinessValidationException(string.Join(" ", errors.Select(e => e.ErrorMessage)));
 
+
         if (request is CreateGameSystemRequest createRequest)
             Validate(createRequest.Links);
         else if (request is UpdateGameSystemRequest updateRequest)
             Validate(updateRequest.Links);
+        else if (request is GameSystemQueryRequest { Tags: { } tags })
+            foreach (var value in tags)
+                Validate(new GameSystemTagRequest { Value = value });
     }
 
     public static void Validate(IReadOnlyList<GameSystemLinkRequest?>? links)

@@ -36,7 +36,9 @@ public sealed class GameSystemRatingQueryEdgeTests : IntegrationTestBase
         Assert.All(page.Items, item => Assert.Equal(1L, item.GetProperty("ratingSummary").GetProperty("ratingCount").GetInt64()));
         Assert.Collection(statements,
             count => Assert.False(ReadsReviews(count)),
-            items => Assert.True(ReadsReviews(items)));
+            items => Assert.True(ReadsReviews(items)),
+            links => Assert.Contains("\"GameSystemLinks\"", links, StringComparison.Ordinal),
+            tags => Assert.Contains("\"GameSystemTags\"", tags, StringComparison.Ordinal));
     }
 
     [Fact]

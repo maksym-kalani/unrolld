@@ -59,6 +59,8 @@ public static class StringConstants
     // Game system reviews
     public const string EditExistingReview = "Edit your existing review.";
     public const string GameSystemNotFound = "Game system not found.";
+    public const string GameSystemTagAlreadyAssigned = "The game system already has this tag.";
+    public const string GameSystemTagsRequireActiveState = "Tag filters require the active game system state.";
     public const string GameSystemReviewNotFound = "Game system review not found.";
 
     // Stored files
