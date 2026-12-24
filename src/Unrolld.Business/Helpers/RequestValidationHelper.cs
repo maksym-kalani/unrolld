@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Models.GameSystem;
+using Unrolld.Business.Models.Users;
 
 namespace Unrolld.Business.Helpers;
 
@@ -46,6 +47,9 @@ internal static class RequestValidationHelper
         else if (request is GameSystemQueryRequest { Tags: { } tags })
             foreach (var value in tags)
                 Validate(new GameSystemTagRequest { Value = value });
+        else if (request is ReplaceUserProfileLinksRequest replaceRequest)
+            foreach (var link in replaceRequest.Links ?? [])
+                Validate((object?)link);
     }
 
     public static void Validate(IReadOnlyList<GameSystemLinkRequest?>? links)

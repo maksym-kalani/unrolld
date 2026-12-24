@@ -38,7 +38,7 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 ## Non-goals
 
 - Anonymous discovery, public profiles, or a single-account detail view.
-- Profile editing, profile picture upload and download, links, or other profile features.
+- Profile editing, profile picture upload and download, or other profile features. Profile reads and links are in [User profiles PRD](0014-user-profiles.md).
 - Account deletion, role changes, or moderation actions.
 - A combined view of deleted and non-deleted accounts.
 - Frozen results across concurrent changes.
@@ -46,7 +46,7 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 ## Business rules
 
 1. User, Moderator, and Admin can use ordinary discovery after authentication.
-2. Ordinary results contain only account ID, username, creation time, role names, and the current profile picture ID if present.
+2. Ordinary results contain only account ID, username, and the current profile picture ID if present. They retain creation-time sorting.
 3. Ordinary search matches username substrings only. It does not match email.
 4. Ordinary callers cannot use email, role, account-status, service, or deleted-account filters.
 5. Ordinary sorting uses username and creation time only. Ordinary page controls are not service filters.
@@ -76,7 +76,7 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 | ID | Given / when | Expected observable result |
 |---|---|---|
 | US-0005-AC-01 | A caller requests ordinary or staff discovery. | Recognized authenticated roles can use ordinary discovery. Only Moderator and Admin can use staff discovery. Other callers cannot access either contract. |
-| US-0005-AC-02 | A caller receives account results. | Ordinary results include ID, username, creation time, role names, and the optional profile picture ID. The staff fields stay unchanged and do not include a picture ID. |
+| US-0005-AC-02 | A caller receives account results. | Ordinary results include only ID, username, and the optional profile picture ID. The staff fields stay unchanged and do not include a picture ID. |
 | US-0005-AC-03 | A caller searches by part of a username or email. | Ordinary search matches usernames only. Staff search also matches email. Matching ignores case; blank search does not filter. Other spaces remain significant. |
 | US-0005-AC-04 | Staff supply a role filter with other filters. | Each result has that exact role and meets all other filters. A blank staff role filter has no effect. |
 | US-0005-AC-05 | A caller lists accounts, or staff filter by ban status. | A current moderation ban excludes the account from ordinary items and totals, but not from the default staff list. Staff can select banned or non-banned accounts. Each response uses one evaluation time for ban checks and any displayed status. Expired and lifted bans and failed-password lockout do not count. |

@@ -3,6 +3,7 @@ using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Helpers;
 using Unrolld.Business.Models.GameSystem;
+using Unrolld.Business.Models.Users;
 
 namespace Unrolld.Business.Tests.Helpers;
 
@@ -64,6 +65,32 @@ public sealed class RequestValidationHelperTests
 
         // Act & Assert
         RequestValidationHelper.ValidateNormalizedIdentity(() => normalized, "Email");
+    }
+
+    [Fact]
+    public void Validate_OnProfileLinks_UsesCompleteUrlRule()
+    {
+        // Arrange
+        var request = new ReplaceUserProfileLinksRequest
+        {
+            Links = [new UserProfileLinkRequest { Label = "Profile", Url = "https://example.test/path" }]
+        };
+
+        // Act & Assert
+        RequestValidationHelper.Validate(request);
+    }
+
+    [Fact]
+    public void Validate_OnProfileLinkWithFtpUrl_AcceptsBuiltInUrlRule()
+    {
+        // Arrange
+        var request = new ReplaceUserProfileLinksRequest
+        {
+            Links = [new UserProfileLinkRequest { Label = "Profile", Url = "ftp://example.test" }]
+        };
+
+        // Act & Assert
+        RequestValidationHelper.Validate(request);
     }
 
     [Fact]

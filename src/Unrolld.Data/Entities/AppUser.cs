@@ -9,5 +9,6 @@ public class AppUser : IdentityUser
     public DateTime? DeletedAt { get; set; }
     public bool IsDeleted => DeletedAt is not null;
     public ICollection<RefreshToken> RefreshTokens { get; set; } = [];
+    public ICollection<UserProfileLink> ProfileLinks { get; set; } = [];
     public ICollection<AppUserRole> UserRoles { get; set; } = [];
 }

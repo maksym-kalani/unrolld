@@ -56,6 +56,7 @@ A missing row identifies an unknown account. A non-null `DeletedAt` identifies a
 | Data class | Required target invariant | Required inventory work |
 |---|---|---|
 | Account fields | Keep the original ID. Assign a unique replacement username. | Remove personal values, normalized copies, external identity links, and copied personal data. |
+| Profile links | No profile links remain after deletion. | Remove `UserProfileLink` rows in the account deletion transaction after the account write acquires its lock. |
 | Credentials and recovery material | No usable password, authenticator key, recovery code, external login, or Identity credential remains. | Inventory claims, logins, tokens, key material, credential stores, and indirect identity references. |
 | Refresh records and security state | No refresh credential permits access. | Check active, expired, rotated, and revoked records for credentials and copied PII. |
 | Reviews and other resources | Internal author, owner, and other account references stay unchanged. Visibility rules still apply. | Check each relationship, including reviews on hidden game systems. |
@@ -99,8 +100,9 @@ The administrative and self-service paths share one atomic deletion operation af
 7. Remove roles, credential material, claims, and external logins.
 8. Assign the replacement username through Identity.
 9. Remove remaining account PII except the ID, including email and copied personal fields.
-10. Save `DeletedAt` and the tracked changes without changing retained foreign keys or resource content.
-11. Commit before returning success.
+10. Remove profile link rows after the account write acquires the lock.
+11. Save `DeletedAt` and the tracked changes without changing retained foreign keys or resource content.
+12. Commit before returning success.
 
 [UserBanConfiguration](../../src/Unrolld.Data/Configurations/UserBanConfiguration.cs) uses `Cascade` for the target and `SetNull` for the issuer and lift actor.
 Updating the account row avoids both effects.

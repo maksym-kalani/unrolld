@@ -496,6 +496,37 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("UserBans");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.UserProfileLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<long>("Position")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Position")
+                        .IsUnique();
+
+                    b.ToTable("UserProfileLinks");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole", null)
@@ -663,8 +694,21 @@ namespace Unrolld.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.UserProfileLink", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.AppUser", "User")
+                        .WithMany("ProfileLinks")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.AppUser", b =>
                 {
+                    b.Navigation("ProfileLinks");
+
                     b.Navigation("RefreshTokens");
 
                     b.Navigation("UserRoles");

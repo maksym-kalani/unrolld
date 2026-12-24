@@ -57,9 +57,7 @@ public class UsersService(
             {
                 Id = u.Id,
                 UserName = u.UserName ?? string.Empty,
-                CreatedAt = u.CreatedAt,
-                ProfilePictureId = u.ProfilePictureId,
-                Roles = u.UserRoles.Select(ur => ur.Role.Name!).ToList()
+                ProfilePictureId = u.ProfilePictureId
             },
             projection => projection.ToDirectoryResponse(), ct);
     }
@@ -92,8 +90,25 @@ public class UsersService(
         SortMap<AppUser> map = request.IsDeleted == true && string.Equals(request.SortBy, nameof(AppUser.Email), StringComparison.OrdinalIgnoreCase)
             ? new SortMap<AppUser>(nameof(AppUser.UserName), SortDirection.Asc, u => u.Id).Add(nameof(AppUser.Email), _ => string.Empty)
             : StaffSortMap;
-        var page = await query.ToPagedResponseAsync(request, map, u => u, ct);
+        var page = await query.ToPagedResponseAsync(request, map,
+            u => new AppUser
+            {
+                Id = u.Id,
+                UserName = u.UserName,
+                Email = u.Email,
+                CreatedAt = u.CreatedAt,
+                DeletedAt = u.DeletedAt,
+                UserRoles = u.UserRoles,
+                ProfileLinks = u.ProfileLinks
+            }, ct);
         var userIds = page.Items.Select(u => u.Id).ToList();
+        if (request.IsDeleted != true && userIds.Count > 0)
+        {
+            var links = await dbContext.UserProfileLinks.AsNoTracking().Where(link => userIds.Contains(link.UserId))
+                .OrderBy(link => link.Position).ToListAsync(ct);
+            foreach (var account in page.Items)
+                account.ProfileLinks = links.Where(link => link.UserId == account.Id).ToList();
+        }
         var bannedUserIds = request.IsBanned switch
         {
             true => userIds.ToHashSet(),
@@ -108,6 +123,100 @@ public class UsersService(
             PageSize = page.PageSize,
             TotalCount = page.TotalCount,
         };
+    }
+
+    /// <inheritdoc />
+    public async Task<UserProfileResponse?> GetProfileAsync(string id, CancellationToken ct = default)
+    {
+        if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireUser))
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
+        RequestValidationHelper.ValidateId(id);
+        var now = DateTime.UtcNow;
+        var user = await dbContext.VisibleDirectoryUsers(now).AsNoTracking()
+            .Where(account => account.Id == id)
+            .Select(account => new AppUser
+            {
+                Id = account.Id,
+                UserName = account.UserName,
+                CreatedAt = account.CreatedAt,
+                ProfilePictureId = account.ProfilePictureId,
+                UserRoles = account.UserRoles.Select(role => new AppUserRole
+                {
+                    Role = new IdentityRole { Name = role.Role.Name },
+                }).ToList(),
+                ProfileLinks = account.ProfileLinks,
+            }).SingleOrDefaultAsync(ct);
+        return user?.ToProfileResponse();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<UserProfileLinkResponse>> ReplaceProfileLinksAsync(string id,
+        ReplaceUserProfileLinksRequest request, CancellationToken ct = default)
+    {
+        if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireUser))
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
+        RequestValidationHelper.ValidateId(id);
+        RequestValidationHelper.Validate(request);
+        var actorId = authContext.GetUserIdOrThrow();
+        var isOtherAccount = actorId != id;
+        if (isOtherAccount && !await authContext.IsAuthorizedAsync(AppPolicies.RequireAdmin))
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            dbContext.ChangeTracker.Clear();
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+            try
+            {
+                var actor = await dbContext.Users.Include(user => user.UserRoles).ThenInclude(role => role.Role)
+                    .SingleOrDefaultAsync(user => user.Id == actorId, ct);
+                var now = DateTime.UtcNow;
+                if (actor is null || actor.DeletedAt is not null
+                    || await dbContext.UserBans.Active(now).AnyAsync(ban => ban.UserId == actorId, ct))
+                    throw new AuthorizationException(StringConstants.InsufficientPermissions);
+                if (isOtherAccount && !actor.UserRoles.Any(role => role.Role.Name == "Admin"))
+                    throw new AuthorizationException(StringConstants.InsufficientPermissions);
+
+                var target = await dbContext.Users.SingleOrDefaultAsync(user => user.Id == id && user.DeletedAt == null, ct)
+                    ?? throw new NotFoundException(StringConstants.AccountNotFound);
+                target.ConcurrencyStamp = Guid.NewGuid().ToString();
+                await dbContext.SaveChangesAsync(ct);
+                var saved = await dbContext.UserProfileLinks.Where(link => link.UserId == id).ToListAsync(ct);
+                dbContext.UserProfileLinks.RemoveRange(saved);
+                await dbContext.SaveChangesAsync(ct);
+                var links = request.Links ?? [];
+                for (var position = 0; position < links.Count; position++)
+                {
+                    var item = links[position]!;
+                    dbContext.UserProfileLinks.Add(new UserProfileLink
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = id,
+                        Label = item.Label,
+                        Url = item.Url,
+                        Position = position
+                    });
+                }
+                await dbContext.SaveChangesAsync(ct);
+                var result = await dbContext.UserProfileLinks.AsNoTracking().Where(link => link.UserId == id)
+                    .OrderBy(link => link.Position).Select(link => new UserProfileLinkResponse
+                    {
+                        Label = link.Label,
+                        Url = link.Url
+                    }).ToListAsync(ct);
+                await transaction.CommitAsync(ct);
+                return result;
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < 2)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                throw new ConflictException(StringConstants.AccountChangedConcurrently);
+            }
+        }
+        throw new ConflictException(StringConstants.AccountChangedConcurrently);
     }
 
     private static bool IsProtectedSort(string? sortBy) =>
@@ -177,6 +286,7 @@ public class UsersService(
         user.DeletedAt = DateTime.UtcNow;
         await EnsureSucceededAsync(await userManager.UpdateAsync(user));
 
+        await dbContext.UserProfileLinks.Where(link => link.UserId == user.Id).ExecuteDeleteAsync(ct);
         await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id, ct);
         var picture = user.ProfilePictureId is null ? null
             : await files.RetirePictureAsync(dbContext.Entry(user).Property(x => x.ProfilePictureId), ct);

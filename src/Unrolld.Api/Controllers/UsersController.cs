@@ -19,6 +19,19 @@ public class UsersController(IUsersService service) : ControllerBase
     public async Task<ActionResult<PagedResponse<UserResponse>>> Query([FromQuery] UserQueryRequest request, CancellationToken ct) =>
         await service.QueryAsync(request, ct);
 
+    [HttpGet("{id}")]
+    [PrivateNoStore]
+    public async Task<ActionResult<UserProfileResponse>> GetProfile(string id, CancellationToken ct)
+    {
+        var profile = await service.GetProfileAsync(id, ct);
+        return profile is null ? NotFound() : Ok(profile);
+    }
+
+    [HttpPut("{id}/links")]
+    public async Task<ActionResult<IReadOnlyList<UserProfileLinkResponse>>> ReplaceProfileLinks(string id,
+        ReplaceUserProfileLinksRequest request, CancellationToken ct) =>
+        Ok(await service.ReplaceProfileLinksAsync(id, request, ct));
+
     [HttpGet("staff")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
     public async Task<ActionResult<PagedResponse<StaffUserResponse>>> QueryStaff(

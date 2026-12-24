@@ -13,4 +13,6 @@ public class StaffUserResponse
     public IReadOnlyList<string>? Roles { get; set; }
     public bool IsBanned { get; set; }
     public bool IsDeleted { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<UserProfileLinkResponse>? Links { get; set; }
 }

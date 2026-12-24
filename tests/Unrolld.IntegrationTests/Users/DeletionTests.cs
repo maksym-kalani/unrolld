@@ -40,6 +40,14 @@ public sealed class DeletionTests : IntegrationTestBase
             user.PhoneNumberConfirmed = true;
             user.TwoFactorEnabled = true;
             arrange.GameSystems.Add(new GameSystem { Id = Guid.NewGuid(), Name = "retained", Description = "unchanged resource content", CreatedAt = DateTime.UtcNow });
+            arrange.UserProfileLinks.Add(new UserProfileLink
+            {
+                Id = Guid.NewGuid(),
+                UserId = target.Id,
+                Label = "Profile",
+                Url = "https://example.test",
+                Position = 0
+            });
             arrange.UserBans.Add(new UserBan { Id = Guid.NewGuid(), UserId = target.Id, Reason = "unchanged moderation text", BannedAt = DateTime.UtcNow.AddDays(-2), BannedUntil = DateTime.UtcNow.AddDays(-1) });
             await arrange.SaveChangesAsync();
         }
@@ -60,6 +68,7 @@ public sealed class DeletionTests : IntegrationTestBase
             Assert.True(user.LockoutEnabled);
             Assert.NotNull(user.LockoutEnd);
             Assert.Empty(await db.UserRoles.AsNoTracking().Where(x => x.UserId == target.Id).ToListAsync());
+            Assert.Empty(await db.UserProfileLinks.AsNoTracking().Where(x => x.UserId == target.Id).ToListAsync());
             var credentials = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == target.Id).ToListAsync();
             Assert.Equal(2, credentials.Count);
             Assert.True(credentials.Select(x => x.Token).ToHashSet().SetEquals(
