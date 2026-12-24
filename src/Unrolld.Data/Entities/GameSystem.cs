@@ -8,8 +8,10 @@ public class GameSystem : ISoftDeletable
 
     [MaxLength(200)]
     public string Name { get; set; } = default!;
-    [MaxLength(2000)]
+    [MaxLength(5000)]
     public string? Description { get; set; }
+
+    public ICollection<GameSystemLink> Links { get; set; } = [];
 
     public Guid? LogoId { get; set; }
     public Guid? ArtworkId { get; set; }

@@ -20,6 +20,7 @@ public static class GameSystemMapper
         response.Id = entity.Id;
         response.Name = entity.Name;
         response.Description = entity.Description;
+        response.Links = entity.Links.Select(link => link.ToResponse()).ToList();
         response.LogoId = entity.LogoId;
         response.ArtworkId = entity.ArtworkId;
         response.CreatedAt = entity.CreatedAt;

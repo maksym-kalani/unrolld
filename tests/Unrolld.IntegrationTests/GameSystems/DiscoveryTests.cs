@@ -57,13 +57,14 @@ public sealed class DiscoveryTests : IntegrationTestBase
         using var listJson = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
         using var detailJson = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
         var listed = Assert.Single(listJson.RootElement.GetProperty("items").EnumerateArray());
-        string[] listFields = ["artworkId", "createdAt", "description", "id", "logoId", "name", "ratingSummary"];
-        string[] detailFields = ["artworkId", "attachments", "createdAt", "description", "id", "logoId", "name", "ratingSummary"];
+        string[] listFields = ["artworkId", "createdAt", "description", "id", "links", "logoId", "name", "ratingSummary"];
+        string[] detailFields = ["artworkId", "attachments", "createdAt", "description", "id", "links", "logoId", "name", "ratingSummary"];
         Assert.Equal(listFields, listed.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal));
         Assert.Equal(detailFields, detailJson.RootElement.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal));
         Assert.Empty(detailJson.RootElement.GetProperty("attachments").EnumerateArray());
         foreach (var result in new[] { listed, detailJson.RootElement })
         {
+            Assert.Empty(result.GetProperty("links").EnumerateArray());
             Assert.Equal(JsonValueKind.Null, result.GetProperty("logoId").ValueKind);
             Assert.Equal(JsonValueKind.Null, result.GetProperty("artworkId").ValueKind);
         }

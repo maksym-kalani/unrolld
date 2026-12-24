@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
+using Unrolld.Business.Models.GameSystem;
 
 namespace Unrolld.Business.Helpers;
 
@@ -36,5 +37,19 @@ internal static class RequestValidationHelper
         var errors = new List<ValidationResult>();
         if (!Validator.TryValidateObject(request, new ValidationContext(request), errors, true))
             throw new BusinessValidationException(string.Join(" ", errors.Select(e => e.ErrorMessage)));
+
+        if (request is CreateGameSystemRequest createRequest)
+            Validate(createRequest.Links);
+        else if (request is UpdateGameSystemRequest updateRequest)
+            Validate(updateRequest.Links);
+    }
+
+    public static void Validate(IReadOnlyList<GameSystemLinkRequest?>? links)
+    {
+        if (links is null)
+            return;
+
+        foreach (var link in links)
+            Validate((object?)link);
     }
 }

@@ -14,12 +14,13 @@ namespace Unrolld.Business.Tests.Services;
 public sealed class GameSystemServiceTests
 {
     private readonly IAuthContext authContext = Substitute.For<IAuthContext>();
+    private readonly AppDbContext context = Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>());
     private readonly GameSystemService sut;
 
     public GameSystemServiceTests()
     {
-        sut = new GameSystemService(Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>()),
-            authContext, Substitute.For<IStoredFileService>(), Substitute.For<ILogger<GameSystemService>>());
+        sut = new GameSystemService(context, authContext, Substitute.For<IStoredFileService>(),
+            Substitute.For<ILogger<GameSystemService>>());
     }
 
     public static TheoryData<string?, string?> InvalidText => new()
@@ -28,7 +29,7 @@ public sealed class GameSystemServiceTests
         { "   ", null },
         { "Valid\0Name", null },
         { new string('x', 201), null },
-        { "Valid", new string('d', 2001) },
+        { "Valid", new string('d', 5001) },
         { "Valid", "Description\0" }
     };
 
@@ -41,6 +42,7 @@ public sealed class GameSystemServiceTests
 
         // Act & Assert
         await Assert.ThrowsAsync<BusinessValidationException>(() => sut.CreateAsync(request));
+        Assert.Empty(context.ReceivedCalls());
     }
 
     [Theory]
@@ -52,6 +54,39 @@ public sealed class GameSystemServiceTests
 
         // Act & Assert
         await Assert.ThrowsAsync<BusinessValidationException>(() => sut.UpdateAsync(Guid.Empty, request));
+        Assert.Empty(context.ReceivedCalls());
+    }
+
+    public static TheoryData<GameSystemLinkRequest?[]> InvalidLinks => new()
+    {
+        { [null] },
+        { [new() { Name = "Valid", Url = "https://example.test" }, null] },
+        { [new() { Name = "Valid", Url = "https://example.test" }, new() { Name = "Invalid", Url = "/relative" }] },
+        { [new() { Name = "   ", Url = "https://example.test" }] },
+        { [new() { Name = "Name\0", Url = "https://example.test" }] },
+        { [new() { Name = new string('n', 201), Url = "https://example.test" }] },
+        { [new() { Name = "Name", Url = null! }] },
+        { [new() { Name = "Name", Url = "https://example.test/" + new string('u', 2001 - "https://example.test/".Length) }] }
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidLinks))]
+    public async Task CreateAsync_OnInvalidLinks_RejectsBeforeStorage(GameSystemLinkRequest?[] links)
+    {
+        var request = new CreateGameSystemRequest { Name = "System", Links = links };
+
+        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.CreateAsync(request));
+        Assert.Empty(context.ReceivedCalls());
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidLinks))]
+    public async Task UpdateAsync_OnInvalidLinks_RejectsBeforeStorage(GameSystemLinkRequest?[] links)
+    {
+        var request = new UpdateGameSystemRequest { Name = "Changed", Links = links };
+
+        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.UpdateAsync(Guid.NewGuid(), request));
+        Assert.Empty(context.ReceivedCalls());
     }
 
     [Theory]

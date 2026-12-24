@@ -247,8 +247,8 @@ namespace Unrolld.Data.Migrations
                         .HasColumnName("deleted_at");
 
                     b.Property<string>("Description")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
+                        .HasMaxLength(5000)
+                        .HasColumnType("character varying(5000)");
 
                     b.Property<Guid?>("LogoId")
                         .HasColumnType("uuid");
@@ -265,6 +265,32 @@ namespace Unrolld.Data.Migrations
                     b.HasIndex("LogoId");
 
                     b.ToTable("GameSystems");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.GameSystemLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GameSystemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameSystemId");
+
+                    b.ToTable("GameSystemLinks");
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.GameSystemReview", b =>
@@ -523,6 +549,17 @@ namespace Unrolld.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.GameSystemLink", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.GameSystem", "GameSystem")
+                        .WithMany("Links")
+                        .HasForeignKey("GameSystemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameSystem");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.GameSystemReview", b =>
                 {
                     b.HasOne("Unrolld.Data.Entities.AppUser", "Author")
@@ -597,6 +634,11 @@ namespace Unrolld.Data.Migrations
                     b.Navigation("RefreshTokens");
 
                     b.Navigation("UserRoles");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.GameSystem", b =>
+                {
+                    b.Navigation("Links");
                 });
 #pragma warning restore 612, 618
         }
