@@ -13,6 +13,6 @@ public class GameSystemLinkRequest
     [Required]
     [MaxLength(2000)]
     [NoNullByte]
-    [HttpUrl]
+    [Url]
     public string Url { get; set; } = default!;
 }

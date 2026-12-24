@@ -56,9 +56,6 @@ public static class StringConstants
     public const string UserNotCurrentlyBanned = "User is not currently banned.";
     public const string SupersededByNewBan = "Superseded by new ban.";
 
-    // Game systems
-    public const string InvalidGameSystemLinkUrl = "The URL must be an absolute HTTP or HTTPS URL with a host.";
-
     // Game system reviews
     public const string EditExistingReview = "Edit your existing review.";
     public const string GameSystemNotFound = "Game system not found.";

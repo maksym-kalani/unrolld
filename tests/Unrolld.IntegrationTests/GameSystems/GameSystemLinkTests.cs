@@ -140,8 +140,6 @@ public sealed class GameSystemLinkTests : IntegrationTestBase
         JsonSerializer.Serialize(new[] { new { name = new string('n', 201), url = "https://example.test" } }),
         JsonSerializer.Serialize(new[] { new { name = "Name", url = "https://example.test/" + new string('u', 2001 - "https://example.test/".Length) } }),
         "[{\"name\":\"Name\",\"url\":\"/relative\"}]",
-        "[{\"name\":\"Name\",\"url\":\"ftp://example.test\"}]",
-        "[{\"name\":\"Name\",\"url\":\"https://\"}]",
         "[{\"name\":\"Valid\",\"url\":\"https://example.test\"},{\"name\":\"Invalid\",\"url\":\"/relative\"}]"
     };
 

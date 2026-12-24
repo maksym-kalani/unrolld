@@ -1,9 +1,9 @@
 # Game system links — SDD 0019
 
 - Feature: `game-system-links`
-- Status: Approved requirements; design follows the shared project conventions.
+- Status: Approved requirements; the user's explicit PR35 follow-up approves standard `[Url]` and shared-helper nested validation.
 - PRD: [Game system links](../prd/0012-game-system-links.md).
-- PRD source revision: Git blob `cb0815b17c9f6fac54889d1e0335603d9545c1c9`, which records approval of Draft blob `179f9f42c53b3a26dbea7e7e19814138ad24d067`.
+- PRD source revision: Git blob `4658e7f72af0cf0e688bec15362af0aae6cb7f0b`, which records the explicit follow-up instruction and the earlier approval for unchanged requirements.
 - Convention baseline: `8ed3a21c269c00caae70c7f827ded2da6841bb22`.
 - Related SDDs: [Project standards](0001-project-standards.md); [management](0004-game-system-management.md); [discovery](0005-game-system-discovery.md); [shared lists](0009-shared-list-queries.md); [soft delete](0015-shared-soft-delete.md); [rating summary](0017-game-system-rating-summary.md); [file uploads](0018-file-uploads.md).
 
@@ -22,7 +22,7 @@ The PRD owns the new product behavior.
 | Decision | Reason | Approved behavior or existing technical source |
 |---|---|---|
 | Store links in a separate required one-to-many relationship. | A link belongs to one system. Internal keys do not add public identity or order. | PRD scope; `GameSystemReview` entity shape; SDD 0001, Entities and persistence. |
-| Use field DataAnnotations and repeat validation in services. | Both HTTP and direct service callers must reject invalid input before storage access. | `NoNullByteAttribute.IsValid`, `RequestValidationHelper.Validate`, and `GameSystemService.CreateAsync` and `UpdateAsync`. |
+| Use standard `[Url]` and shared-helper nested validation. | HTTP and direct service callers reject invalid input before storage access. | The user's explicit PR35 follow-up instruction; `RequestValidationHelper.Validate`, `GameSystemService.CreateAsync`, and `UpdateAsync`. |
 | Generate child GUIDs in the service and map one child response at a time. | Services own new entity keys. Each mapper owns its entity's response. | `GameSystemReviewService.CreateAsync`, `GameSystemReviewMapper.ToResponse`, and SDD 0001. |
 | Use `ICollection<GameSystemLink>` for the navigation. | The entity does not need a concrete list API. | `AppUser.RefreshTokens` and `AppUser.UserRoles`. |
 | Replace the full collection on PUT. | Omitted, null, and empty inputs all clear links. | PRD rules 11–12; existing catalog replacement behavior. |
@@ -54,21 +54,22 @@ Do not accept a child ID or return internal keys, ownership fields, or ordering 
 ### Validation
 
 Both link fields use `[Required]`, `[MaxLength]`, and `[NoNullByte]`.
-`HttpUrlAttribute` in `Models/Common` validates only the URL field.
-It follows the property-validation pattern of `NoNullByteAttribute`.
+The URL field also uses the standard `System.ComponentModel.DataAnnotations` `[Url]` attribute.
 `Required` handles absent and blank values.
-The URL rule requires an absolute URI, an HTTP or HTTPS scheme, a host, and a well-formed original string.
-Parse only to validate. Store the submitted string, not the normalized URI.
+`[Url]` accepts HTTP, HTTPS, and FTP prefixes, without host or full URI syntax checks.
+Do not add URI parsing or stricter URL guards. Store the submitted string unchanged.
 Do not visit the address or check its content or availability.
 
 MVC performs normal nested model validation for HTTP requests.
-Both service writes first call `RequestValidationHelper.Validate(request)`.
-They then call the same helper for every supplied child before any database access or tracked mutation.
-The existing helper rejects a null child with `BusinessValidationException`.
+Both service writes call only `RequestValidationHelper.Validate(request)` before storage access.
+The `Validate(object? request)` overload validates the parent and dispatches its links for both create and update types, including a parent passed as `object`.
+The public static `Validate(IReadOnlyList<GameSystemLinkRequest?>? links)` overload accepts null and empty collections.
+It validates each child through the object overload. A null child throws `BusinessValidationException`.
+A null object request remains invalid. Use an explicit object type for null-request calls.
 Validate the complete collection before adding a parent, assigning fields, clearing links, or adding children.
 An invalid later item must not permit an earlier valid item to change state.
-Keep `RequestValidationHelper` unchanged for other requests.
-Do not add object-level validation, a collection traversal attribute, a recursive validation framework, a serializer converter, or an action filter.
+Keep the helper's class accessibility and behavior for other requests unchanged.
+Do not add interfaces, object-level annotations, recursive reflection, serializer rules, or action filters.
 
 ### Writes and mapping
 
@@ -179,6 +180,6 @@ Keep execution evidence separate from this design.
 
 - Full replacement intentionally clears links when the field is omitted.
 - No link-count cap applies. Existing request transport limits remain unchanged.
-- External resources can change or disappear. URL validation checks syntax only.
+- External resources can change or disappear. Standard `[Url]` checks prefixes, not full URI syntax, hosts, or resource availability.
 - The deletion token cannot detect a complete delete-and-restore cycle between lookup and save.
 - Schema rollback can lose link data or fail on descriptions longer than 2000 units.

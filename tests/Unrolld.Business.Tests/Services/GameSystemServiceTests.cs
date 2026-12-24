@@ -66,9 +66,7 @@ public sealed class GameSystemServiceTests
         { [new() { Name = "Name\0", Url = "https://example.test" }] },
         { [new() { Name = new string('n', 201), Url = "https://example.test" }] },
         { [new() { Name = "Name", Url = null! }] },
-        { [new() { Name = "Name", Url = "https://example.test/" + new string('u', 2001 - "https://example.test/".Length) }] },
-        { [new() { Name = "Name", Url = "ftp://example.test" }] },
-        { [new() { Name = "Name", Url = "https://" }] }
+        { [new() { Name = "Name", Url = "https://example.test/" + new string('u', 2001 - "https://example.test/".Length) }] }
     };
 
     [Theory]

@@ -1,8 +1,8 @@
 # Game system links — PRD 0012
 
 - Feature: `game-system-links`
-- Status: Approved
-- Approved requirements: Draft Git blob `179f9f42c53b3a26dbea7e7e19814138ad24d067`, approved by the user.
+- Status: Approved; URL validation follows the user's explicit PR35 follow-up instruction.
+- Approval source: The user selected standard `[Url]` behavior and approved this follow-up. Unchanged requirements retain the approval recorded for Draft Git blob `179f9f42c53b3a26dbea7e7e19814138ad24d067`.
 - Related PRDs/SDDs: [Links SDD](../sdd/0019-game-system-links.md); [catalog management](0003-game-system-management.md#business-rules); [discovery](0004-game-system-discovery.md#business-rules); [soft delete and restore](0009-soft-delete-and-restore.md#business-rules); [rating summary](0010-game-system-rating-summary.md#business-rules); [file uploads](0011-file-uploads.md#business-rules).
 
 ## Problem and desired outcome
@@ -25,7 +25,7 @@ As a user, I want reference links and sufficient description space so that I can
 ## Scope
 
 - Increase the optional game-system description limit to 5000 characters.
-- Add zero or more named HTTP or HTTPS links to each game system.
+- Add zero or more named URLs to each game system.
 - Preserve links through creation, editing, discovery, soft deletion, and restoration.
 - Keep existing catalog access and overwrite rules.
 
@@ -44,7 +44,7 @@ As a user, I want reference links and sufficient description space so that I can
 3. Each link contains only a name and a URL.
 4. A link name is required and has a maximum length of 200 characters.
 5. A link URL is required and has a maximum length of 2000 characters.
-6. The URL must be a valid absolute HTTP or HTTPS address with a host.
+6. The URL must pass the standard .NET `[Url]` attribute. It accepts HTTP, HTTPS, and FTP prefixes. It does not require a host or full URI syntax validation.
 7. Neither link field can be null, empty, whitespace-only, contain NUL, or exceed its length limit.
 8. A link collection cannot contain a null item.
 9. The product preserves exact valid names, URLs, and descriptions. It does not trim or normalize them.
@@ -68,7 +68,7 @@ As a user, I want reference links and sufficient description space so that I can
 | US-0012-AC-03 | Staff create an entry with zero, one, or multiple valid links. | The entry contains the supplied links. Omitted, null, and empty collections each produce no links. |
 | US-0012-AC-04 | Staff edit an entry that already has links and supply a nonempty collection. | Only the supplied links remain. The entry reference, creation time, and uploaded files remain unchanged. |
 | US-0012-AC-05 | Staff edit an entry that already has links and omit links, supply null, or supply an empty collection. | Each form clears the entire collection. A later read returns no links. |
-| US-0012-AC-06 | Creation or editing contains an invalid link field or a null link item. | Validation fails without adding or changing catalog data. This includes missing, blank, NUL, overlong, malformed, relative, and non-HTTP(S) values. |
+| US-0012-AC-06 | Creation or editing contains an invalid link field or a null link item. | Validation fails without adding or changing catalog data. This includes missing, blank, NUL, overlong, relative, and unsupported-prefix values. FTP and prefix-based values accepted by `[Url]` are valid. |
 | US-0012-AC-07 | A permitted user reads a saved entry through detail, normal lists, or rating-sorted lists. | Links preserve exact valid text. Each link provides only its name and URL. No link order is promised. |
 | US-0012-AC-08 | A caller uses catalog operations with or without the required access. | Existing access rules remain unchanged. Denied writes change no data, and links grant no additional access. |
 | US-0012-AC-09 | Staff soft-delete an entry with links, read the recovery list, and restore the entry. | Normal discovery hides the deleted entry. Permitted recovery retains its links. Restoration makes those links visible again. |
@@ -79,7 +79,7 @@ As a user, I want reference links and sufficient description space so that I can
 | Decision | User-confirmed answer or explicitly adopted source section |
 |---|---|
 | Use 5000 description characters and multiple named links. | User-confirmed task #72 requirements. This replaces the earlier 2000-character description limit in [catalog management](0003-game-system-management.md#business-rules). |
-| Require bounded names and absolute HTTP(S) URLs, and preserve valid text. | User-confirmed task #72 field and validation rules. |
+| Require bounded names and standard `[Url]` validation, and preserve valid text. | The user's explicit PR35 follow-up instruction replaces the earlier HTTP(S), host, and URI syntax restrictions. |
 | Clear links for omitted, null, and empty edit inputs. | The user's final task #72 decision adopts full replacement, consistent with [catalog management](0003-game-system-management.md#business-rules). |
 | Keep existing access, deletion, ratings, and file behavior. | User-confirmed task #72 scope; [discovery](0004-game-system-discovery.md#business-rules), [soft deletion](0009-soft-delete-and-restore.md#business-rules), [ratings](0010-game-system-rating-summary.md#business-rules), and [files](0011-file-uploads.md#business-rules). |
 | Keep links simple and optional. | The user excluded individual-link actions, ordering, shared ownership, additional details, and a collection-count limit. |

@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Helpers;
+using Unrolld.Business.Models.GameSystem;
 
 namespace Unrolld.Business.Tests.Helpers;
 
@@ -69,7 +70,7 @@ public sealed class RequestValidationHelperTests
     public void Validate_OnNullRequest_ReturnsRequiredError()
     {
         // Act
-        var error = Assert.Throws<BusinessValidationException>(() => RequestValidationHelper.Validate(null));
+        var error = Assert.Throws<BusinessValidationException>(() => RequestValidationHelper.Validate((object?)null));
 
         // Assert
         Assert.Equal(StringConstants.RequestRequired, error.Message);
@@ -87,6 +88,63 @@ public sealed class RequestValidationHelperTests
         // Assert
         Assert.Contains("Name is required.", error.Message);
         Assert.Contains("Value is required.", error.Message);
+    }
+
+    [Fact]
+    public void Validate_OnParentAsObjectWithInvalidLaterLink_RejectsRequest()
+    {
+        // Arrange
+        object request = new CreateGameSystemRequest
+        {
+            Name = "System",
+            Links =
+            [
+                new() { Name = "Valid", Url = "https://example.test" },
+                new() { Name = "Invalid", Url = "/relative" },
+            ],
+        };
+
+        // Act & Assert
+        Assert.Throws<BusinessValidationException>(() => RequestValidationHelper.Validate(request));
+    }
+
+    [Fact]
+    public void Validate_OnParentAsObjectWithInvalidLaterUpdateLink_RejectsRequest()
+    {
+        // Arrange
+        object request = new UpdateGameSystemRequest
+        {
+            Name = "System",
+            Links =
+            [
+                new() { Name = "Valid", Url = "https://example.test" },
+                new() { Name = "Invalid", Url = "/relative" },
+            ],
+        };
+
+        // Act & Assert
+        Assert.Throws<BusinessValidationException>(() => RequestValidationHelper.Validate(request));
+    }
+
+    [Fact]
+    public void Validate_OnNullOrEmptyLinkCollection_AcceptsValue()
+    {
+        RequestValidationHelper.Validate((IReadOnlyList<GameSystemLinkRequest?>?)null);
+        RequestValidationHelper.Validate(Array.Empty<GameSystemLinkRequest?>());
+    }
+
+    [Fact]
+    public void Validate_OnNullOrInvalidLaterLink_RejectsCollection()
+    {
+        IReadOnlyList<GameSystemLinkRequest?> nullChild = [new() { Name = "Valid", Url = "https://example.test" }, null];
+        IReadOnlyList<GameSystemLinkRequest?> invalidLaterChild =
+        [
+            new() { Name = "Valid", Url = "https://example.test" },
+            new() { Name = "Invalid", Url = "/relative" },
+        ];
+
+        Assert.Throws<BusinessValidationException>(() => RequestValidationHelper.Validate(nullChild));
+        Assert.Throws<BusinessValidationException>(() => RequestValidationHelper.Validate(invalidLaterChild));
     }
 
     [Fact]
