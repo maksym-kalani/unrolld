@@ -1,6 +1,6 @@
 namespace Unrolld.Data.Entities;
 
-public sealed class GameSystemLink
+public class GameSystemLink
 {
     public Guid Id { get; set; }
     public Guid GameSystemId { get; set; }

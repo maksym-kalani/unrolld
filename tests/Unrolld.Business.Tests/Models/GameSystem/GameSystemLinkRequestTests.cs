@@ -5,28 +5,26 @@ namespace Unrolld.Business.Tests.Models.GameSystem;
 
 public sealed class GameSystemLinkRequestTests
 {
-    [Fact]
-    public void Validate_OnRelativeUrl_RejectsValue()
+    [Theory]
+    [InlineData(null, "https://example.test")]
+    [InlineData("   ", "https://example.test")]
+    [InlineData("Name\0", "https://example.test")]
+    [InlineData("Name", null)]
+    [InlineData("Name", "https://example.test\0")]
+    public void Validate_OnInvalidFields_RejectsValue(string? name, string? url)
     {
-        var sut = new GameSystemLinkRequest { Name = "Rules", Url = "/relative" };
-        var errors = new List<ValidationResult>();
+        var sut = new GameSystemLinkRequest { Name = name!, Url = url! };
 
-        var valid = Validator.TryValidateObject(sut, new ValidationContext(sut), errors, true);
-
-        Assert.False(valid);
-        Assert.NotEmpty(errors);
+        Assert.False(Validator.TryValidateObject(sut, new ValidationContext(sut), [], true));
     }
 
-    [Theory]
-    [InlineData("HTTPS://Example.TEST/Rules%20Book?Mode=Full#Intro")]
-    [InlineData("http://localhost:8080/rules")]
-    public void Validate_OnAbsoluteHttpUrl_PreservesSubmittedText(string url)
+    [Fact]
+    public void Validate_OnAbsoluteHttpUrl_PreservesSubmittedText()
     {
+        const string url = "HTTPS://Example.TEST/Rules%20Book?Mode=Full#Intro";
         var sut = new GameSystemLinkRequest { Name = "  Reference  ", Url = url };
 
-        var valid = Validator.TryValidateObject(sut, new ValidationContext(sut), [], true);
-
-        Assert.True(valid);
+        Assert.True(Validator.TryValidateObject(sut, new ValidationContext(sut), [], true));
         Assert.Equal("  Reference  ", sut.Name);
         Assert.Equal(url, sut.Url);
     }

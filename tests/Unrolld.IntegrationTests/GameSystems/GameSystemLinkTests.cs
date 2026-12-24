@@ -3,9 +3,6 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Unrolld.Business.Exceptions;
-using Unrolld.Business.Interfaces;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.GameSystem;
 using Unrolld.Data;
@@ -17,6 +14,10 @@ namespace Unrolld.IntegrationTests.GameSystems;
 public sealed class GameSystemLinkTests : IntegrationTestBase
 {
     private static readonly string[] LinkProperties = ["name", "url"];
+    private readonly SaveProbe _save = new();
+
+    /// <inheritdoc />
+    protected override void ConfigureEnvironment() => Environment.Interceptors.Add(_save);
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -30,14 +31,11 @@ public sealed class GameSystemLinkTests : IntegrationTestBase
             (Name: new string('n', 200), Url: "https://example.test/" + new string('u', 2000 - "https://example.test/".Length)),
             (Name: "  Rules and Reference  ", Url: "http://localhost:8080/Other")
         }.Take(count).ToArray();
-        var json = JsonSerializer.Serialize(new
+        using var created = await staff.PostAsJsonAsync("/api/game-systems", new CreateGameSystemRequest
         {
-            name = "Linked system",
-            links = links.Select(link => new { name = link.Name, url = link.Url })
+            Name = "Linked system",
+            Links = links.Select(link => new GameSystemLinkRequest { Name = link.Name, Url = link.Url }).ToArray()
         });
-        using var body = new StringContent(json, Encoding.UTF8, "application/json");
-
-        using var created = await staff.PostAsync("/api/game-systems", body);
 
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var write = await created.Content.ReadFromJsonAsync<JsonElement>();
@@ -56,6 +54,17 @@ public sealed class GameSystemLinkTests : IntegrationTestBase
             AssertLinks(item, links);
             Assert.False(item.TryGetProperty("attachments", out _));
         }
+        await using var db = Environment.CreateDbContext();
+        var stored = await db.GameSystems.AsNoTracking().Include(system => system.Links).SingleAsync();
+        Assert.Equal(links.Length, stored.Links.Count);
+        Assert.Equal(stored.Links.Count, stored.Links.Select(link => link.Id).Distinct().Count());
+        Assert.All(stored.Links, link =>
+        {
+            Assert.NotEqual(Guid.Empty, link.Id);
+            Assert.Equal(stored.Id, link.GameSystemId);
+        });
+        Assert.Equal(links.Select(link => (link.Name, link.Url)).OrderBy(link => link.Name).ThenBy(link => link.Url),
+            stored.Links.Select(link => (link.Name, link.Url)).OrderBy(link => link.Name).ThenBy(link => link.Url));
     }
 
     [Theory]
@@ -73,6 +82,8 @@ public sealed class GameSystemLinkTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.Created, original.StatusCode);
         var before = await staff.GetFromJsonAsync<JsonElement>(original.Headers.Location);
         var id = before.GetProperty("id").GetGuid();
+        await using var originalDb = Environment.CreateDbContext();
+        var originalLinkIds = await originalDb.GameSystemLinks.AsNoTracking().Select(link => link.Id).ToArrayAsync();
         using var replacementBody = new StringContent("{\"name\":\"Replacement\"" + linksProperty + "}",
             Encoding.UTF8, "application/json");
 
@@ -86,6 +97,20 @@ public sealed class GameSystemLinkTests : IntegrationTestBase
         Assert.Equal(before.GetProperty("createdAt").GetDateTime(), write.GetProperty("createdAt").GetDateTime());
         Assert.False(write.TryGetProperty("ratingSummary", out _));
         AssertLinks(await staff.GetFromJsonAsync<JsonElement>($"/api/game-systems/{id}"), expected);
+        await using var db = Environment.CreateDbContext();
+        var stored = await db.GameSystems.AsNoTracking().Include(system => system.Links).SingleAsync();
+        Assert.Equal(id, stored.Id);
+        Assert.Equal(before.GetProperty("createdAt").GetDateTime(), stored.CreatedAt);
+        Assert.Equal(expected.Length, stored.Links.Count);
+        Assert.All(stored.Links, link => Assert.Equal(id, link.GameSystemId));
+        Assert.Equal(stored.Links.Count, await db.GameSystemLinks.CountAsync());
+        Assert.All(stored.Links, link =>
+        {
+            Assert.NotEqual(Guid.Empty, link.Id);
+            Assert.DoesNotContain(link.Id, originalLinkIds);
+        });
+        Assert.Equal(expected.Select(link => (link.Name, link.Url)).OrderBy(link => link.Name),
+            stored.Links.Select(link => (link.Name, link.Url)).OrderBy(link => link.Name));
     }
 
     [Theory]
@@ -106,10 +131,18 @@ public sealed class GameSystemLinkTests : IntegrationTestBase
     public static TheoryData<string> InvalidLinks => new()
     {
         "[null]",
+        "[{\"url\":\"https://example.test\"}]",
+        "[{\"name\":\"Name\"}]",
+        "[{\"name\":\"\",\"url\":\"https://example.test\"}]",
+        "[{\"name\":\"Name\",\"url\":\"\"}]",
+        "[{\"name\":\"Name\",\"url\":null}]",
         "[{\"name\":\"bad\\u0000name\",\"url\":\"https://example.test\"}]",
         JsonSerializer.Serialize(new[] { new { name = new string('n', 201), url = "https://example.test" } }),
+        JsonSerializer.Serialize(new[] { new { name = "Name", url = "https://example.test/" + new string('u', 2001 - "https://example.test/".Length) } }),
+        "[{\"name\":\"Name\",\"url\":\"/relative\"}]",
         "[{\"name\":\"Name\",\"url\":\"ftp://example.test\"}]",
-        "[{\"name\":\"Name\",\"url\":\"https://\"}]"
+        "[{\"name\":\"Name\",\"url\":\"https://\"}]",
+        "[{\"name\":\"Valid\",\"url\":\"https://example.test\"},{\"name\":\"Invalid\",\"url\":\"/relative\"}]"
     };
 
     [Theory]
@@ -139,55 +172,60 @@ public sealed class GameSystemLinkTests : IntegrationTestBase
         var page = await staff.GetFromJsonAsync<PagedResponse<JsonElement>>("/api/game-systems");
         Assert.NotNull(page);
         Assert.Equal(1, page.TotalCount);
+        await using var db = Environment.CreateDbContext();
+        var stored = await db.GameSystems.AsNoTracking().Include(system => system.Links).SingleAsync();
+        Assert.Equal(id, stored.Id);
+        Assert.Equal("Original", stored.Name);
+        Assert.Equal("Keep", stored.Description);
+        Assert.Equal("Keep", Assert.Single(stored.Links).Name);
+        Assert.Equal(1, await db.GameSystemLinks.CountAsync());
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public async Task UpdateAsync_OnDirectServiceReplacement_ValidatesBeforeTrackedChangesAndReplacesLinks(int form)
+    [Fact]
+    public async Task Update_OnLinkOnlyDeleteRace_ReturnsConflictAndPreservesDeletedRecord()
     {
-        await using var scope = Environment.Services.CreateAsyncScope();
-        var service = scope.ServiceProvider.GetRequiredService<IGameSystemService>();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var original = await service.CreateAsync(new CreateGameSystemRequest
+        using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
+        using var setup = await staff.PostAsJsonAsync("/api/game-systems", new CreateGameSystemRequest
         {
-            Name = "Original",
+            Name = "Same",
             Description = "Keep",
             Links = [new() { Name = "Old", Url = "https://example.test/old" }]
         });
-        var invalid = new GameSystemLinkRequest { Name = "Invalid", Url = "/relative" };
+        var original = await setup.Content.ReadFromJsonAsync<GameSystemResponse>();
+        Assert.NotNull(original);
+        var gate = new AsyncGate();
+        var armed = 1;
+        _save.BeforeSave = db => db.ChangeTracker.Entries<Unrolld.Data.Entities.GameSystem>()
+            .Any(entry => entry.Property(system => system.DeletedAt).IsModified)
+            && Interlocked.Exchange(ref armed, 0) == 1 ? gate.EnterAsync() : Task.CompletedTask;
+        var update = staff.PutAsJsonAsync($"/api/game-systems/{original.Id}", new UpdateGameSystemRequest
+        {
+            Name = original.Name,
+            Description = original.Description,
+            Links = [new() { Name = "New", Url = "https://example.test/new" }]
+        });
+        try
+        {
+            await gate.Arrived;
+            Assert.False(update.IsCompleted);
+            using var deletion = await staff.DeleteAsync($"/api/game-systems/{original.Id}");
+            Assert.Equal(HttpStatusCode.NoContent, deletion.StatusCode);
+        }
+        finally
+        {
+            gate.Release();
+        }
+        using var response = await update;
 
-        await Assert.ThrowsAsync<BusinessValidationException>(() => service.UpdateAsync(original.Id,
-            new UpdateGameSystemRequest { Name = "Invalid", Description = "Changed", Links = [invalid] }));
-        await Assert.ThrowsAsync<BusinessValidationException>(() => service.CreateAsync(
-            new CreateGameSystemRequest { Name = "Invalid", Links = [invalid] }));
-
-        var tracked = Assert.Single(db.ChangeTracker.Entries<Unrolld.Data.Entities.GameSystem>());
-        Assert.Equal("Original", tracked.Entity.Name);
-        Assert.Equal("Keep", tracked.Entity.Description);
-        Assert.Equal("Old", Assert.Single(tracked.Entity.Links).Name);
-        Assert.All(db.ChangeTracker.Entries(), entry => Assert.Equal(EntityState.Unchanged, entry.State));
-        var request = new UpdateGameSystemRequest { Name = "Replacement" };
-        if (form == 1)
-            request.Links = null;
-        if (form == 2)
-            request.Links = [];
-        if (form == 3)
-            request.Links = [new() { Name = "New", Url = "http://example.test/new" }];
-
-        var response = await service.UpdateAsync(original.Id, request);
-
-        Assert.NotNull(response);
-        Assert.Equal(form == 3 ? 1 : 0, response.Links.Count);
-        await using var verification = Environment.CreateDbContext();
-        var stored = await verification.GameSystems.AsNoTracking().Include(system => system.Links).SingleAsync();
-        Assert.Equal("Replacement", stored.Name);
-        Assert.Equal(form == 3 ? 1 : 0, stored.Links.Count);
-        if (form == 3)
-            Assert.Equal("New", Assert.Single(stored.Links).Name);
-        Assert.Equal(stored.Links.Count, await verification.GameSystemLinks.CountAsync());
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
+        await using var db = Environment.CreateDbContext();
+        var stored = await db.GameSystems.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+            .AsNoTracking().Include(system => system.Links).SingleAsync();
+        Assert.Equal(original.Id, stored.Id);
+        Assert.Equal(original.Name, stored.Name);
+        Assert.Equal(original.Description, stored.Description);
+        Assert.NotNull(stored.DeletedAt);
+        Assert.Equal("Old", Assert.Single(stored.Links).Name);
     }
 
     [Fact]

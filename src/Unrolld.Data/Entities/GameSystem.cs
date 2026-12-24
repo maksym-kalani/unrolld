@@ -11,7 +11,7 @@ public class GameSystem : ISoftDeletable
     [MaxLength(5000)]
     public string? Description { get; set; }
 
-    public List<GameSystemLink> Links { get; set; } = [];
+    public ICollection<GameSystemLink> Links { get; set; } = [];
 
     public Guid? LogoId { get; set; }
     public Guid? ArtworkId { get; set; }

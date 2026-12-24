@@ -14,6 +14,5 @@ public class CreateGameSystemRequest
     [NoNullByte]
     public string? Description { get; set; }
 
-    [GameSystemLinks]
     public IReadOnlyList<GameSystemLinkRequest?>? Links { get; set; }
 }

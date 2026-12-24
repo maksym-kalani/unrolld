@@ -156,6 +156,15 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         };
     }
 
+    private static void ValidateLinks(IReadOnlyList<GameSystemLinkRequest?>? links)
+    {
+        if (links is null)
+            return;
+
+        foreach (var link in links)
+            RequestValidationHelper.Validate(link);
+    }
+
     private static bool IsRatingSort(string? sortBy) =>
         sortBy?.Equals(nameof(GameSystemRatingSummary.RatingCount), StringComparison.OrdinalIgnoreCase) == true
         || sortBy?.Equals(nameof(GameSystemRatingSummary.AverageRating), StringComparison.OrdinalIgnoreCase) == true;
@@ -175,14 +184,21 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
     public async Task<GameSystemResponse> CreateAsync(CreateGameSystemRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
+        ValidateLinks(request.Links);
         var entity = new GameSystem
         {
             Id = Guid.NewGuid(),
             Name = request.Name,
             Description = request.Description,
-            Links = request.Links.ToEntities(),
             CreatedAt = DateTime.UtcNow,
         };
+        foreach (var link in request.Links ?? [])
+            entity.Links.Add(new GameSystemLink
+            {
+                Id = Guid.NewGuid(),
+                Name = link!.Name,
+                Url = link.Url,
+            });
         context.GameSystems.Add(entity);
         await context.SaveChangesAsync(ct);
         if (logger.IsEnabled(LogLevel.Debug))
@@ -194,6 +210,7 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
     public async Task<GameSystemResponse?> UpdateAsync(Guid id, UpdateGameSystemRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
+        ValidateLinks(request.Links);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Updating game system {Id}", id);
         var existing = await context.GameSystems.Include(g => g.Links).SingleOrDefaultAsync(g => g.Id == id, ct);
@@ -204,11 +221,21 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
             return null;
         }
 
+        context.Entry(existing).Property(system => system.DeletedAt).IsModified = true;
         existing.Name = request.Name;
         existing.Description = request.Description;
         existing.Links.Clear();
-        existing.Links.AddRange(request.Links.ToEntities());
-        context.GameSystemLinks.AddRange(existing.Links);
+        foreach (var link in request.Links ?? [])
+        {
+            var entity = new GameSystemLink
+            {
+                Id = Guid.NewGuid(),
+                Name = link!.Name,
+                Url = link.Url,
+            };
+            existing.Links.Add(entity);
+            context.GameSystemLinks.Add(entity);
+        }
 
         await context.SaveChangesAsync(ct);
         if (logger.IsEnabled(LogLevel.Debug))

@@ -57,7 +57,6 @@ public static class StringConstants
     public const string SupersededByNewBan = "Superseded by new ban.";
 
     // Game systems
-    public const string InvalidGameSystemLinks = "Each link must have a valid name and URL.";
     public const string InvalidGameSystemLinkUrl = "The URL must be an absolute HTTP or HTTPS URL with a host.";
 
     // Game system reviews

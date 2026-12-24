@@ -14,19 +14,4 @@ public sealed class CreateGameSystemRequestTests
 
         Assert.Equal(expected, Validator.TryValidateObject(sut, new ValidationContext(sut), [], true));
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Validate_OnInvalidNestedLink_RejectsCollection(bool nullElement)
-    {
-        var sut = new CreateGameSystemRequest
-        {
-            Name = "System",
-            Links = [new() { Name = "Valid", Url = "https://example.test" },
-                nullElement ? null : new() { Name = "Invalid", Url = "/relative" }]
-        };
-
-        Assert.False(Validator.TryValidateObject(sut, new ValidationContext(sut), [], true));
-    }
 }

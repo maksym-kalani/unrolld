@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Unrolld.Data.Configurations;
 using Unrolld.Data.Entities;
 using Xunit;
 
@@ -190,6 +191,89 @@ public sealed class StoredFileUpgradeTests : IntegrationTestBase
         var columns = await db.Database.GetDbConnection()
             .GetSchemaAsync("Columns", [null, "public", "GameSystems", "CoverImageUrl"]);
         Assert.Empty(columns.Rows);
+    }
+}
+
+public sealed class GameSystemLinksUpgradeTests : IntegrationTestBase
+{
+    private readonly Guid _systemId = Guid.NewGuid();
+    private readonly Guid _fileId = Guid.NewGuid();
+    private readonly Guid _reviewId = Guid.NewGuid();
+    private string _authorId = default!;
+
+    /// <inheritdoc />
+    protected override void ConfigureEnvironment()
+    {
+        Environment.EmptyDatabase = true;
+        Environment.PrepareDatabase = async db =>
+        {
+            await db.GetService<IMigrator>().MigrateAsync("20261223193519_AddStoredFilesAndDropCoverImageUrl");
+            var pending = (await db.Database.GetPendingMigrationsAsync()).ToArray();
+            Assert.Single(pending);
+            Assert.EndsWith("_AddGameSystemLinks", pending[0], StringComparison.Ordinal);
+            var user = await db.Users.AsNoTracking().SingleAsync();
+            _authorId = user.Id;
+            var createdAt = DateTime.UnixEpoch;
+            db.GameSystems.Add(new GameSystem
+            {
+                Id = _systemId,
+                Name = "Legacy",
+                Description = new string('d', 2000),
+                CreatedAt = createdAt,
+                DeletedAt = new DateTime(2025, 2, 3, 4, 5, 6, DateTimeKind.Utc),
+                LogoId = _fileId,
+            });
+            db.StoredFiles.Add(new StoredFile
+            {
+                Id = _fileId,
+                Kind = StoredFileKind.Picture,
+                UploaderId = user.Id,
+                BlobKey = Guid.NewGuid(),
+                FileName = "legacy.png",
+                MediaType = "image/png",
+                Size = 42,
+                CreatedAt = createdAt,
+            });
+            db.GameSystemReviews.Add(new GameSystemReview
+            {
+                Id = _reviewId,
+                GameSystemId = _systemId,
+                AuthorId = user.Id,
+                Rating = 4,
+                Text = "Retained review",
+                CreatedAt = createdAt,
+            });
+            await db.SaveChangesAsync();
+        };
+    }
+
+    [Fact]
+    public async Task Startup_OnExactPreviousSchema_PreservesRowsAndCreatesNoLinks()
+    {
+        using var client = await Environment.CreateAuthenticatedClientAsync("Moderator");
+
+        using var response = await client.GetAsync("/api/game-systems?State=Deleted");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await using var db = Environment.CreateDbContext();
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+        var system = await db.GameSystems.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+            .AsNoTracking().Include(x => x.Links).SingleAsync();
+        Assert.Equal((_systemId, "Legacy", DateTime.UnixEpoch), (system.Id, system.Name, system.CreatedAt));
+        Assert.Equal(new string('d', 2000), system.Description);
+        Assert.Equal(new DateTime(2025, 2, 3, 4, 5, 6, DateTimeKind.Utc), system.DeletedAt);
+        Assert.Empty(system.Links);
+        Assert.False(await db.GameSystemLinks.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AnyAsync());
+        Assert.Equal(_fileId, system.LogoId);
+        Assert.Null(system.ArtworkId);
+        var storedFile = Assert.Single(await db.StoredFiles.AsNoTracking().ToListAsync());
+        Assert.Equal(_fileId, storedFile.Id);
+        Assert.Equal((StoredFileKind.Picture, "legacy.png", "image/png", 42L),
+            (storedFile.Kind, storedFile.FileName, storedFile.MediaType, storedFile.Size));
+        var review = Assert.Single(await db.GameSystemReviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+            .AsNoTracking().ToListAsync());
+        Assert.Equal((_reviewId, _systemId, _authorId, "Retained review", 4, DateTime.UnixEpoch),
+            (review.Id, review.GameSystemId, review.AuthorId, review.Text, review.Rating, review.CreatedAt));
     }
 }
 
