@@ -50,7 +50,7 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         Assert.Equal(1, page.TotalCount);
         Assert.Empty(page.Items);
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(_reviewId, (await db.GameSystemReviews.AsNoTracking().SingleAsync()).Id);
+        Assert.Equal(_reviewId, (await db.GameSystemReviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleAsync()).Id);
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         var parent = await db.GameSystems.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleAsync();
         Assert.NotNull(parent.DeletedAt);
-        var stored = await db.GameSystemReviews.AsNoTracking().SingleOrDefaultAsync();
+        var stored = await db.GameSystemReviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleOrDefaultAsync();
         if (method == "POST")
             Assert.Null(stored);
         else
