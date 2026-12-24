@@ -20,6 +20,7 @@ public static class UserMapper
         Roles = entity.UserRoles.Select(role => role.Role.Name!).ToList(),
         ProfilePictureId = entity.ProfilePictureId,
         Links = entity.ProfileLinks.OrderBy(link => link.Position).Select(link => link.ToResponse()).ToList(),
+        Favorites = entity.FavoriteGameSystems.Select(favorite => favorite.ToResponse()).ToList(),
     };
 
     public static StaffUserResponse ToStaffResponse(this AppUser entity, bool isBanned) => new()
@@ -33,6 +34,13 @@ public static class UserMapper
         IsDeleted = entity.IsDeleted,
         Links = entity.IsDeleted ? null : entity.ProfileLinks.OrderBy(link => link.Position)
             .Select(link => link.ToResponse()).ToList(),
+    };
+
+    public static UserFavoriteGameSystemResponse ToResponse(this UserFavoriteGameSystem entity) => new()
+    {
+        GameSystemId = entity.GameSystemId,
+        Name = entity.GameSystem.Name,
+        LogoId = entity.GameSystem.LogoId,
     };
 
     public static UserProfileLinkResponse ToResponse(this UserProfileLink entity) => new()

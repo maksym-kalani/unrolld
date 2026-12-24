@@ -496,6 +496,25 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("UserBans");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.UserFavoriteGameSystem", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("GameSystemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId", "GameSystemId")
+                        .HasName("PK_UserFavoriteGameSystems");
+
+                    b.HasIndex("GameSystemId");
+
+                    b.ToTable("UserFavoriteGameSystems");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.UserProfileLink", b =>
                 {
                     b.Property<Guid>("Id")
@@ -694,6 +713,23 @@ namespace Unrolld.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.UserFavoriteGameSystem", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.GameSystem", "GameSystem")
+                        .WithMany()
+                        .HasForeignKey("GameSystemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Unrolld.Data.Entities.AppUser", null)
+                        .WithMany("FavoriteGameSystems")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("GameSystem");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.UserProfileLink", b =>
                 {
                     b.HasOne("Unrolld.Data.Entities.AppUser", "User")
@@ -707,6 +743,8 @@ namespace Unrolld.Data.Migrations
 
             modelBuilder.Entity("Unrolld.Data.Entities.AppUser", b =>
                 {
+                    b.Navigation("FavoriteGameSystems");
+
                     b.Navigation("ProfileLinks");
 
                     b.Navigation("RefreshTokens");

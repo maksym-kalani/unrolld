@@ -11,6 +11,10 @@ public interface IAuthContext
     /// <value>The account ID, or null when no subject claim is available.</value>
     string? UserId { get; }
 
+    /// <summary>Gets the security stamp from the current request.</summary>
+    /// <value>The stamp claim, or null when the claim is absent.</value>
+    string? SecurityStamp { get; }
+
     /// <summary>
     /// Checks a named policy against the current authenticated principal.
     /// </summary>
