@@ -34,6 +34,40 @@ public class ProblemDetailsHelperTests
         Assert.Equal(4, body.RootElement.EnumerateObject().Count());
     }
 
+    [Theory]
+    [InlineData(null, "Bearer")]
+    [InlineData("", "Bearer")]
+    [InlineData("Bearer realm=\"api\"", "Bearer realm=\"api\"")]
+    public async Task WriteAsync_OnUnauthorized_ProvidesChallengeWithoutReplacingExistingValue(string? existing, string expected)
+    {
+        // Arrange
+        var context = new DefaultHttpContext();
+        using var output = new MemoryStream();
+        context.Response.Body = output;
+        if (existing is not null)
+            context.Response.Headers.WWWAuthenticate = existing;
+
+        // Act
+        await ProblemDetailsHelper.WriteAsync(context, 401);
+
+        // Assert
+        Assert.Equal(expected, context.Response.Headers.WWWAuthenticate.ToString());
+    }
+
+    [Fact]
+    public void Create_OnUnauthorized_ProvidesBearerChallenge()
+    {
+        // Arrange
+        var context = new DefaultHttpContext();
+
+        // Act
+        var problem = ProblemDetailsHelper.Create(context, 401);
+
+        // Assert
+        Assert.Equal(401, problem.Status);
+        Assert.Equal("Bearer", context.Response.Headers.WWWAuthenticate.ToString());
+    }
+
     [Fact]
     public async Task WriteAsync_OnCurrentActivity_UsesActivityTraceAndRetainsSafeExtras()
     {

@@ -51,6 +51,7 @@ public sealed class ExceptionHandlingMiddlewareTests
         Assert.Equal(status, context.Response.StatusCode);
         Assert.Equal("application/problem+json", context.Response.ContentType);
         Assert.False(context.Response.Headers.ContainsKey("X-Partial"));
+        Assert.Equal(status == 401 ? "Bearer" : string.Empty, context.Response.Headers.WWWAuthenticate.ToString());
         using var problem = JsonDocument.Parse(output.ToArray());
         Assert.Equal(status, problem.RootElement.GetProperty("status").GetInt32());
         Assert.Equal(title, problem.RootElement.GetProperty("title").GetString());
