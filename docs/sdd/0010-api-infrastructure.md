@@ -102,6 +102,11 @@ All error responses use an explicit Problem Details body and `application/proble
 The body includes `status`, `title`, `type`, and `traceId`.
 Validation responses can add safe field errors without echoing secret values.
 The HTTP status and body status must agree.
+Every 401 response includes a `WWW-Authenticate` challenge that applies to the target operation.
+The shared Problem Details factory supplies `Bearer` when no challenge exists.
+It preserves an existing nonempty challenge. Other statuses receive no default challenge.
+This rule covers exception middleware, controller results, status-code pages, and bearer challenges.
+A started response retains its original headers and exception behavior.
 Error paths include automatic model validation, binding failures, bearer challenges, forbidden responses, controller errors, rate-limit rejection, and middleware exceptions.
 HTTP routing errors also follow this contract where the application produces them.
 No response exposes stack traces, SQL details, credentials, tokens, or internal exception messages.

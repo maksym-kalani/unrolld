@@ -26,7 +26,12 @@ public static class ProblemDetailsHelper
     }
 
     public static ProblemDetails Create(HttpContext context, int statusCode, string? title = null)
-        => new()
+    {
+        if (statusCode == StatusCodes.Status401Unauthorized
+            && string.IsNullOrWhiteSpace(context.Response.Headers.WWWAuthenticate))
+            context.Response.Headers.WWWAuthenticate = "Bearer";
+
+        return new()
         {
             Status = statusCode,
             Title = title ?? (statusCode == StatusCodes.Status500InternalServerError
@@ -35,6 +40,7 @@ public static class ProblemDetailsHelper
             Type = RfcTypes.FromStatusCode(statusCode),
             Extensions = { ["traceId"] = GetTraceId(context) }
         };
+    }
 
     private static string GetTraceId(HttpContext context)
         => Activity.Current?.Id ?? context.TraceIdentifier;
