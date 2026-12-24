@@ -9,6 +9,10 @@
 ## Documentation
 
 - Use ASD-STE100 Simplified Technical English for documents. Keep technical names, identifiers, commands, and code unchanged.
+- Align the feature's PRD and SDD before implementation and obtain the required
+  approval. Reuse existing approved documents for follow-up changes.
+- When an approved decision changes, update the affected documents, code, and
+  tests together. Ask again only about unresolved choices.
 
 ## Code comments and API documentation
 
@@ -92,4 +96,39 @@ inside logging guards.
 
 ## Implementation
 
-- Follow [the project standards SDD](docs/sdd/0001-project-standards.md) and the story's SDD during implementation.
+- Follow [the project standards SDD](docs/sdd/0001-project-standards.md) and the feature's approved PRD and SDD.
+- Before changing code, read the nearest comparable implementation and its
+  applicable design decisions.
+- Use established solution patterns for validation, DTOs, mapping, persistence,
+  errors, and tests. Preserve their responsibility boundaries.
+- Obtain approval before introducing a different mechanism or pattern.
+  If no suitable precedent exists, explain the gap and ask.
+- Prefer existing helpers and standard .NET features over custom implementations.
+  Explain any difference between standard behavior and the requirements before
+  selecting stricter or broader behavior.
+- Extend an existing operation with a suitable overload when this matches its
+  responsibility. Avoid parallel helpers and duplicate caller-side logic.
+- Review convention alignment as well as correctness. Passing tests do not
+  approve a new design.
+
+## Validation
+
+- Use DataAnnotations for request fields and RequestValidationHelper.Validate
+  at service entry points.
+- Keep complete request validation, including child collections, in the shared
+  validation helper.
+- Complete validation before database access or tracked mutation.
+- Add custom validation only for an approved requirement that existing standard
+  validation cannot satisfy.
+
+## Verification scope
+
+- Keep verification proportional to the change and its risk.
+- Reuse existing tests and infrastructure. Add cases for changed behavior,
+  important boundaries, and confirmed regressions.
+- Use focused checks during editing. Run the required final checks on the stable
+  candidate without redundant overlapping runs.
+- Reuse valid results for unchanged code. Repeat checks when relevant code,
+  dependencies, the base revision, or a previous result changes.
+- Preserve mandatory repository gates. Do not add unrelated test infrastructure,
+  broad scenario matrices, or evidence machinery for a small change.
