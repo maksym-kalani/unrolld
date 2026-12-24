@@ -61,7 +61,9 @@ public sealed class ProblemDetailsJwtBearerEventsTests
         Assert.Equal("application/problem+json", context.Response.ContentType);
         using var body = JsonDocument.Parse(output.ToArray());
         Assert.Equal(status, body.RootElement.GetProperty("status").GetInt32());
-        Assert.Equal(title, body.RootElement.GetProperty("title").GetString());
+        Assert.Equal(Microsoft.AspNetCore.WebUtilities.ReasonPhrases.GetReasonPhrase(status),
+            body.RootElement.GetProperty("title").GetString());
+        Assert.Equal(title, body.RootElement.GetProperty("detail").GetString());
         Assert.Equal("callback-trace", body.RootElement.GetProperty("traceId").GetString());
         Assert.DoesNotContain("private-canary", body.RootElement.GetRawText());
     }

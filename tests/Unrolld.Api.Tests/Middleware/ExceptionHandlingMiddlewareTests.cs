@@ -54,7 +54,23 @@ public sealed class ExceptionHandlingMiddlewareTests
         Assert.Equal(status == 401 ? "Bearer" : string.Empty, context.Response.Headers.WWWAuthenticate.ToString());
         using var problem = JsonDocument.Parse(output.ToArray());
         Assert.Equal(status, problem.RootElement.GetProperty("status").GetInt32());
-        Assert.Equal(title, problem.RootElement.GetProperty("title").GetString());
+        Assert.Equal(Microsoft.AspNetCore.WebUtilities.ReasonPhrases.GetReasonPhrase(status),
+            problem.RootElement.GetProperty("title").GetString());
+        Assert.Equal("/", problem.RootElement.GetProperty("instance").GetString());
+        if (exception is not BadHttpRequestException and not DbUpdateConcurrencyException)
+            Assert.Equal(title, problem.RootElement.GetProperty("detail").GetString());
+        IEnumerable<string>? expectedErrors = exception switch
+        {
+            PasswordValidationException password => password.Errors,
+            BusinessValidationException validation => [validation.Message],
+            _ => null
+        };
+        if (expectedErrors is not null)
+        {
+            var errors = problem.RootElement.GetProperty("errors");
+            Assert.Equal(JsonValueKind.Object, errors.ValueKind);
+            Assert.Equal(expectedErrors, errors.GetProperty("request").EnumerateArray().Select(error => error.GetString()));
+        }
         Assert.Equal("error-trace", problem.RootElement.GetProperty("traceId").GetString());
         Assert.DoesNotContain("private-canary", problem.RootElement.GetRawText());
         var arguments = Assert.Single(logger.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(ILogger.Log))

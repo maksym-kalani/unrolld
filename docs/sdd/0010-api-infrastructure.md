@@ -99,8 +99,16 @@ This HTTP throttle is not a session-count limit.
 | Unexpected failure. | 500 with a safe generic message. |
 
 All error responses use an explicit Problem Details body and `application/problem+json`.
-The body includes `status`, `title`, `type`, and `traceId`.
-Validation responses can add safe field errors without echoing secret values.
+The RFC 9457 body includes `status`, `title`, `type`, `instance`, and the `traceId` extension.
+The `title` contains the HTTP status reason phrase. Safe operation-specific explanations use `detail`.
+Unexpected server failures use a generic detail. They do not expose the exception message.
+The `instance` contains the request path, including its path base, without query parameters.
+An empty request path uses `/`.
+Validation uses the standard ASP.NET `ValidationProblemDetails` type.
+Its `errors` member maps field names to arrays of safe messages.
+General business and password-policy errors use the `request` key.
+Model-binding errors keep known field names and sanitize their messages.
+Unknown model-binding keys map to `request`. No validation response echoes secret values.
 The HTTP status and body status must agree.
 Every 401 response includes a `WWW-Authenticate` challenge that applies to the target operation.
 The shared Problem Details factory supplies `Bearer` when no challenge exists.
@@ -146,15 +154,19 @@ Deletion privacy still applies to retained audit attribution. This design sets n
 - Bearer events load the account and compare its security stamp. They do not independently check ban or deletion state.
 - The production JWT guard checks 32 characters and a development-key marker. It does not establish key entropy or protected storage.
 - The configured limiter already permits ten requests per minute per IP, without a queue.
-- Limiter rejection has no custom common problem response.
-- `ProblemDetailsHelper` and framework error paths do not establish a uniform envelope or content type.
+- Limiter rejection, bearer events, controller errors, and middleware use the shared Problem Details contract.
+- The shared factory separates category titles from safe details and supplies the request-path instance.
+- Model validation, business validation, and password-policy failures use object-shaped validation errors.
 - Source inspection does not establish trusted proxy configuration or DataProtection key persistence.
 
 These are implementation gaps or verification limits, not accepted exceptions to the target.
 
 ## Migration and rollout
 
-The future implementation must assess client changes for uniform errors, typed directory contracts, and bodyless account-wide logout.
+Clients must read operation-specific explanations from `detail` instead of `title`.
+Password-policy clients must read `errors.request` instead of a top-level error array.
+These changes preserve meaningful HTTP statuses and require no database migration.
+Assess separate client changes for typed directory contracts and bodyless account-wide logout.
 Existing clients must not assume that logout preserves access on another device.
 No migration to logical-session bindings or `sid` is required.
 Other schema or credential incompatibilities still need assessment.

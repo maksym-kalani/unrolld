@@ -19,19 +19,20 @@ public class ProblemDetailsResultFilter : IAlwaysRunResultFilter
         if (status is not >= 400)
             return;
 
-        var problem = ProblemDetailsHelper.Create(context.HttpContext, status.Value);
+        Dictionary<string, string[]>? errors = null;
         if (context.Result is ObjectResult { Value: ValidationProblemDetails validation })
         {
             var fields = context.ActionDescriptor.Parameters
                 .SelectMany(parameter => parameter.ParameterType.GetProperties()
                     .Select(property => property.Name).Append(parameter.Name))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            problem.Extensions["errors"] = validation.Errors.Keys
+            errors = validation.Errors.Keys
                 .Select(key => fields.Contains(key) ? key : "request")
                 .Distinct()
                 .ToDictionary(key => key, _ => new[] { StringConstants.InvalidField });
         }
 
+        var problem = ProblemDetailsHelper.Create(context.HttpContext, status.Value, errors: errors);
         context.Result = new ObjectResult(problem)
         {
             StatusCode = status,
