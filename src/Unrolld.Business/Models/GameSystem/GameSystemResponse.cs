@@ -9,6 +9,7 @@ public class GameSystemResponse
     public string Name { get; set; } = default!;
     public string? Description { get; set; }
     public IReadOnlyList<GameSystemLinkResponse> Links { get; set; } = [];
+    public IReadOnlyList<string> Tags { get; set; } = [];
     public Guid? LogoId { get; set; }
     public Guid? ArtworkId { get; set; }
     public DateTime CreatedAt { get; set; }

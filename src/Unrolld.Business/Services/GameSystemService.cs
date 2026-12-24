@@ -32,6 +32,8 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         var includeDeletionTime = request.State != GameSystemState.Active;
         if (includeDeletionTime && !await authContext.IsAuthorizedAsync(AppPolicies.RequireModerator))
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
+        if (includeDeletionTime && request.Tags is { Length: > 0 })
+            throw new BusinessValidationException(StringConstants.GameSystemTagsRequireActiveState);
         if (includeDeletionTime && IsRatingSort(request.SortBy))
             throw new BusinessValidationException(StringConstants.UnsupportedSortField.Format(
                 request.SortBy,
@@ -40,13 +42,20 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Retrieving game systems page {Page} size {PageSize}", request.Page, request.PageSize);
 
-        IQueryable<GameSystem> query = context.GameSystems.AsNoTracking().Include(g => g.Links);
+        IQueryable<GameSystem> query = context.GameSystems.AsNoTracking()
+            .Include(g => g.Links).Include(g => g.Tags).AsSplitQuery();
         if (includeDeletionTime)
             query = query.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]);
         if (request.State == GameSystemState.Deleted)
             query = query.Where(g => g.DeletedAt != null);
         if (PostgresLikePattern.ForLiteralSubstring(request.Name) is { } pattern)
             query = query.Where(g => EF.Functions.ILike(g.Name, pattern, PostgresLikePattern.EscapeCharacter));
+        if (request.Tags is { Length: > 0 })
+        {
+            var tags = request.Tags.Distinct(StringComparer.Ordinal).ToArray();
+            var requiredTagCount = tags.Length;
+            query = query.Where(g => g.Tags.Count(tag => tags.Contains(tag.Value)) == requiredTagCount);
+        }
 
         var result = IsRatingSort(request.SortBy)
             ? await QueryByRatingAsync(query, request, ct)
@@ -79,7 +88,8 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
     {
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Retrieving game system {Id}", id);
-        var projection = await context.GameSystems.AsNoTracking().Include(g => g.Links)
+        var projection = await context.GameSystems.AsNoTracking()
+            .Include(g => g.Links).Include(g => g.Tags).AsSplitQuery()
             .Where(g => g.Id == id)
             .Select(RatingProjection())
             .SingleOrDefaultAsync(ct);
@@ -202,7 +212,8 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         RequestValidationHelper.Validate(request);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Updating game system {Id}", id);
-        var existing = await context.GameSystems.Include(g => g.Links).SingleOrDefaultAsync(g => g.Id == id, ct);
+        var existing = await context.GameSystems.Include(g => g.Links).Include(g => g.Tags).AsSplitQuery()
+            .SingleOrDefaultAsync(g => g.Id == id, ct);
         if (existing is null)
         {
             if (logger.IsEnabled(LogLevel.Debug))
@@ -230,6 +241,36 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Updated game system {Id}", id);
         return existing.ToResponse();
+    }
+
+    /// <inheritdoc />
+    public async Task AddTagAsync(Guid id, GameSystemTagRequest request, CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        await GameSystemTrackingHelper.TrackForWriteAsync(context, id, ct);
+        context.GameSystemTags.Add(new GameSystemTag
+        {
+            Id = Guid.NewGuid(),
+            GameSystemId = id,
+            Value = request.Value,
+        });
+        await context.SaveChangesAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task RemoveTagAsync(Guid id, GameSystemTagRequest request, CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        var system = await context.GameSystems.Include(g => g.Tags.Where(tag => tag.Value == request.Value))
+            .SingleOrDefaultAsync(g => g.Id == id, ct)
+            ?? throw new NotFoundException(StringConstants.GameSystemNotFound);
+        var tag = system.Tags.SingleOrDefault(tag => tag.Value == request.Value);
+        if (tag is null)
+            return;
+
+        context.Entry(system).Property(g => g.DeletedAt).IsModified = true;
+        context.GameSystemTags.Remove(tag);
+        await context.SaveChangesAsync(ct);
     }
 
     /// <inheritdoc />

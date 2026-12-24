@@ -10,9 +10,9 @@ namespace Unrolld.Business.Interfaces;
 public interface IGameSystemService
 {
     /// <summary>
-    /// Lists game systems by state and case-insensitive name. Recovery requires staff access.
+    /// Lists game systems by state, name, and exact tags. Recovery requires staff access.
     /// </summary>
-    /// <param name="request">The state, name filter, sort order, and page selection.</param>
+    /// <param name="request">The state, filters, sort order, and page selection.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>The selected game-system page and pagination data.</returns>
     /// <exception cref="Exceptions.AuthorizationException">Recovery access is denied.</exception>
@@ -35,13 +35,27 @@ public interface IGameSystemService
     Task<GameSystemResponse> CreateAsync(CreateGameSystemRequest request, CancellationToken ct = default);
 
     /// <summary>
-    /// Replaces an active game system's name and description.
+    /// Replaces an active game system's name, description, and links without changing its tags.
     /// </summary>
     /// <param name="id">The game-system ID.</param>
     /// <param name="request">The replacement game-system details.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>The updated game system, or null when it is deleted or missing.</returns>
     Task<GameSystemResponse?> UpdateAsync(Guid id, UpdateGameSystemRequest request, CancellationToken ct = default);
+
+    /// <summary>Adds one exact tag value to an active game system.</summary>
+    /// <param name="id">The game-system ID.</param>
+    /// <param name="request">The tag to add.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <exception cref="Exceptions.NotFoundException">The system is not active.</exception>
+    Task AddTagAsync(Guid id, GameSystemTagRequest request, CancellationToken ct = default);
+
+    /// <summary>Removes a tag by exact value. Does nothing if the system has no such tag.</summary>
+    /// <param name="id">The game-system ID.</param>
+    /// <param name="request">The tag to remove.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <exception cref="Exceptions.NotFoundException">The system is not active.</exception>
+    Task RemoveTagAsync(Guid id, GameSystemTagRequest request, CancellationToken ct = default);
 
     /// <summary>
     /// Marks an active game system as deleted without removing its row.

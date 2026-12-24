@@ -333,6 +333,29 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("GameSystemReviews");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.GameSystemTag", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GameSystemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .UseCollation("C");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameSystemId", "Value")
+                        .IsUnique();
+
+                    b.ToTable("GameSystemTags");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -579,6 +602,17 @@ namespace Unrolld.Data.Migrations
                     b.Navigation("GameSystem");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.GameSystemTag", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.GameSystem", "GameSystem")
+                        .WithMany("Tags")
+                        .HasForeignKey("GameSystemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameSystem");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.RefreshToken", b =>
                 {
                     b.HasOne("Unrolld.Data.Entities.AppUser", "User")
@@ -639,6 +673,8 @@ namespace Unrolld.Data.Migrations
             modelBuilder.Entity("Unrolld.Data.Entities.GameSystem", b =>
                 {
                     b.Navigation("Links");
+
+                    b.Navigation("Tags");
                 });
 #pragma warning restore 612, 618
         }
