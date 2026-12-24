@@ -3,16 +3,55 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.GameSystem;
 using Unrolld.Business.Models.GameSystemReview;
+using Unrolld.Data;
+using Unrolld.Data.Configurations;
 using Unrolld.Data.Entities;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Unrolld.IntegrationTests.GameSystems;
 
-public sealed class GameSystemReviewTests : IntegrationTestBase
+public sealed class GameSystemReviewTests(ITestOutputHelper output) : IntegrationTestBase
 {
+    [Fact]
+    public void Model_OnFreshInitialization_KeepsRequiredReviewParentWithoutFilterWarning()
+    {
+        // Arrange
+        using var provider = new ServiceCollection().AddEntityFrameworkNpgsql().BuildServiceProvider();
+        List<string> warnings = [];
+        using var sut = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql(Environment.Settings["ConnectionStrings:DefaultConnection"])
+            .UseInternalServiceProvider(provider)
+            .LogTo(message =>
+            {
+                output.WriteLine(message);
+                warnings.Add(message);
+            }, [CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning])
+            .Options);
+
+        // Act
+        var model = sut.Model;
+
+        // Assert
+        Assert.Empty(warnings);
+        var review = model.FindEntityType(typeof(GameSystemReview));
+        Assert.NotNull(review);
+        var navigation = review.FindNavigation(nameof(GameSystemReview.GameSystem));
+        Assert.NotNull(navigation);
+        Assert.True(navigation.ForeignKey.IsRequired);
+        Assert.Equal(DeleteBehavior.Restrict, navigation.ForeignKey.DeleteBehavior);
+        var property = Assert.Single(navigation.ForeignKey.Properties);
+        Assert.Equal(nameof(GameSystemReview.GameSystemId), property.Name);
+        Assert.Equal(typeof(Guid), property.ClrType);
+        Assert.False(property.IsNullable);
+        Assert.Null(review.FindProperty("DeletedAt"));
+    }
+
     [Theory]
     [InlineData("User")]
     [InlineData("Moderator")]
@@ -141,6 +180,7 @@ public sealed class GameSystemReviewTests : IntegrationTestBase
         var review = await SeedReviewAsync();
         using var staff = await Environment.CreateAuthenticatedClientAsync("Admin");
         string parent = $"/api/game-systems/{review.GameSystemId}";
+        await AssertQueryVisibilityAsync(review, true);
 
         // Act
         using var deletion = await staff.DeleteAsync(parent);
@@ -148,9 +188,11 @@ public sealed class GameSystemReviewTests : IntegrationTestBase
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, deletion.StatusCode);
         await AssertDeniedAsync(staff, review, HttpStatusCode.NotFound);
+        await AssertQueryVisibilityAsync(review, false);
         using var restore = await staff.PostAsync($"{parent}/restore", null);
         Assert.Equal(HttpStatusCode.NoContent, restore.StatusCode);
         await AssertVisibleAsync(staff, review);
+        await AssertQueryVisibilityAsync(review, true);
     }
 
     [Fact]
@@ -326,8 +368,30 @@ public sealed class GameSystemReviewTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(put, status);
         await HttpAssert.ProblemAsync(delete, status);
         await using var db = Environment.CreateDbContext();
-        var stored = await db.GameSystemReviews.AsNoTracking().SingleAsync();
+        var stored = await db.GameSystemReviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleAsync();
         Assert.Equal((review.Id, review.Version), (stored.Id, stored.Version));
+    }
+
+    private async Task AssertQueryVisibilityAsync(GameSystemReview review, bool visible)
+    {
+        await using var db = Environment.CreateDbContext();
+        var direct = await db.GameSystemReviews.AsNoTracking().ToListAsync();
+        var included = await db.GameSystemReviews.AsNoTracking().Include(item => item.GameSystem).ToListAsync();
+        Guid[] expected = visible ? [review.Id] : [];
+        Assert.Equal(included.Select(item => item.Id), direct.Select(item => item.Id));
+        Assert.Equal(expected, included.Select(item => item.Id));
+
+        var retained = await db.GameSystemReviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+            .AsNoTracking().SingleAsync();
+        var retainedWithParent = await db.GameSystemReviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+            .AsNoTracking().Include(item => item.GameSystem).SingleAsync();
+        foreach (var stored in new[] { retained, retainedWithParent })
+        {
+            Assert.Equal((review.Id, review.GameSystemId, review.AuthorId, review.Rating, review.Text, review.CreatedAt, review.Version),
+                (stored.Id, stored.GameSystemId, stored.AuthorId, stored.Rating, stored.Text, stored.CreatedAt, stored.Version));
+        }
+        Assert.Equal(review.GameSystemId, retainedWithParent.GameSystem.Id);
+        Assert.Equal(visible, retainedWithParent.GameSystem.DeletedAt is null);
     }
 
     private static async Task AssertVisibleAsync(HttpClient client, GameSystemReview review)

@@ -10,6 +10,7 @@ public class GameSystemReviewConfiguration : IEntityTypeConfiguration<GameSystem
     public void Configure(EntityTypeBuilder<GameSystemReview> builder)
     {
         builder.HasKey(review => review.Id);
+        builder.HasQueryFilter(SoftDeleteConfiguration.FilterName, review => review.GameSystem.DeletedAt == null);
         builder.Property(review => review.Text).HasMaxLength(2000).IsRequired();
         builder.Property(review => review.AuthorId).IsRequired();
         builder.Property(review => review.Version).IsRowVersion();
