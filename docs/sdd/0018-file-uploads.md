@@ -1,10 +1,10 @@
 # File uploads — SDD 0018
 
 - Feature: `file-uploads`
-- Status: Approved StoredFile API design with user-directed binding and service revisions.
+- Status: Approved StoredFile API design with explicit parent-service write orchestration.
 - Approved redesign: Draft Git blob `a6114a10613e6ed181dbce99cf5a3788c3481714`, approved by the user.
 - Upload binding revision: The user directed removal of the upload filter and the custom 413 mapping.
-- Service revision: The user assigned file changes to the parent services and selected a shared file system interface.
+- Service revision: The user approved parent-owned transactions and callback-free byte staging through `IStoredFileService`.
 - Approved baseline: Draft Git blob `d22b6ec3d76047ddebcc2e01237546e81652aa46`, approved by the user before the redesign.
 - PRD: [File uploads](../prd/0011-file-uploads.md).
 - PRD source revision: Git blob `05164bdc23d1c8e12fb00672ad64acf62b786bc3`; approved file API draft blob `28e2e48755185a5bffc902e28543bc1cd7795609`.
@@ -29,7 +29,7 @@ The parent-scoped download routes in the unreleased implementation are not part 
 | Allow one hour of private caching for successful downloads. | Clients can reuse pictures and PDFs without a new request. Access changes and file replacements do not update fresh cache entries. | The user selected one hour for all file types. |
 | Use standard MVC multipart binding and errors. | MVC can buffer files to temporary disk. It can report a request-limit failure as a form error. | User directed removal of the upload filter and the custom 413 mapping. |
 | Count PDFs in a serializable transaction. | Concurrent adds cannot exceed ten. A serialization failure returns a conflict. | Approved baseline. |
-| Give each parent service its file operations. | Each service checks its own parent and delegates file persistence. | User selected `UsersService` for profile pictures and `GameSystemService` for catalog files. |
+| Give each parent service its file transactions and metadata writes. | Explicit operations replace EF property callbacks and implicit transaction ownership. | User approved the write-orchestration simplification. |
 | Use a shared file system interface. | Startup and file storage can use the same implementation or a test substitute. | User selected `IFileSystem` with a local `FileSystemHelper`. |
 | Publish bytes before the database reference. | Failed writes preserve the current file. A crash can leave unreferenced bytes. | Approved baseline: staged writes, best-effort removal, and offline cleanup. |
 | Require a valid `FileStorage__RootPath`. | An explicit path prevents a fallback to temporary storage. | Approved baseline. |
@@ -43,8 +43,9 @@ Use `StoredFile` in all type names specific to stored files. Keep names of share
 | Layer | Type names |
 |---|---|
 | API | `StoredFileController` owns all file actions. |
-| Business | `UsersService` handles profile picture changes. `GameSystemService` handles catalog file changes. |
-| Storage | `StoredFileService` handles file persistence and downloads. `IFileSystem` supplies file and directory access. |
+| Business | `UsersService` owns profile picture transactions. `GameSystemService` owns catalog file transactions. Both update metadata through EF Core. |
+| Storage | `StoredFileService` validates and stages bytes, opens downloads, and removes blobs. `IFileSystem` supplies file and directory access. |
+| Staged content | `StoredFileContent` contains the new blob key, verified name, media type, and size. It has no parent or tracked entity. |
 | Responses | `StoredFilePictureResponse` returns a picture ID. `StoredFileAttachmentResponse` supplies PDF metadata. |
 | Data | `StoredFile`, `StoredFileKind`, and `StoredFileConfiguration` define stored metadata. |
 
@@ -87,8 +88,14 @@ Never use client text in filesystem paths. Log cleanup failures with resource id
 Remove incomplete staging files after failure or cancellation. Remove new blobs after confirmed rollback.
 If the commit result is unknown, keep the new and old blobs for offline reconciliation. Never delete bytes still referenced by the database.
 
-Run parent checks from `UsersService` and `GameSystemService` inside the `StoredFileService` transaction. Use the same scoped database context.
-Use a serializable transaction for PDF adds. `GameSystemService` counts existing PDFs before `StoredFileService` inserts the new row.
+Call `StoredFileService.StageAsync` before starting the database transaction. Staging does not read or change database rows.
+Return verified metadata as immutable `StoredFileContent`. Staging removes its incomplete files when it fails.
+After staging succeeds, the parent operation owns the new blob outcome.
+Keep transaction creation, parent checks, metadata writes, commit, and cleanup decisions explicit in each parent service.
+Do not pass callbacks or EF Core `PropertyEntry` values through `IStoredFileService`.
+Use a serializable transaction for PDF adds. `GameSystemService` checks the count before it inserts the new row.
+Keep PDF creation and replacement as separate internal paths. Preserve the existing public service and HTTP contracts.
+Reuse narrow content-mapping and failed-write cleanup helpers. Do not add a transaction coordinator or unit-of-work wrapper.
 Return 409 at the cap or on a serialization conflict. Replacement does not change the count. Use the blob key to reject stale PDF writes and removals.
 For catalog writes, reuse `GameSystemTrackingHelper` and its `DeletedAt` concurrency check. Include the current slot ID in picture change checks.
 Use the Identity account concurrency stamp for profile picture writes. Do not change the security stamp for picture operations.
@@ -221,6 +228,9 @@ Verify the final build on a live API. Results from the parent-scoped implementat
 | US-0011-AC-18 | [Transfer and errors](#transfer-and-errors). | Check private cache headers on picture and PDF downloads. Check that failed downloads and metadata responses do not get the download cache policy. |
 
 Also test that a failure before commit preserves the prior file and that a cleanup failure after commit does not undo success.
+Inject commit failures before and after database commit for profile pictures, catalog pictures, and PDF replacement.
+Verify the persisted outcome through a fresh context and retain both blobs when the commit result is unknown.
+Check that failed removals preserve metadata and bytes. Check that confirmed rollback removes the new blob.
 Use a file system substitute to check that a delete failure does not escape file cleanup.
 Check startup with an invalid storage root and check that Debug logs omit upload and download bodies.
 Run catalog, account, moderation, migration, and API infrastructure regressions.

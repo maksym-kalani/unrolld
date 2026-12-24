@@ -42,6 +42,7 @@ internal sealed class QueryProbe : DbCommandInterceptor
 internal sealed class CommitProbe : DbTransactionInterceptor
 {
     public bool Fail { get; set; }
+    public bool FailAfterCommit { get; set; }
 
     /// <inheritdoc />
     public override ValueTask<InterceptionResult> TransactionCommittingAsync(
@@ -52,6 +53,11 @@ internal sealed class CommitProbe : DbTransactionInterceptor
             throw new InvalidOperationException("injected-commit-failure");
         return ValueTask.FromResult(result);
     }
+
+    /// <inheritdoc />
+    public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+        CancellationToken cancellationToken = default) => FailAfterCommit
+        ? throw new InvalidOperationException("injected-after-commit-failure") : Task.CompletedTask;
 }
 
 internal sealed class AsyncGate(int participants = 1)
