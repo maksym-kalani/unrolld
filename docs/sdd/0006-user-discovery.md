@@ -51,9 +51,9 @@ The current deletion flow stores a replacement username and email. This design d
 
 ### Query separation
 
-The ordinary request accepts `Id`, `Search`, and the shared `PagedRequest` controls only.
-The ordinary response and mapper use only `Id`, `UserName`, `CreatedAt`, `Roles`, and `ProfilePictureId`.
-Project role names through the role navigation and `ProfilePictureId` from the account row. Do not read file metadata for these results.
+The ordinary request accepts `Id`, `Search`, and the shared `PagedRequest` controls only. Profile details are returned by `GET /api/users/{id}` under the approved [User profiles SDD](0021-user-profiles.md).
+The ordinary response and mapper use only `Id`, `UserName`, and `ProfilePictureId`. Keep `CreatedAt` in the sort map but do not project or return it.
+Project `ProfilePictureId` from the account row. Do not read file metadata for these results.
 Serialize `profilePictureId` as a UUID or explicit `null`. Do not include the property in staff responses, even for non-deleted accounts.
 Do not add the field to search, filters, or ordering.
 Apply `DeletedAt == null` and the absence of a current moderation ban to the query for both items and totals.

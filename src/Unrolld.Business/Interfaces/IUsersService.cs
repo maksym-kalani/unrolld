@@ -18,6 +18,20 @@ public interface IUsersService
     /// <returns>The selected account page and pagination data.</returns>
     Task<PagedResponse<UserResponse>> QueryAsync(UserQueryRequest request, CancellationToken ct = default);
 
+    /// <summary>Gets the visible profile for an account.</summary>
+    /// <param name="id">The target account ID.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The visible profile or null when it is unavailable.</returns>
+    Task<UserProfileResponse?> GetProfileAsync(string id, CancellationToken ct = default);
+
+    /// <summary>Replaces all profile links for the target account.</summary>
+    /// <param name="id">The target account ID.</param>
+    /// <param name="request">The complete replacement link list.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The ordered saved links.</returns>
+    Task<IReadOnlyList<UserProfileLinkResponse>> ReplaceProfileLinksAsync(string id,
+        ReplaceUserProfileLinksRequest request, CancellationToken ct = default);
+
     /// <summary>
     /// Lists account details for staff using staff filters and paging controls.
     /// </summary>
