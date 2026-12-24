@@ -32,6 +32,20 @@ public class UsersController(IUsersService service) : ControllerBase
         ReplaceUserProfileLinksRequest request, CancellationToken ct) =>
         Ok(await service.ReplaceProfileLinksAsync(id, request, ct));
 
+    [HttpPost("me/favorites")]
+    public async Task<IActionResult> AddFavoriteGameSystem(AddUserFavoriteGameSystemRequest request, CancellationToken ct)
+    {
+        await service.AddFavoriteGameSystemAsync(request, ct);
+        return StatusCode(StatusCodes.Status201Created);
+    }
+
+    [HttpDelete("me/favorites/{gameSystemId:guid}")]
+    public async Task<IActionResult> RemoveFavoriteGameSystem(Guid gameSystemId, CancellationToken ct)
+    {
+        await service.RemoveFavoriteGameSystemAsync(gameSystemId, ct);
+        return NoContent();
+    }
+
     [HttpGet("staff")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
     public async Task<ActionResult<PagedResponse<StaffUserResponse>>> QueryStaff(

@@ -12,6 +12,7 @@ using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.StoredFiles;
 using Unrolld.Business.Models.Users;
 using Unrolld.Data;
+using Unrolld.Data.Configurations;
 using Unrolld.Data.Entities;
 
 namespace Unrolld.Business.Services;
@@ -132,7 +133,7 @@ public class UsersService(
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
         RequestValidationHelper.ValidateId(id);
         var now = DateTime.UtcNow;
-        var user = await dbContext.VisibleDirectoryUsers(now).AsNoTracking()
+        var user = await dbContext.VisibleDirectoryUsers(now).AsNoTracking().AsSplitQuery()
             .Where(account => account.Id == id)
             .Select(account => new AppUser
             {
@@ -145,6 +146,13 @@ public class UsersService(
                     Role = new IdentityRole { Name = role.Role.Name },
                 }).ToList(),
                 ProfileLinks = account.ProfileLinks,
+                FavoriteGameSystems = account.FavoriteGameSystems
+                    .OrderByDescending(favorite => favorite.AddedAt).ThenBy(favorite => favorite.GameSystemId)
+                    .Select(favorite => new UserFavoriteGameSystem
+                    {
+                        GameSystemId = favorite.GameSystemId,
+                        GameSystem = new GameSystem { Name = favorite.GameSystem.Name, LogoId = favorite.GameSystem.LogoId },
+                    }).ToList(),
             }).SingleOrDefaultAsync(ct);
         return user?.ToProfileResponse();
     }
@@ -216,6 +224,74 @@ public class UsersService(
                 throw new ConflictException(StringConstants.AccountChangedConcurrently);
             }
         }
+        throw new ConflictException(StringConstants.AccountChangedConcurrently);
+    }
+
+    /// <inheritdoc />
+    public Task AddFavoriteGameSystemAsync(AddUserFavoriteGameSystemRequest request, CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        return ChangeFavoriteGameSystemAsync(request.GameSystemId!.Value, add: true, ct);
+    }
+
+    /// <inheritdoc />
+    public Task RemoveFavoriteGameSystemAsync(Guid gameSystemId, CancellationToken ct = default) =>
+        ChangeFavoriteGameSystemAsync(gameSystemId, add: false, ct);
+
+    private async Task ChangeFavoriteGameSystemAsync(Guid gameSystemId, bool add, CancellationToken ct)
+    {
+        if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireUser))
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
+        var userId = authContext.GetUserIdOrThrow();
+        var securityStamp = authContext.SecurityStamp
+            ?? throw new AuthenticationException(StringConstants.AuthenticationRequired);
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            dbContext.ChangeTracker.Clear();
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+            var owner = await dbContext.Users.Include(user => user.UserRoles).ThenInclude(role => role.Role)
+                .SingleOrDefaultAsync(user => user.Id == userId && user.DeletedAt == null, ct);
+            if (owner is null || owner.SecurityStamp != securityStamp)
+                throw new AuthenticationException(StringConstants.AuthenticationRequired);
+            if (!owner.UserRoles.Any(role => role.Role.Name is AppRoles.User or AppRoles.Moderator or AppRoles.Admin)
+                || await dbContext.UserBans.Active(DateTime.UtcNow).AnyAsync(ban => ban.UserId == userId, ct))
+                throw new AuthorizationException(StringConstants.InsufficientPermissions);
+
+            owner.ConcurrencyStamp = Guid.NewGuid().ToString();
+            try
+            {
+                await dbContext.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                await transaction.RollbackAsync(ct);
+                continue;
+            }
+
+            await GameSystemTrackingHelper.TrackForWriteAsync(dbContext, gameSystemId, ct);
+            if (add)
+            {
+                dbContext.UserFavoriteGameSystems.Add(new UserFavoriteGameSystem
+                {
+                    UserId = userId,
+                    GameSystemId = gameSystemId,
+                    AddedAt = DateTime.UtcNow,
+                });
+            }
+            else
+            {
+                var favorite = await dbContext.UserFavoriteGameSystems.SingleOrDefaultAsync(
+                    favorite => favorite.UserId == userId && favorite.GameSystemId == gameSystemId, ct)
+                    ?? throw new NotFoundException(StringConstants.FavoriteGameSystemNotFound);
+                dbContext.UserFavoriteGameSystems.Remove(favorite);
+            }
+
+            await dbContext.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return;
+        }
+
         throw new ConflictException(StringConstants.AccountChangedConcurrently);
     }
 
@@ -334,6 +410,8 @@ public class UsersService(
         await EnsureSucceededAsync(await userManager.UpdateAsync(user));
 
         await dbContext.UserProfileLinks.Where(link => link.UserId == user.Id).ExecuteDeleteAsync(ct);
+        await dbContext.UserFavoriteGameSystems.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+            .Where(favorite => favorite.UserId == user.Id).ExecuteDeleteAsync(ct);
         await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id, ct);
         var picture = await RetireProfilePictureAsync(user, ct);
         if (picture is not null)

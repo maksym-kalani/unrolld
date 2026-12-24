@@ -63,6 +63,10 @@ public static class StringConstants
     public const string GameSystemTagsRequireActiveState = "Tag filters require the active game system state.";
     public const string GameSystemReviewNotFound = "Game system review not found.";
 
+    // Profile favorites
+    public const string FavoriteGameSystemAlreadyAdded = "The game system is already a favorite.";
+    public const string FavoriteGameSystemNotFound = "Favorite game system not found.";
+
     // Stored files
     public const string AccountNotFound = "Account not found.";
     public const string StoredFileNotFound = "File not found.";

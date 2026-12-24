@@ -32,6 +32,16 @@ public interface IUsersService
     Task<IReadOnlyList<UserProfileLinkResponse>> ReplaceProfileLinksAsync(string id,
         ReplaceUserProfileLinksRequest request, CancellationToken ct = default);
 
+    /// <summary>Adds one active game system to the authenticated account's favorites.</summary>
+    /// <param name="request">The game system to add.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    Task AddFavoriteGameSystemAsync(AddUserFavoriteGameSystemRequest request, CancellationToken ct = default);
+
+    /// <summary>Removes one active game system from the authenticated account's favorites.</summary>
+    /// <param name="gameSystemId">The game system to remove.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    Task RemoveFavoriteGameSystemAsync(Guid gameSystemId, CancellationToken ct = default);
+
     /// <summary>
     /// Lists account details for staff using staff filters and paging controls.
     /// </summary>
@@ -55,7 +65,7 @@ public interface IUsersService
 
     /// <summary>
     /// Marks another account as deleted and replaces its identity details.
-    /// Removes roles and password, locks the account, and revokes active refresh tokens.
+    /// Removes roles, password, and favorites, and revokes active refresh tokens.
     /// Rejects self-deletion and repeat deletion.
     /// </summary>
     /// <param name="id">The target account ID.</param>
