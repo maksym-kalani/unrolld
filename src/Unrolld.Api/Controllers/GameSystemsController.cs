@@ -49,7 +49,7 @@ public class GameSystemsController(IGameSystemService service) : ControllerBase
     public async Task<IActionResult> AddTag(Guid id, GameSystemTagRequest request, CancellationToken ct)
     {
         await service.AddTagAsync(id, request, ct);
-        return StatusCode(StatusCodes.Status201Created);
+        return CreatedAtAction(nameof(RemoveTag), new { id, value = request.Value }, null);
     }
 
     [HttpDelete("{id:guid}/tags")]
