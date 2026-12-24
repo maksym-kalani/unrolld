@@ -158,16 +158,15 @@ public class AuthService(
     }
 
     /// <inheritdoc />
-    public async Task AssignRoleAsync(AssignRoleRequest request)
+    public async Task<bool> AssignRoleAsync(AssignRoleRequest request)
     {
         RequestValidationHelper.Validate(request);
-        RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.UserName), nameof(request.UserName));
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.Role), nameof(request.Role));
-        var user = await userManager.FindByNameAsync(request.UserName)
-            ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserName));
+        var user = await userManager.FindByIdAsync(request.UserId)
+            ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
 
         if (await userManager.IsInRoleAsync(user, request.Role))
-            throw new ConflictException(StringConstants.UserAlreadyHasRole.Format(request.Role));
+            return false;
 
         var result = await userManager.AddToRoleAsync(user, request.Role);
         if (!result.Succeeded)
@@ -175,6 +174,8 @@ public class AuthService(
             var errors = string.Join(", ", result.Errors.Select(e => e.Description));
             throw new BusinessValidationException(errors);
         }
+
+        return true;
     }
 
     /// <inheritdoc />

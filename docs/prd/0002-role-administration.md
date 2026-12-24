@@ -16,7 +16,7 @@ These requirements define target behavior, not acceptance of current implementat
 
 **US-0002:** As an administrator, I want to add roles to an account so that the account receives additional permissions.
 
-- An administrator identifies another account by username.
+- An administrator identifies another account by account ID.
 - An administrator adds a role that the account does not have.
 - The account receives new permissions after login or renewal.
 - An authorized administrator can account for each successful role addition.
@@ -40,12 +40,12 @@ Moderator includes the permissions available through User access checks.
 ## Business rules
 
 - Only administrators can assign roles.
-- The administrator identifies the target account by username.
+- The administrator identifies the target account by account ID.
 - Assignment adds a role and leaves existing roles in place.
 - Accept only the exact names Admin, Moderator, and User. Reject other casing and surrounding spaces.
 - Reject missing target accounts and deleted target accounts.
 - Administrators cannot assign any role to their own accounts, including a lower role.
-- Reject a role that the target already has. Do not add a duplicate membership.
+- Repeated assignment of an existing role succeeds without adding a duplicate membership or successful-change audit record.
 - Successful assignment leaves existing access and sessions unchanged.
 - Added permissions apply after a new login or session renewal.
 - Record the acting account, target account, added role, and change time in a durable administrative audit.
@@ -64,7 +64,7 @@ Moderator includes the permissions available through User access checks.
 | US-0002-AC-02 | A person without administrator access requests assignment. | The product refuses assignment. |
 | US-0002-AC-03 | An administrator identifies an account that does not exist. | The product reports that the account does not exist. |
 | US-0002-AC-04 | An administrator supplies an unsupported role, other casing, or surrounding spaces. | The product rejects the role. Only Admin, Moderator, and User match. |
-| US-0002-AC-05 | An administrator assigns an existing role, including through overlapping requests. | The product reports the existing assignment without adding duplicate memberships or successful-change audit records. |
+| US-0002-AC-05 | An administrator assigns an existing role, including through overlapping requests. | The product accepts the existing assignment without adding duplicate memberships or successful-change audit records. |
 | US-0002-AC-06 | Assignment fails, or the account continues using existing access after success. | Failure leaves no partial change. Success does not immediately update existing access or automatically end sessions. |
 | US-0002-AC-07 | The account logs in or renews after successful assignment. | New access includes current roles and their added permissions. |
 | US-0002-AC-08 | An administrator assigns any role to their own account. | The product refuses assignment, including lower roles. |

@@ -7,9 +7,8 @@ namespace Unrolld.Business.Models.Auth;
 public class AssignRoleRequest
 {
     [Required]
-    [MaxLength(256)]
     [NoNullByte]
-    public string UserName { get; set; } = string.Empty;
+    public string UserId { get; set; } = string.Empty;
 
     [Required]
     [MaxLength(256)]

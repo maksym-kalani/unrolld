@@ -130,14 +130,14 @@ Source: [SDD 0003](0003-role-administration.md#requirements-coverage-and-verific
 
 | PRD criterion | Design section | Target check |
 |---|---|---|
-| US-0002-AC-01 | Roles and membership; assignment and failure order. | Add each missing role with real Identity and PostgreSQL. Check preserved memberships and HTTP 204. |
+| US-0002-AC-01 | Roles and membership; assignment and failure order. | Add each missing role with real Identity and PostgreSQL. Check preserved memberships, HTTP 201, and the membership Location. |
 | US-0002-AC-02 | Authorization hierarchy; request and result. | Exercise anonymous, User, Moderator, and Admin callers. Check 401/403, actor context, and no unauthorized writes. |
-| US-0002-AC-03 | Assignment and failure order. | Check missing target 404 and lookup precedence for otherwise valid requests with unsupported roles. |
+| US-0002-AC-03 | Assignment and failure order. | Check missing account ID 404 and complete validation before Identity lookup. |
 | US-0002-AC-04 | Request and result; assignment and failure order. | Check exact names, case changes, surrounding spaces, missing values, NUL, and overlong mapped input through HTTP. |
-| US-0002-AC-05 | Concurrency and atomicity. | Race duplicate assignments. Check one membership, one successful audit, and 409 for the other caller. |
+| US-0002-AC-05 | Concurrency and atomicity. | Race duplicate assignments. Check one membership and one successful audit. Repeated PUT for the committed membership returns 204. |
 | US-0002-AC-06 | Durable administrative audit; existing and new credentials. | Inject membership and audit failures. Check rollback and that successful assignments preserve stamps, old JWT claims, and refresh credentials. |
 | US-0002-AC-07 | Existing and new credentials. | Assign a role. Check new claims and permitted HTTP actions after real login or renewal. |
-| US-0002-AC-08 | Assignment and failure order. | Check every self-assignment, including lower missing roles and alternate username casing. |
+| US-0002-AC-08 | Assignment and failure order. | Check every self-assignment, including lower missing roles, using the authenticated account ID. |
 | US-0002-AC-09 | Assignment and failure order; concurrency and atomicity. | Race assignment with deletion. Check no membership recreation or restored access after deletion. |
 | US-0002-AC-10 | Durable administrative audit. | Check actor and target IDs, canonical role, UTC time, durable commit, deduplication, access restrictions, and no notification. |
 | US-0002-AC-11 | Concurrency and atomicity. | Race assignment with issuance, revocation, password, lockout, moderation, and deletion. Check Admin coordination and exhausted retries. |

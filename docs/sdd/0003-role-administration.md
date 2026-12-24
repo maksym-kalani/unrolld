@@ -28,7 +28,7 @@ No role-removal, demotion, user-notification, or audit-query story is added.
 | Decision | Rationale and trade-offs | User-confirmed answer or explicitly adopted source |
 |---|---|---|
 | Keep Admin-only additive assignment. | Existing roles remain. Removal and demotion require a separate story. | Confirmed story boundary; ROLE-01. |
-| Identify targets by username. | Identity resolves names. No email or client-selected actor field is added. | Existing nonconflicting request contract; `AssignRoleAsync`. |
+| Identify targets by account ID. | Identity resolves the stable target ID. The route contains the ID and exact role name. | Approved resource-route revision. |
 | Accept only exact role names. | No case folding or trimming applies to role input. | ROLE-05. |
 | Reject all self-assignment and deleted targets. | Lower roles are also forbidden for self-assignment. Assignment cannot restore a deleted account. | ROLE-03 and ROLE-04. |
 | Apply permissions through new login or refresh. | Issued role claims and existing sessions remain unchanged. Assignment does not rotate the security stamp. | ROLE-02. |
@@ -41,7 +41,7 @@ No role-removal, demotion, user-notification, or audit-query story is added.
 
 ### Service boundary
 
-[AdminController](../../src/Unrolld.Api/Controllers/AdminController.cs) calls [IAuthService](../../src/Unrolld.Business/Interfaces/IAuthService.cs).
+[UserRolesController](../../src/Unrolld.Api/Controllers/UserRolesController.cs) calls [IAuthService](../../src/Unrolld.Business/Interfaces/IAuthService.cs).
 `AuthService.AssignRoleAsync` coordinates `UserManager<AppUser>`, authenticated actor context, and `AppDbContext`.
 The target adds explicit actor resolution and self-target checks.
 Never take the actor ID from `AssignRoleRequest`.
@@ -99,7 +99,7 @@ Do not convert a deleted target into an assignable target on retry.
 Do not let delayed membership writes recreate roles after deletion commits.
 
 Concurrent duplicate assignment can commit only one membership addition and one successful-change audit.
-After reload, the other request receives the ordinary already-assigned 409.
+After reload, a repeated request for the committed membership receives 204 without another successful-change audit.
 The composite key is a final integrity constraint, not a substitute for defined conflict handling.
 Expected membership conflicts must not escape as internal provider details.
 
@@ -115,34 +115,35 @@ No process-local lock or handwritten SQL replaces the selected persistent coordi
 
 | Contract | Target |
 |---|---|
-| Method and route | `POST api/admin/assign-role`. |
-| Body | `AssignRoleRequest` with required `UserName` and `Role`. |
-| Username validation | Maximum 256 characters, aligned with storage. Existing Identity normalization remains. |
+| Method and route | `PUT /api/users/{userId}/roles/{role}`. |
+| Input | Bind required `UserId` and `Role` through `[FromRoute] AssignRoleRequest`. No body is required. |
+| Account ID validation | Require a nonblank string without NUL. Treat the ID as opaque text. Use `FindByIdAsync`. |
 | Role validation | Exactly `Admin`, `Moderator`, or `User`; no trimming or case normalization. |
 | Text validation | Reject NUL and overlong mapped fields before persistence. No silently normalized invalid role is accepted. |
 | Actor | Authenticated `sub`, never a request field. |
 | Authorization | `AppPolicies.RequireAdmin`. |
-| Success | 204 after membership and durable audit commit, without a response body. |
+| New membership | 201 with the membership URI in `Location`, without a response body. |
+| Existing membership | 204 without a write, response body, or new successful-change audit record. |
 
-No auth rate-limit attribute currently covers `AdminController`.
+No auth rate-limit attribute currently covers `UserRolesController`.
 The selected authentication limiter is not automatically a role-assignment limiter.
 This target adds no new numeric assignment rate limit.
 
 ### Assignment and failure order
 
 The full HTTP pipeline validates required fields before service logic.
-Within the authorized service boundary, retain target lookup before exact-role validation for otherwise valid requests.
+Validate the complete route request before Identity access. Resolve the target through `FindByIdAsync`.
 
-1. Resolve the authenticated actor and target username.
-2. If the target is missing, return 404.
-3. Validate the exact role name.
+1. Validate the complete route request, including the exact role name.
+2. Resolve the authenticated actor and target account ID.
+3. If the target is missing, return 404.
 4. Reject self-targeting for every role.
 5. Reject a deleted target before membership persistence.
 6. Load coordinated account state and recheck these preconditions inside the transaction.
-7. If membership already exists, return 409 without a successful-change audit.
+7. If membership already exists, return 204 without a write or successful-change audit.
 8. Add the missing membership and verify the Identity result.
 9. Persist the administrative audit and coordinated concurrency state.
-10. Commit the transaction before returning 204.
+10. Commit the new membership before returning 201 with its `Location`.
 
 | Condition | Target HTTP result |
 |---|---|
@@ -151,10 +152,11 @@ Within the authorized service boundary, retain target lookup before exact-role v
 | Admin targets their own account | 403. |
 | Target does not exist | 404. |
 | Invalid model, role spelling, casing, surrounding spaces, NUL, or mapped length | 400. |
-| Deleted target, existing membership, or exhausted concurrency retry | 409. |
+| Existing membership | 204 without another membership write. |
+| Deleted target or exhausted concurrency retry | 409. |
 | Other expected Identity validation failure | Safe 400, without internal store details. |
 | Unexpected persistence or audit failure | Generic 500 after rollback. |
-| Successful atomic membership and audit addition | 204. |
+| Successful atomic membership and audit addition | 201 with membership `Location`. |
 
 Use shared Problem Details with `application/problem+json`, `status`, `title`, `type`, and `traceId`.
 Authentication, authorization, validation, conflict, and unexpected-error paths must use that contract.
@@ -192,7 +194,11 @@ Use new migrations rather than rewriting deployed migrations.
 Do not invent historical assignment actors or timestamps when initializing audit storage.
 New successful assignments require complete audit records once this target ships.
 
-Role names, role seeds, membership keys, and the route remain compatible.
+Clients replace `POST /api/admin/assign-role` and its JSON body with the bodyless resource PUT.
+The former route has no alias or redirect. Clients supply the account ID instead of the username.
+A new membership returns 201; an existing membership returns 204 instead of 409.
+Role names, role seeds, membership keys, and existing credentials remain compatible.
+This route and input change requires no database migration.
 Self-assignment and deleted-target requests now fail; clients must handle the defined failures.
 Existing credentials need no replacement solely for additive-role assignment.
 No `sid`, logical-session, count-cap, role-removal, or user-notification migration is selected.
@@ -212,9 +218,9 @@ These facts describe source at the recorded revision. They do not override the t
 
 | Source | Observed implementation and target gap |
 |---|---|
-| [AdminController](../../src/Unrolld.Api/Controllers/AdminController.cs), lines 8–18. | Uses the Admin policy and returns 204. It has no auth-limiter attribute. |
-| [AssignRoleRequest](../../src/Unrolld.Business/Models/Auth/AssignRoleRequest.cs). | Requires username and role. Username has a 256-character maximum. Role lacks a DTO maximum or NUL guard. |
-| [AuthService](../../src/Unrolld.Business/Services/AuthService.cs), lines 154–172. | Target lookup precedes the exact allowlist, duplicate check, and Identity addition. |
+| [UserRolesController](../../src/Unrolld.Api/Controllers/UserRolesController.cs), lines 8–18. | Uses the Admin policy. A new membership returns 201 with Location; a repeated assignment returns 204. |
+| [AssignRoleRequest](../../src/Unrolld.Business/Models/Auth/AssignRoleRequest.cs). | Requires account ID and exact role from the route. Both reject NUL; the role retains its storage-aligned maximum. |
+| [AuthService](../../src/Unrolld.Business/Services/AuthService.cs). | Validates the request, resolves the account ID, and returns a creation flag. Existing membership causes no write. |
 | `AuthService.AssignRoleAsync`, lines 154–172. | Has no actor lookup, self/deleted-target guard, durable audit, encompassing transaction, or explicit shared concurrency retry. |
 | [AppUserRoleConfiguration](../../src/Unrolld.Data/Configurations/AppUserRoleConfiguration.cs); [model snapshot](../../src/Unrolld.Data/Migrations/AppDbContextModelSnapshot.cs). | Maps required relationships, composite membership key, and account concurrency stamp. This does not prove coordinated assignment races. |
 | [AuthorizationExtensions](../../src/Unrolld.Api/Extensions/AuthorizationExtensions.cs), lines 9–15. | Defines the Admin/Moderator/User effective policy hierarchy. |
@@ -229,7 +235,7 @@ They cover successful Identity calls, missing target, invalid role, existing rol
 `AssignRoleAsync_OnSuccess_AddsRole` checks the Identity call, not persisted additive membership, audit, or real security-stamp behavior.
 The fixture substitutes Identity managers and uses EF InMemory with transaction warnings suppressed.
 
-[AdminControllerTests](../../tests/Unrolld.Api.Tests/Controllers/AdminControllerTests.cs) contains `AssignRole_OnSuccess_ReturnsNoContent`.
+[UserRolesControllerTests](../../tests/Unrolld.Api.Tests/Controllers/UserRolesControllerTests.cs) checks new and existing membership results.
 It calls the action directly with a substituted service.
 It does not establish authorization, automatic model validation, middleware errors, or actual persistence.
 `LoginAsync_OnSuccess_ReturnsTokensWithCorrectClaims` checks substituted role issuance, not assignment followed by real login or refresh.
@@ -267,7 +273,7 @@ The sequence records required future work and authorizes no implementation durin
 2. Add durable audit storage and deletion-safe participant references through new migrations.
 3. Add authenticated actor resolution, all-role self-target rejection, deleted-target rejection, and storage-aligned validation.
 4. Commit additive membership, concurrency changes, and audit together with checked Identity results and finite retries.
-5. Preserve duplicate 409 behavior under races and map expected failures without provider details.
+5. Preserve idempotent existing-membership success and map other expected failures without provider details.
 6. Preserve existing security stamps and credentials while including new roles after login or refresh.
 7. Apply cancellation support, safe operation logging, and uniform Problem Details without adding user notifications.
 8. Review deletion and working-Admin verification gaps before release.
