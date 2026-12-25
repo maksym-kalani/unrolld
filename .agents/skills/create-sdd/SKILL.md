@@ -25,12 +25,12 @@ Do not claim a complete STE check from sentence counts alone.
 
 ## Interview rules
 
-- Always ask the user before you draft or change an SDD. This rule also applies to existing designs.
-- You can first read sources without changing them. Then confirm the scope and applicable examples with the user.
-- Give two or three concrete answer options for each question. Explain their effects. Include an Other/free-text option.
+- Confirm the scope and technical decisions before you draft or change an SDD.
+- Read sources first. Reuse explicit user decisions about the scope and applicable examples.
+- Give two or three concrete answer options for each question. Explain their effects.
 - Mark recommendations clearly. Never select an answer for the user.
-- Use a structured question tool when available. Put options in its choice fields.
-- Otherwise, use a short question with labeled options.
+- Use a structured question tool when available. Use headers of 16 characters or fewer. Use the tool's built-in free-text option.
+- If the tool is unavailable or rejects the request, ask the same questions in plain text with labeled options. End the turn and wait for an answer.
 - Ask no more than three independent questions per round. Wait before you ask questions that depend on an unanswered choice.
 - Wait for actual answers. Silence, cancelled questions, and skipped questions do not give consent.
 - Keep unanswered matters open. Offer deferral when useful. Do not invent meaningless answer options.
@@ -42,19 +42,19 @@ Do not claim a complete STE check from sentence counts alone.
 1. Read AGENTS.md and the [project standards SDD](../../../docs/sdd/0001-project-standards.md).
 2. Read the story PRD when applicable. Read related PRDs and SDDs across the repository.
 3. Inspect related code and tests. Separate implementation evidence from drafts and old plans.
-4. Start the interview. Confirm the story PRD or technical scope and the examples to reuse.
+4. Confirm the story PRD or technical scope and the examples to reuse. Ask about what is not yet settled.
 5. Establish PRD approval before you treat a story design as approved.
 6. If approval is absent, ask to review the PRD, pause, or prepare a retrospective Draft.
 7. A requested retrospective Draft can reference a Draft PRD. Do not imply product approval.
 8. For technical-only topics, confirm their scope without inventing a PRD.
 9. Present existing solutions first. Cite their source sections. Explain their fit with the code and product requirements.
-10. Prefer compatible existing solutions over parallel designs or new dependencies. Confirm reuse with the user.
-11. Explain necessary departures and conflicting examples. Give answer options and wait for a decision.
+10. Prefer compatible existing solutions over parallel designs or new dependencies. Reuse confirmed examples.
+11. Explain necessary departures and conflicting examples. Give answer options for unresolved choices and wait for a decision.
 12. Keep shared engineering constraints binding. Do not silently override the project standards SDD or AGENTS.md.
 13. If a technical choice changes business behavior, ask about it and return to the PRD skill.
 14. Do not change the PRD here. Resume after the user confirms the product decision and PRD.
 15. Summarize the design decisions, their sources, trade-offs, and open questions.
-16. Ask the user to confirm, change, or pause the decision set. Wait before you draft.
+16. Ask for confirmation only where it is missing. Wait for the answer before you draft.
 17. Save an incomplete draft only when the user requests it. Keep unresolved choices open.
 18. Use [the SDD template](templates/sdd.md), including for project standards. Keep every required field and section.
 19. Use `docs/sdd/<NNNN>-<topic-slug>.md`. Continue the existing numbers.

@@ -25,12 +25,12 @@ Do not claim a complete STE check from sentence counts alone.
 
 ## Interview rules
 
-- Always ask the user before you draft or change a PRD. This rule also applies to detailed requests.
-- You can first read sources without changing them. Then confirm the scope and applicable examples with the user.
-- Give two or three concrete answer options for each question. Explain their effects. Include an Other/free-text option.
+- Confirm the scope and business decisions before you draft or change a PRD.
+- Read sources first. Reuse explicit user decisions about the scope and applicable examples.
+- Give two or three concrete answer options for each question. Explain their effects.
 - Mark recommendations clearly. Never select an answer for the user.
-- Use a structured question tool when available. Put options in its choice fields.
-- Otherwise, use a short question with labeled options.
+- Use a structured question tool when available. Use headers of 16 characters or fewer. Use the tool's built-in free-text option.
+- If the tool is unavailable or rejects the request, ask the same questions in plain text with labeled options. End the turn and wait for an answer.
 - Ask no more than three independent questions per round. Ask dependent questions after you receive their prerequisite answers.
 - Wait for actual answers. Silence, cancelled questions, and skipped questions do not give consent.
 - Keep unanswered matters open. Offer deferral when useful. Do not invent meaningless answer options.
@@ -40,11 +40,11 @@ Do not claim a complete STE check from sentence counts alone.
 
 1. Read AGENTS.md and related PRDs and SDDs. Search the repository, not only one folder.
 2. Record the source paths and sections. Separate current documents from drafts, old documents, and implementation plans.
-3. Start the interview. Confirm the goal, document scope, and closest examples.
-4. Ask whether to reuse existing business rules, change them, or use different rules. Explain any conflict between examples.
+3. Confirm the goal, document scope, and closest examples. Ask about what is not yet settled.
+4. Ask about unresolved choices to reuse or change existing business rules. Explain any conflict between examples.
 5. Clarify users, scenarios, scope, non-goals, permissions, visibility, failures, and acceptance criteria.
-6. Prefer consistent terms and behavior. Ask before you adopt an example or depart from it.
-7. Summarize the decisions and their sources. Ask the user to confirm, change, or pause the decision set.
+6. Prefer consistent terms and behavior. Do not adopt or depart from an example without confirmation.
+7. Summarize the decisions and their sources. Ask for confirmation only where it is missing.
 8. Wait for confirmation before you draft. Save an incomplete draft only when the user requests it.
 9. Use [the PRD template](templates/prd.md). Keep every required field and section.
 10. Use `docs/prd/<NNNN>-<story-slug>.md`. Follow the existing numbers. Link the story's own SDD.
