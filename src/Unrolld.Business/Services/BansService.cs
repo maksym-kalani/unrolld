@@ -16,7 +16,7 @@ using AuthorizationException = Unrolld.Business.Exceptions.AuthorizationExceptio
 namespace Unrolld.Business.Services;
 
 public class BansService(
-    UserManager<AppUser> userManager,
+    UserManager<User> userManager,
     AppDbContext dbContext,
     ILogger<BansService> logger,
     IAuthContext authContext) : IBansService
@@ -147,11 +147,11 @@ public class BansService(
         return result;
     }
 
-    private async Task<AppUser> GetUserAsync(string userId) =>
+    private async Task<User> GetUserAsync(string userId) =>
         await userManager.FindByIdAsync(userId)
         ?? throw new AuthenticationException(StringConstants.UserIdNotFoundInToken);
 
-    private async Task EnsureCanActOnAsync(AppUser actor, AppUser target)
+    private async Task EnsureCanActOnAsync(User actor, User target)
     {
         var actorRoles = await userManager.GetRolesAsync(actor);
         var targetRoles = await userManager.GetRolesAsync(target);

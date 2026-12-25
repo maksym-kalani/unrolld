@@ -4,9 +4,9 @@ using Unrolld.Data.Entities;
 
 namespace Unrolld.Data.Configurations;
 
-public sealed class AppUserConfiguration : IEntityTypeConfiguration<AppUser>
+public sealed class UserConfiguration : IEntityTypeConfiguration<User>
 {
     /// <inheritdoc />
-    public void Configure(EntityTypeBuilder<AppUser> builder) =>
+    public void Configure(EntityTypeBuilder<User> builder) =>
         builder.HasOne<StoredFile>().WithMany().HasForeignKey(x => x.ProfilePictureId).OnDelete(DeleteBehavior.Restrict);
 }

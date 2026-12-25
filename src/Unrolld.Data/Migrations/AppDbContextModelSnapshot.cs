@@ -139,7 +139,7 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
-            modelBuilder.Entity("Unrolld.Data.Entities.AppUser", b =>
+            modelBuilder.Entity("Unrolld.Data.Entities.User", b =>
                 {
                     b.Property<string>("Id")
                         .HasColumnType("text");
@@ -557,7 +557,7 @@ namespace Unrolld.Data.Migrations
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<string>", b =>
                 {
-                    b.HasOne("Unrolld.Data.Entities.AppUser", null)
+                    b.HasOne("Unrolld.Data.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -566,7 +566,7 @@ namespace Unrolld.Data.Migrations
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<string>", b =>
                 {
-                    b.HasOne("Unrolld.Data.Entities.AppUser", null)
+                    b.HasOne("Unrolld.Data.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -575,14 +575,14 @@ namespace Unrolld.Data.Migrations
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<string>", b =>
                 {
-                    b.HasOne("Unrolld.Data.Entities.AppUser", null)
+                    b.HasOne("Unrolld.Data.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Unrolld.Data.Entities.AppUser", b =>
+            modelBuilder.Entity("Unrolld.Data.Entities.User", b =>
                 {
                     b.HasOne("Unrolld.Data.Entities.StoredFile", null)
                         .WithMany()
@@ -598,7 +598,7 @@ namespace Unrolld.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("Unrolld.Data.Entities.AppUser", "User")
+                    b.HasOne("Unrolld.Data.Entities.User", "User")
                         .WithMany("UserRoles")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -646,7 +646,7 @@ namespace Unrolld.Data.Migrations
 
             modelBuilder.Entity("Unrolld.Data.Entities.RefreshToken", b =>
                 {
-                    b.HasOne("Unrolld.Data.Entities.AppUser", "User")
+                    b.HasOne("Unrolld.Data.Entities.User", "User")
                         .WithMany("RefreshTokens")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -657,7 +657,7 @@ namespace Unrolld.Data.Migrations
 
             modelBuilder.Entity("Unrolld.Data.Entities.Review", b =>
                 {
-                    b.HasOne("Unrolld.Data.Entities.AppUser", "Author")
+                    b.HasOne("Unrolld.Data.Entities.User", "Author")
                         .WithMany()
                         .HasForeignKey("AuthorId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -681,7 +681,7 @@ namespace Unrolld.Data.Migrations
                         .HasForeignKey("GameId")
                         .OnDelete(DeleteBehavior.Restrict);
 
-                    b.HasOne("Unrolld.Data.Entities.AppUser", null)
+                    b.HasOne("Unrolld.Data.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UploaderId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -690,17 +690,17 @@ namespace Unrolld.Data.Migrations
 
             modelBuilder.Entity("Unrolld.Data.Entities.UserBan", b =>
                 {
-                    b.HasOne("Unrolld.Data.Entities.AppUser", "BannedByUser")
+                    b.HasOne("Unrolld.Data.Entities.User", "BannedByUser")
                         .WithMany()
                         .HasForeignKey("BannedByUserId")
                         .OnDelete(DeleteBehavior.SetNull);
 
-                    b.HasOne("Unrolld.Data.Entities.AppUser", "UnbannedByUser")
+                    b.HasOne("Unrolld.Data.Entities.User", "UnbannedByUser")
                         .WithMany()
                         .HasForeignKey("UnbannedByUserId")
                         .OnDelete(DeleteBehavior.SetNull);
 
-                    b.HasOne("Unrolld.Data.Entities.AppUser", "User")
+                    b.HasOne("Unrolld.Data.Entities.User", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -721,7 +721,7 @@ namespace Unrolld.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Unrolld.Data.Entities.AppUser", null)
+                    b.HasOne("Unrolld.Data.Entities.User", null)
                         .WithMany("FavoriteGames")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -732,7 +732,7 @@ namespace Unrolld.Data.Migrations
 
             modelBuilder.Entity("Unrolld.Data.Entities.UserProfileLink", b =>
                 {
-                    b.HasOne("Unrolld.Data.Entities.AppUser", "User")
+                    b.HasOne("Unrolld.Data.Entities.User", "User")
                         .WithMany("ProfileLinks")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -741,7 +741,7 @@ namespace Unrolld.Data.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Unrolld.Data.Entities.AppUser", b =>
+            modelBuilder.Entity("Unrolld.Data.Entities.User", b =>
                 {
                     b.Navigation("FavoriteGames");
 

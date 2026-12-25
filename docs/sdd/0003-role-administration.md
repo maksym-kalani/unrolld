@@ -42,7 +42,7 @@ No role-removal, demotion, user-notification, or audit-query story is added.
 ### Service boundary
 
 [UserRolesController](../../src/Unrolld.Api/Controllers/UserRolesController.cs) calls [IAuthService](../../src/Unrolld.Business/Interfaces/IAuthService.cs).
-`AuthService.AssignRoleAsync` coordinates `UserManager<AppUser>`, authenticated actor context, and `AppDbContext`.
+`AuthService.AssignRoleAsync` coordinates `UserManager<User>`, authenticated actor context, and `AppDbContext`.
 The target adds explicit actor resolution and self-target checks.
 Never take the actor ID from `AssignRoleRequest`.
 Only an authorized Admin boundary may call assignment.

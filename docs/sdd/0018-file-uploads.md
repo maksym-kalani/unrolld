@@ -66,7 +66,7 @@ Keep the HTTP routes, JSON fields, and `FileStorage__RootPath` configuration key
 | `FileName`, `MediaType`, `Size` | Safe base name up to 255 characters, verified media type, and byte count. |
 | `CreatedAt` | UTC time of first upload. A PDF replacement preserves it. |
 
-Add nullable UUID foreign keys `AppUser.ProfilePictureId`, `Game.LogoId`, and `Game.ArtworkId` to `StoredFile.Id`.
+Add nullable UUID foreign keys `User.ProfilePictureId`, `Game.LogoId`, and `Game.ArtworkId` to `StoredFile.Id`.
 Use restrictive foreign keys for file ownership and references. Index the picture references and the PDF parent key for lookups and counts.
 Only new `Picture` rows can fill picture slots. A picture ID belongs to one slot; the application never accepts an existing ID for assignment.
 Create or retire the picture row in the same transaction as the parent reference change. Do not remove a file row that a slot still references.

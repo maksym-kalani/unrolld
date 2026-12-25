@@ -12,7 +12,7 @@
 
 This design supports reversible deletion for the resource types listed in the PRD.
 The initial adopter is `Game`. Adoption does not change other entity types or their relationships.
-Account deletion keeps its own privacy and access rules. `AppUser` does not adopt this pattern.
+Account deletion keeps its own privacy and access rules. `User` does not adopt this pattern.
 
 ## Decisions and alternatives
 

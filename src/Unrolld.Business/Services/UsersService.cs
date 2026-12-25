@@ -19,21 +19,21 @@ namespace Unrolld.Business.Services;
 
 public class UsersService(
     AppDbContext dbContext,
-    UserManager<AppUser> userManager,
+    UserManager<User> userManager,
     IAuthContext authContext,
     IStoredFileService files,
     ILogger<UsersService> logger) : IUsersService
 {
-    private static readonly SortMap<AppUser> DirectorySortMap =
-        new SortMap<AppUser>(nameof(AppUser.UserName), SortDirection.Asc, u => u.Id)
-            .Add(nameof(AppUser.UserName), u => u.UserName!)
-            .Add(nameof(AppUser.CreatedAt), u => u.CreatedAt);
+    private static readonly SortMap<User> DirectorySortMap =
+        new SortMap<User>(nameof(User.UserName), SortDirection.Asc, u => u.Id)
+            .Add(nameof(User.UserName), u => u.UserName!)
+            .Add(nameof(User.CreatedAt), u => u.CreatedAt);
 
-    private static readonly SortMap<AppUser> StaffSortMap =
-        new SortMap<AppUser>(nameof(AppUser.UserName), SortDirection.Asc, u => u.Id)
-            .Add(nameof(AppUser.UserName), u => u.UserName!)
-            .Add(nameof(AppUser.Email), u => u.Email!)
-            .Add(nameof(AppUser.CreatedAt), u => u.CreatedAt);
+    private static readonly SortMap<User> StaffSortMap =
+        new SortMap<User>(nameof(User.UserName), SortDirection.Asc, u => u.Id)
+            .Add(nameof(User.UserName), u => u.UserName!)
+            .Add(nameof(User.Email), u => u.Email!)
+            .Add(nameof(User.CreatedAt), u => u.CreatedAt);
 
     /// <inheritdoc />
     public async Task<PagedResponse<UserResponse>> QueryAsync(UserQueryRequest request, CancellationToken ct = default)
@@ -88,11 +88,11 @@ public class UsersService(
             ? query.Where(u => u.DeletedAt != null)
             : query.Where(u => u.DeletedAt == null);
 
-        SortMap<AppUser> map = request.IsDeleted == true && string.Equals(request.SortBy, nameof(AppUser.Email), StringComparison.OrdinalIgnoreCase)
-            ? new SortMap<AppUser>(nameof(AppUser.UserName), SortDirection.Asc, u => u.Id).Add(nameof(AppUser.Email), _ => string.Empty)
+        SortMap<User> map = request.IsDeleted == true && string.Equals(request.SortBy, nameof(User.Email), StringComparison.OrdinalIgnoreCase)
+            ? new SortMap<User>(nameof(User.UserName), SortDirection.Asc, u => u.Id).Add(nameof(User.Email), _ => string.Empty)
             : StaffSortMap;
         var page = await query.ToPagedResponseAsync(request, map,
-            u => new AppUser
+            u => new User
             {
                 Id = u.Id,
                 UserName = u.UserName,
@@ -135,7 +135,7 @@ public class UsersService(
         var now = DateTime.UtcNow;
         var user = await dbContext.VisibleDirectoryUsers(now).AsNoTracking().AsSplitQuery()
             .Where(account => account.Id == id)
-            .Select(account => new AppUser
+            .Select(account => new User
             {
                 Id = account.Id,
                 UserName = account.UserName,
@@ -296,7 +296,7 @@ public class UsersService(
     }
 
     private static bool IsProtectedSort(string? sortBy) =>
-        string.Equals(sortBy, nameof(AppUser.Email), StringComparison.OrdinalIgnoreCase)
+        string.Equals(sortBy, nameof(User.Email), StringComparison.OrdinalIgnoreCase)
         || string.Equals(sortBy, "Role", StringComparison.OrdinalIgnoreCase)
         || string.Equals(sortBy, "Roles", StringComparison.OrdinalIgnoreCase)
         || string.Equals(sortBy, "IsBanned", StringComparison.OrdinalIgnoreCase)
@@ -354,7 +354,7 @@ public class UsersService(
         files.CleanUpBlob(picture.BlobKey, picture.Id);
     }
 
-    private async Task<AppUser> LockProfilePictureAsync(string accountId, CancellationToken ct)
+    private async Task<User> LockProfilePictureAsync(string accountId, CancellationToken ct)
     {
         var account = await dbContext.Users.SingleOrDefaultAsync(x => x.Id == accountId && x.DeletedAt == null, ct)
             ?? throw new NotFoundException(StringConstants.AccountNotFound);
@@ -363,7 +363,7 @@ public class UsersService(
         return account;
     }
 
-    private async Task<StoredFile?> RetireProfilePictureAsync(AppUser account, CancellationToken ct)
+    private async Task<StoredFile?> RetireProfilePictureAsync(User account, CancellationToken ct)
     {
         if (account.ProfilePictureId is not { } pictureId)
             return null;

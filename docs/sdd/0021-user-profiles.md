@@ -30,7 +30,7 @@ The staff directory adds links for accounts that are not deleted, including acco
 
 ### Persistence and reads
 
-Add `UserProfileLink` as a required dependent of `AppUser`. Reuse the catalog link entity and EF configuration pattern. Store a service-generated `Guid Id`, the string `UserId`, `Label`, `Url`, and an internal `long Position`. Require both text fields in the database and set their maximum lengths to 200 and 2000. Index `(UserId, Position)` and make it unique. Physical row deletion may cascade; account deletion retains `AppUser` and must remove the link rows explicitly.
+Add `UserProfileLink` as a required dependent of `User`. Reuse the catalog link entity and EF configuration pattern. Store a service-generated `Guid Id`, the string `UserId`, `Label`, `Url`, and an internal `long Position`. Require both text fields in the database and set their maximum lengths to 200 and 2000. Index `(UserId, Position)` and make it unique. Physical row deletion may cascade; account deletion retains `User` and must remove the link rows explicitly.
 
 Keep profile and link operations in `UsersService` and `IUsersService`. Do not add a repository or another service. For replacement, take the target account ID only from the route. Take the actor ID only from the authenticated context.
 

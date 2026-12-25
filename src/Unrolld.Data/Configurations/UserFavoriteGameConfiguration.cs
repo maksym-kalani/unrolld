@@ -12,7 +12,7 @@ public sealed class UserFavoriteGameConfiguration : IEntityTypeConfiguration<Use
         builder.HasKey(favorite => new { favorite.UserId, favorite.GameId })
             .HasName("PK_UserFavoriteGames");
         builder.HasQueryFilter(SoftDeleteConfiguration.FilterName, favorite => favorite.Game.DeletedAt == null);
-        builder.HasOne<AppUser>().WithMany(user => user.FavoriteGames)
+        builder.HasOne<User>().WithMany(user => user.FavoriteGames)
             .HasForeignKey(favorite => favorite.UserId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(favorite => favorite.Game).WithMany()
             .HasForeignKey(favorite => favorite.GameId).OnDelete(DeleteBehavior.Restrict);

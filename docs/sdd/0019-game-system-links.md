@@ -24,7 +24,7 @@ The PRD owns the new product behavior.
 | Store links in a separate required one-to-many relationship. | A link belongs to one system. Internal keys do not add public identity or order. | PRD scope; `GameReview` entity shape; SDD 0001, Entities and persistence. |
 | Use standard `[Url]` and shared-helper nested validation. | HTTP and direct service callers reject invalid input before storage access. | The user's explicit PR35 follow-up instruction; `RequestValidationHelper.Validate`, `GameService.CreateAsync`, and `UpdateAsync`. |
 | Generate child GUIDs in the service and map one child response at a time. | Services own new entity keys. Each mapper owns its entity's response. | `GameReviewService.CreateAsync`, `GameReviewMapper.ToResponse`, and SDD 0001. |
-| Use `ICollection<GameLink>` for the navigation. | The entity does not need a concrete list API. | `AppUser.RefreshTokens` and `AppUser.UserRoles`. |
+| Use `ICollection<GameLink>` for the navigation. | The entity does not need a concrete list API. | `User.RefreshTokens` and `User.UserRoles`. |
 | Replace the full collection on PUT. | Omitted, null, and empty inputs all clear links. | PRD rules 11–12; existing catalog replacement behavior. |
 | Include links before the existing catalog projection. | The mapper receives the selected systems and their children without a query per system. | `UsersService.QueryStaffAsync`; SDD 0017, Catalog queries. |
 | Use the parent's named soft-delete filter on children. | Required navigation queries must have the same visibility. | `GameReviewConfiguration.Configure`; SDD 0015, Reads. |

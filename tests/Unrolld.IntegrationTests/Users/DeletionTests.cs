@@ -165,7 +165,7 @@ public sealed class DeletionTests : IntegrationTestBase
         var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
         _save.BeforeSave = db =>
         {
-            bool identity = failure == "identity" && db.ChangeTracker.Entries<AppUser>().Any(x => x.Entity.DeletedAt is not null);
+            bool identity = failure == "identity" && db.ChangeTracker.Entries<User>().Any(x => x.Entity.DeletedAt is not null);
             bool credential = failure == "credential" && db.ChangeTracker.Entries<RefreshToken>().Any(x => x.State == EntityState.Modified);
             if (identity || credential)
                 throw new InvalidOperationException("injected-deletion-write-failure");
@@ -188,7 +188,7 @@ public sealed class DeletionTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
     }
 
-    private async Task AssertUnchangedAsync(TestActor actor, AppUser before)
+    private async Task AssertUnchangedAsync(TestActor actor, User before)
     {
         await using var db = Environment.CreateDbContext();
         var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);

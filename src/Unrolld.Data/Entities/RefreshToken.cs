@@ -13,5 +13,5 @@ public class RefreshToken
     public bool IsActive => !IsExpired && !IsRevoked;
 
     public string UserId { get; set; } = string.Empty;
-    public AppUser User { get; set; } = null!;
+    public User User { get; set; } = null!;
 }

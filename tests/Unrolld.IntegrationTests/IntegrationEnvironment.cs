@@ -149,8 +149,8 @@ internal sealed class IntegrationEnvironment : IAsyncDisposable
         string userName = $"actor_{Guid.NewGuid():N}";
         string password = $"Aa1!{Convert.ToHexString(RandomNumberGenerator.GetBytes(24))}";
         await using var scope = Services.CreateAsyncScope();
-        var manager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-        var user = new AppUser
+        var manager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+        var user = new User
         {
             UserName = userName,
             Email = $"{userName}@example.test",
@@ -196,10 +196,10 @@ internal sealed class IntegrationEnvironment : IAsyncDisposable
         return client;
     }
 
-    public async Task WithIdentityAsync(Func<UserManager<AppUser>, Task> action)
+    public async Task WithIdentityAsync(Func<UserManager<User>, Task> action)
     {
         await using var scope = Services.CreateAsyncScope();
-        await action(scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>());
+        await action(scope.ServiceProvider.GetRequiredService<UserManager<User>>());
     }
 
     public async Task RestartAsync()

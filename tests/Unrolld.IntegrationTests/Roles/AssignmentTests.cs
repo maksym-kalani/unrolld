@@ -214,7 +214,7 @@ public sealed class AssignmentTests : IntegrationTestBase
     private static string RolePath(AssignRoleRequest request) =>
         $"/api/users/{Uri.EscapeDataString(request.UserId)}/roles/{Uri.EscapeDataString(request.Role)}";
 
-    private async Task AssertUnchangedAsync(TestActor target, AppUser before)
+    private async Task AssertUnchangedAsync(TestActor target, User before)
     {
         await using var db = Environment.CreateDbContext();
         var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);

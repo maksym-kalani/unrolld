@@ -528,7 +528,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.Created, initial.StatusCode);
         var gate = new AsyncGate();
         var pauseOnce = 0;
-        _save.BeforeSave = db => db.ChangeTracker.Entries<AppUser>().Any(x => x.Entity.Id == actor.Id)
+        _save.BeforeSave = db => db.ChangeTracker.Entries<User>().Any(x => x.Entity.Id == actor.Id)
             && Interlocked.Exchange(ref pauseOnce, 1) == 0 ? gate.EnterAsync() : Task.CompletedTask;
         using var replaceForm = Form(Jpeg(), "replacement.jpg", "image/jpeg");
 

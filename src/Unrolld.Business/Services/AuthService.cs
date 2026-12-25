@@ -18,8 +18,8 @@ using Unrolld.Data.Entities;
 namespace Unrolld.Business.Services;
 
 public class AuthService(
-    UserManager<AppUser> userManager,
-    SignInManager<AppUser> signInManager,
+    UserManager<User> userManager,
+    SignInManager<User> signInManager,
     AppDbContext dbContext,
     IOptions<JwtSettings> jwtSettings,
     INotificationService notificationService,
@@ -33,7 +33,7 @@ public class AuthService(
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.UserName), nameof(request.UserName));
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeEmail(request.Email), nameof(request.Email));
-        var user = new AppUser
+        var user = new User
         {
             UserName = request.UserName,
             Email = request.Email,
@@ -254,11 +254,11 @@ public class AuthService(
         await transaction.CommitAsync();
     }
 
-    private async Task<AppUser> GetCurrentUserAsync() =>
+    private async Task<User> GetCurrentUserAsync() =>
         await userManager.FindByIdAsync(authContext.GetUserIdOrThrow())
         ?? throw new AuthenticationException(StringConstants.UserIdNotFoundInToken);
 
-    private async Task<AuthResponse> GenerateAuthResponseAsync(AppUser user)
+    private async Task<AuthResponse> GenerateAuthResponseAsync(User user)
     {
         var accessToken = await GenerateAccessTokenAsync(user);
         var (_, rawToken) = await GenerateRefreshTokenAsync(user);
@@ -271,7 +271,7 @@ public class AuthService(
         };
     }
 
-    private async Task<string> GenerateAccessTokenAsync(AppUser user)
+    private async Task<string> GenerateAccessTokenAsync(User user)
     {
         var roles = await userManager.GetRolesAsync(user);
 
@@ -303,7 +303,7 @@ public class AuthService(
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
-    private async Task<(RefreshToken Entity, string RawToken)> GenerateRefreshTokenAsync(AppUser user)
+    private async Task<(RefreshToken Entity, string RawToken)> GenerateRefreshTokenAsync(User user)
     {
         var rawToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
         var refreshToken = new RefreshToken

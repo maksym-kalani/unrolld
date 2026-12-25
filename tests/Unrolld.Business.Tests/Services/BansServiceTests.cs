@@ -15,8 +15,8 @@ namespace Unrolld.Business.Tests.Services;
 
 public sealed class BansServiceTests
 {
-    private readonly UserManager<AppUser> userManager = Substitute.For<UserManager<AppUser>>(
-        Substitute.For<IUserStore<AppUser>>(), null, null, null, null, null, null, null, null);
+    private readonly UserManager<User> userManager = Substitute.For<UserManager<User>>(
+        Substitute.For<IUserStore<User>>(), null, null, null, null, null, null, null, null);
     private readonly IAuthContext authContext = Substitute.For<IAuthContext>();
     private readonly BansService sut;
 
@@ -55,8 +55,8 @@ public sealed class BansServiceTests
     {
         // Arrange
         authContext.UserId.Returns("actor");
-        userManager.FindByIdAsync("actor").Returns(new AppUser { Id = "actor" });
-        userManager.FindByIdAsync("target").Returns((AppUser?)null);
+        userManager.FindByIdAsync("actor").Returns(new User { Id = "actor" });
+        userManager.FindByIdAsync("target").Returns((User?)null);
         var request = new BanUserRequest { UserId = "target", Reason = "reason" };
 
         // Act & Assert
@@ -97,8 +97,8 @@ public sealed class BansServiceTests
     public async Task BanUserAsync_OnEqualRoleRank_ReturnsForbidden()
     {
         // Arrange
-        var actor = new AppUser { Id = "actor" };
-        var target = new AppUser { Id = "target" };
+        var actor = new User { Id = "actor" };
+        var target = new User { Id = "target" };
         authContext.UserId.Returns(actor.Id);
         userManager.FindByIdAsync(actor.Id).Returns(actor);
         userManager.FindByIdAsync(target.Id).Returns(target);

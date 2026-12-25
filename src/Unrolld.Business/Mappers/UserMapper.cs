@@ -12,7 +12,7 @@ public static class UserMapper
         ProfilePictureId = projection.ProfilePictureId,
     };
 
-    public static UserProfileResponse ToProfileResponse(this AppUser entity) => new()
+    public static UserProfileResponse ToProfileResponse(this User entity) => new()
     {
         Id = entity.Id,
         UserName = entity.UserName ?? string.Empty,
@@ -23,7 +23,7 @@ public static class UserMapper
         Favorites = entity.FavoriteGames.Select(favorite => favorite.ToResponse()).ToList(),
     };
 
-    public static StaffUserResponse ToStaffResponse(this AppUser entity, bool isBanned) => new()
+    public static StaffUserResponse ToStaffResponse(this User entity, bool isBanned) => new()
     {
         Id = entity.Id,
         UserName = entity.UserName ?? string.Empty,

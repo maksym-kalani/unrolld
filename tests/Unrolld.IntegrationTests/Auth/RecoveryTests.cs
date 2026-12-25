@@ -168,7 +168,7 @@ public sealed class RecoveryTests : IntegrationTestBase
         return proof ?? throw new InvalidOperationException("Reset token generation failed.");
     }
 
-    private async Task<Unrolld.Data.Entities.AppUser> ReadUserAsync(string id)
+    private async Task<Unrolld.Data.Entities.User> ReadUserAsync(string id)
     {
         await using var db = Environment.CreateDbContext();
         return await db.Users.AsNoTracking().SingleAsync(x => x.Id == id);

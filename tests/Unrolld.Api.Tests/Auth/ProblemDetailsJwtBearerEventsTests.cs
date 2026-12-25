@@ -13,8 +13,8 @@ namespace Unrolld.Api.Tests.Auth;
 public sealed class ProblemDetailsJwtBearerEventsTests
 {
     private static readonly AuthenticationScheme Scheme = new("Bearer", null, typeof(JwtBearerHandler));
-    private readonly ProblemDetailsJwtBearerEvents sut = new(Substitute.For<UserManager<AppUser>>(
-        Substitute.For<IUserStore<AppUser>>(), null, null, null, null, null, null, null, null));
+    private readonly ProblemDetailsJwtBearerEvents sut = new(Substitute.For<UserManager<User>>(
+        Substitute.For<IUserStore<User>>(), null, null, null, null, null, null, null, null));
 
     [Fact]
     public async Task Challenge_OnAuthenticationFailure_WritesSafeUnauthorizedProblem()

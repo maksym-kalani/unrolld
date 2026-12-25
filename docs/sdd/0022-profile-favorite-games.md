@@ -29,7 +29,7 @@ The account owner can add or remove one game system at a time. No staff access e
 ### Storage and profile reads
 
 Add `UserFavoriteGame`, its EF configuration, and `AppDbContext.UserFavoriteGames`. Store required `UserId` (string), `GameId` (GUID), and `AddedAt` (UTC timestamp).
-Use required foreign keys to `AppUser` and `Game`, without cascade deletion, as for reviews. Neither parent is physically removed by its delete operation.
+Use required foreign keys to `User` and `Game`, without cascade deletion, as for reviews. Neither parent is physically removed by its delete operation.
 Name the composite primary key `PK_UserFavoriteGames`. Do not add a favorite ID, deletion flag, or client version.
 Register `SoftDelete` on the favorite entity with the predicate `Game.DeletedAt == null`, as for reviews.
 

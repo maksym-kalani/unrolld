@@ -110,7 +110,7 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         var secondGame = await AddGameAsync();
         var gate = new AsyncGate(2);
         var arrivals = 0;
-        _save.BeforeSave = db => db.ChangeTracker.Entries<AppUser>().Any() && Interlocked.Increment(ref arrivals) <= 2
+        _save.BeforeSave = db => db.ChangeTracker.Entries<User>().Any() && Interlocked.Increment(ref arrivals) <= 2
             ? gate.EnterAsync() : Task.CompletedTask;
 
         var first = AddAsync(client, firstGame);
@@ -229,7 +229,7 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         using var renewed = Environment.CreateBearerClient(await Environment.LoginAsync(owner));
         var gate = new AsyncGate();
         var armed = 1;
-        _save.BeforeSave = db => db.ChangeTracker.Entries<AppUser>().Any(entry => entry.Entity.Id == owner.Id)
+        _save.BeforeSave = db => db.ChangeTracker.Entries<User>().Any(entry => entry.Entity.Id == owner.Id)
             && Interlocked.Exchange(ref armed, 0) == 1 ? gate.EnterAsync() : Task.CompletedTask;
 
         var add = AddAsync(renewed, racingGame);

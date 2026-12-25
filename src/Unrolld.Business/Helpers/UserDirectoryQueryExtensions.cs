@@ -6,7 +6,7 @@ namespace Unrolld.Business.Helpers;
 
 internal static class UserDirectoryQueryExtensions
 {
-    public static IQueryable<AppUser> VisibleDirectoryUsers(this AppDbContext context, DateTime now) =>
+    public static IQueryable<User> VisibleDirectoryUsers(this AppDbContext context, DateTime now) =>
         context.Users.Where(user => user.DeletedAt == null
             && !context.UserBans.Active(now).Any(ban => ban.UserId == user.Id));
 }

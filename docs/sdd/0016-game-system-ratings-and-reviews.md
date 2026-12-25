@@ -50,7 +50,7 @@ Pass cancellation to each database operation. Do not log review text in service 
 |---|---|
 | `Id` | Service-generated `Guid` primary key. Each new post gets a new ID. |
 | `GameSystemId` | Required `Guid` foreign key to `GameSystem.Id`. |
-| `AuthorId` | Required string foreign key to `AppUser.Id`. Get the ID from the authenticated account. |
+| `AuthorId` | Required string foreign key to `User.Id`. Get the ID from the authenticated account. |
 | `Rating` | Required integer. Validate the range 1–5 before saving. |
 | `Text` | Required string with maximum length 2,000. Preserve valid input, including spaces. |
 | `CreatedAt` | Required UTC `DateTime`. Set once at creation. |
