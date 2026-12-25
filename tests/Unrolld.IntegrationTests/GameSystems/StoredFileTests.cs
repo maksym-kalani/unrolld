@@ -193,7 +193,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         using var form = Form(image, "picture.jpg", "image/jpeg");
 
         // Act
-        using var upload = await owner.PostAsync("/api/users/me/pfp", form);
+        using var upload = await owner.PostAsync("/api/users/me/profile-picture", form);
 
         // Assert
         Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
@@ -206,11 +206,11 @@ public sealed class StoredFileTests : IntegrationTestBase
 
         var exactBytes = Jpeg(5 * 1024 * 1024);
         using var exactForm = Form(exactBytes, "picture.jpg", "image/jpeg");
-        using var exactUpload = await owner.PostAsync("/api/users/me/pfp", exactForm);
+        using var exactUpload = await owner.PostAsync("/api/users/me/profile-picture", exactForm);
         Assert.Equal(HttpStatusCode.OK, exactUpload.StatusCode);
 
         using var oversizedForm = Form(Jpeg(5 * 1024 * 1024 + 1), "picture.jpg", "image/jpeg");
-        using var oversizedUpload = await owner.PostAsync("/api/users/me/pfp", oversizedForm);
+        using var oversizedUpload = await owner.PostAsync("/api/users/me/profile-picture", oversizedForm);
         await HttpAssert.ProblemAsync(oversizedUpload, HttpStatusCode.BadRequest);
         var current = await AssertNewPictureAsync(exactUpload);
         Assert.NotEqual(path, current);
@@ -241,7 +241,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         var system = await CreateSystemAsync(owner);
         var pictureBytes = Jpeg();
         using var pictureForm = Form(pictureBytes, "picture.jpg", "image/jpeg");
-        using var pictureUpload = await owner.PostAsync("/api/users/me/pfp", pictureForm);
+        using var pictureUpload = await owner.PostAsync("/api/users/me/profile-picture", pictureForm);
         Assert.Equal(HttpStatusCode.Created, pictureUpload.StatusCode);
         var pdfBytes = Pdf("catalog survives");
         using var pdfForm = Form(pdfBytes, "guide.pdf", "application/pdf");
@@ -481,12 +481,12 @@ public sealed class StoredFileTests : IntegrationTestBase
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
         var bytes = Jpeg();
         using var picture = Form(bytes, "picture.jpg", "image/jpeg");
-        using var initial = await owner.PostAsync("/api/users/me/pfp", picture);
+        using var initial = await owner.PostAsync("/api/users/me/profile-picture", picture);
         Assert.Equal(HttpStatusCode.Created, initial.StatusCode);
 
         // Act & Assert
         var path = await AssertNewPictureAsync(initial);
-        using var wrongOwner = await staff.DeleteAsync("/api/users/me/pfp");
+        using var wrongOwner = await staff.DeleteAsync("/api/users/me/profile-picture");
         await HttpAssert.ProblemAsync(wrongOwner, HttpStatusCode.NotFound);
         using var legacy = await staff.GetAsync($"/api/users/{actor.Id}/avatar");
         await HttpAssert.ProblemAsync(legacy, HttpStatusCode.NotFound);
@@ -508,7 +508,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         }
         Assert.Equal(bytes, await staff.GetByteArrayAsync(path));
         using var afterLift = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
-        using var deleted = await afterLift.DeleteAsync("/api/users/me/pfp");
+        using var deleted = await afterLift.DeleteAsync("/api/users/me/profile-picture");
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         using var retired = await reader.GetAsync(path);
         await HttpAssert.ProblemAsync(retired, HttpStatusCode.NotFound);
@@ -523,7 +523,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
         using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
         using var initialForm = Form(Jpeg(), "initial.jpg", "image/jpeg");
-        using var initial = await owner.PostAsync("/api/users/me/pfp", initialForm);
+        using var initial = await owner.PostAsync("/api/users/me/profile-picture", initialForm);
         Assert.Equal(HttpStatusCode.Created, initial.StatusCode);
         var gate = new AsyncGate();
         var pauseOnce = 0;
@@ -532,7 +532,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         using var replaceForm = Form(Jpeg(), "replacement.jpg", "image/jpeg");
 
         // Act
-        var stale = owner.PostAsync("/api/users/me/pfp", replaceForm);
+        var stale = owner.PostAsync("/api/users/me/profile-picture", replaceForm);
         try
         {
             await gate.Arrived;
@@ -768,7 +768,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         var system = await CreateSystemAsync(staff);
         var pdf = target == "attachment";
         var slot = pdf ? "attachments" : target;
-        var route = target == "profile" ? "/api/users/me/pfp" : $"/api/game-systems/{system.Id}/{slot}";
+        var route = target == "profile" ? "/api/users/me/profile-picture" : $"/api/game-systems/{system.Id}/{slot}";
         var name = pdf ? "file.pdf" : "picture.jpg";
         var mediaType = pdf ? "application/pdf" : "image/jpeg";
         var previousBytes = pdf ? Pdf("previous") : Jpeg();
@@ -821,7 +821,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         var system = await CreateSystemAsync(staff);
         var pdf = target == "attachment";
         var slot = pdf ? "attachments" : target;
-        var route = target == "profile" ? "/api/users/me/pfp" : $"/api/game-systems/{system.Id}/{slot}";
+        var route = target == "profile" ? "/api/users/me/profile-picture" : $"/api/game-systems/{system.Id}/{slot}";
         var bytes = pdf ? Pdf("retained") : Jpeg();
         using var form = Form(bytes, pdf ? "file.pdf" : "picture.jpg", pdf ? "application/pdf" : "image/jpeg");
         using var initial = await staff.PostAsync(route, form);

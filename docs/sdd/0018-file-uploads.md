@@ -116,8 +116,8 @@ For a PDF write, match its ID, `Attachment` kind, and the selected game system I
 | Method and route | Result |
 |---|---|
 | `GET /api/files/{fileId:guid}` | Download the visible file. This is the only download route. |
-| `POST /api/users/me/pfp` | Set or replace the caller's profile picture. |
-| `DELETE /api/users/me/pfp` | Remove the caller's profile picture. |
+| `POST /api/users/me/profile-picture` | Set or replace the caller's profile picture. |
+| `DELETE /api/users/me/profile-picture` | Remove the caller's profile picture. |
 | `POST /api/game-systems/{id:guid}/logo` | Set or replace the logo. |
 | `DELETE /api/game-systems/{id:guid}/logo` | Remove the logo. |
 | `POST /api/game-systems/{id:guid}/artwork` | Set or replace the artwork. |
@@ -129,6 +129,11 @@ For a PDF write, match its ID, `Attachment` kind, and the selected game system I
 The first upload to a picture slot and each PDF add return 201 with `Location: /api/files/{fileId}`. Replacement returns 200.
 Each picture write returns the new ID in `id`. Each PDF write returns the same metadata shape as a staff catalog detail item.
 Removal returns 204. A missing target returns 404. There is no standalone attachment list.
+
+Clients use `/api/users/me/profile-picture` for profile picture writes.
+The former `/api/users/me/pfp` route is removed without an alias or redirect.
+This route change preserves HTTP methods, form binding, permissions, file IDs, and response bodies.
+It requires no storage or database migration.
 
 ### Download authorization
 
