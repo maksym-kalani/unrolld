@@ -38,11 +38,11 @@ public interface IAuthService
     Task RevokeRefreshTokenAsync(RefreshTokenRequest request);
 
     /// <summary>
-    /// Adds a recognized role to an account that does not already have it.
+    /// Ensures that the account identified by ID has the recognized role.
     /// </summary>
-    /// <param name="request">The account name and role to add.</param>
-    /// <returns>A task that completes when the role is assigned.</returns>
-    Task AssignRoleAsync(AssignRoleRequest request);
+    /// <param name="request">The account ID and role to assign.</param>
+    /// <returns>True for a new membership; false when the membership already exists.</returns>
+    Task<bool> AssignRoleAsync(AssignRoleRequest request);
 
     /// <summary>
     /// Sends a password-reset token through the notification service for a known email address.

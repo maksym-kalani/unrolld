@@ -16,25 +16,47 @@ public sealed class AssignmentTests : IntegrationTestBase
     /// <inheritdoc />
     protected override void ConfigureEnvironment() => Environment.Interceptors.Add(_save);
 
+    [Fact]
+    public async Task AssignRole_OnResourcePut_CreatesMembershipAndAcceptsRepeatedRequest()
+    {
+        // Arrange
+        var target = await Environment.CreateActorAsync("User");
+        using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
+        var path = $"/api/users/{target.Id}/roles/Moderator";
+
+        // Act
+        using var created = await admin.PutAsync(path, null);
+        using var repeated = await admin.PutAsync(path, null);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal(path, created.Headers.Location?.PathAndQuery);
+        Assert.Empty(await created.Content.ReadAsByteArrayAsync());
+        Assert.Equal(HttpStatusCode.NoContent, repeated.StatusCode);
+        Assert.Null(repeated.Headers.Location);
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(2, await db.UserRoles.CountAsync(x => x.UserId == target.Id));
+    }
+
     [Theory]
     [InlineData("Admin", "User")]
     [InlineData("Moderator", "User")]
     [InlineData("User", "Moderator")]
-    public async Task AssignRole_OnMissingMembership_AddsOnlyRequestedRoleAndRejectsDuplicate(string added, string existing)
+    public async Task AssignRole_OnMissingMembership_AddsOnlyRequestedRoleAndAcceptsDuplicate(string added, string existing)
     {
         // Arrange
         var target = await Environment.CreateActorAsync(existing);
         using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
-        var request = new AssignRoleRequest { UserName = target.UserName.ToUpperInvariant(), Role = added };
+        var request = new AssignRoleRequest { UserId = target.Id, Role = added };
 
         // Act
-        using var response = await admin.PostAsJsonAsync("/api/admin/assign-role", request);
-        using var duplicate = await admin.PostAsJsonAsync("/api/admin/assign-role", request);
+        using var response = await admin.PutAsync(RolePath(request), null);
+        using var duplicate = await admin.PutAsync(RolePath(request), null);
 
         // Assert
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Empty(await response.Content.ReadAsByteArrayAsync());
-        await HttpAssert.ProblemAsync(duplicate, HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.NoContent, duplicate.StatusCode);
         await using var db = Environment.CreateDbContext();
         var roles = await db.UserRoles.AsNoTracking().Where(x => x.UserId == target.Id)
             .Join(db.Roles, link => link.RoleId, role => role.Id, (_, role) => role.Name).ToListAsync();
@@ -57,7 +79,7 @@ public sealed class AssignmentTests : IntegrationTestBase
         var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
 
         // Act
-        using var response = await client.PostAsJsonAsync("/api/admin/assign-role", new AssignRoleRequest { UserName = target.UserName, Role = "Admin" });
+        using var response = await client.PutAsync($"/api/users/{target.Id}/roles/Admin", null);
 
         // Assert
         await HttpAssert.ProblemAsync(response, status);
@@ -68,36 +90,28 @@ public sealed class AssignmentTests : IntegrationTestBase
     [InlineData("case")]
     [InlineData("spaces")]
     [InlineData("missing-role")]
-    [InlineData("missing-name")]
-    [InlineData("nul-role")]
-    [InlineData("nul-name")]
     [InlineData("long-role")]
-    [InlineData("long-name")]
     public async Task AssignRole_OnInvalidMappedInput_RejectsBeforeMembershipWrite(string category)
     {
         // Arrange
         var target = await Environment.CreateActorAsync("User");
         using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
-        var request = new AssignRoleRequest { UserName = target.UserName, Role = "Moderator" };
+        var request = new AssignRoleRequest { UserId = target.Id, Role = "Moderator" };
         switch (category)
         {
             case "case": request.Role = "moderator"; break;
             case "spaces": request.Role = " Moderator "; break;
             case "missing-role": request.Role = ""; break;
-            case "missing-name": request.UserName = ""; break;
-            case "nul-role": request.Role = "Moderator\0"; break;
-            case "nul-name": request.UserName += "\0"; break;
             case "long-role": request.Role = new string('x', 257); break;
-            case "long-name": request.UserName = new string('x', 257); break;
         }
         await using var baseline = Environment.CreateDbContext();
         var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
 
         // Act
-        using var response = await admin.PostAsJsonAsync("/api/admin/assign-role", request);
+        using var response = await admin.PutAsync(RolePath(request), null);
 
         // Assert
-        await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
+        await HttpAssert.ProblemAsync(response, category == "missing-role" ? HttpStatusCode.NotFound : HttpStatusCode.BadRequest);
         await AssertUnchangedAsync(target, before);
     }
 
@@ -110,11 +124,7 @@ public sealed class AssignmentTests : IntegrationTestBase
         int count = await baseline.UserRoles.CountAsync();
 
         // Act
-        using var response = await admin.PostAsJsonAsync("/api/admin/assign-role", new AssignRoleRequest
-        {
-            UserName = "missing_" + Guid.NewGuid().ToString("N"),
-            Role = "Moderator"
-        });
+        using var response = await admin.PutAsync($"/api/users/missing_{Guid.NewGuid():N}/roles/Moderator", null);
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.NotFound);
@@ -136,10 +146,10 @@ public sealed class AssignmentTests : IntegrationTestBase
         var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
 
         // Act
-        using var assigned = await admin.PostAsJsonAsync("/api/admin/assign-role", new AssignRoleRequest { UserName = target.UserName, Role = "Moderator" });
+        using var assigned = await admin.PutAsync($"/api/users/{target.Id}/roles/Moderator", null);
 
         // Assert
-        Assert.Equal(HttpStatusCode.NoContent, assigned.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, assigned.StatusCode);
         await using (var db = Environment.CreateDbContext())
         {
             var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
@@ -180,13 +190,29 @@ public sealed class AssignmentTests : IntegrationTestBase
             ? throw new InvalidOperationException("injected-membership-failure") : Task.CompletedTask;
 
         // Act
-        using var response = await admin.PostAsJsonAsync("/api/admin/assign-role", new AssignRoleRequest { UserName = target.UserName, Role = "Moderator" });
+        using var response = await admin.PutAsync($"/api/users/{target.Id}/roles/Moderator", null);
         _save.BeforeSave = null;
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.InternalServerError);
         await AssertUnchangedAsync(target, before);
     }
+
+    [Fact]
+    public async Task AssignRole_OnLegacyRoute_ReturnsNotFound()
+    {
+        // Arrange
+        using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
+
+        // Act
+        using var response = await admin.PostAsJsonAsync("/api/admin/assign-role", new { UserName = "unused", Role = "Admin" });
+
+        // Assert
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.NotFound);
+    }
+
+    private static string RolePath(AssignRoleRequest request) =>
+        $"/api/users/{Uri.EscapeDataString(request.UserId)}/roles/{Uri.EscapeDataString(request.Role)}";
 
     private async Task AssertUnchangedAsync(TestActor target, AppUser before)
     {

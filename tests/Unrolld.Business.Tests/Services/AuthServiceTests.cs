@@ -231,15 +231,16 @@ public sealed class AuthServiceTests
     {
         // Arrange
         var user = new AppUser { Id = UserId };
-        userManager.FindByNameAsync(UserName).Returns(user);
+        userManager.FindByIdAsync(UserId).Returns(user);
         userManager.IsInRoleAsync(user, AppRoles.Moderator).Returns(false);
         userManager.AddToRoleAsync(user, AppRoles.Moderator).Returns(IdentityResult.Success);
-        var request = new AssignRoleRequest { UserName = UserName, Role = AppRoles.Moderator };
+        var request = new AssignRoleRequest { UserId = UserId, Role = AppRoles.Moderator };
 
         // Act
-        await sut.AssignRoleAsync(request);
+        var created = await sut.AssignRoleAsync(request);
 
         // Assert
+        Assert.True(created);
         await userManager.Received(1).AddToRoleAsync(user, AppRoles.Moderator);
     }
 
@@ -250,7 +251,7 @@ public sealed class AuthServiceTests
     public async Task AssignRoleAsync_OnInvalidRole_RejectsBeforeIdentity(string role)
     {
         // Arrange
-        var request = new AssignRoleRequest { UserName = UserName, Role = role };
+        var request = new AssignRoleRequest { UserId = UserId, Role = role };
 
         // Act
         var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.AssignRoleAsync(request));
@@ -265,39 +266,40 @@ public sealed class AuthServiceTests
     {
         // Arrange
         userManager.NormalizeName(AppRoles.User).Returns("canary\0");
-        var request = new AssignRoleRequest { UserName = UserName, Role = AppRoles.User };
+        var request = new AssignRoleRequest { UserId = UserId, Role = AppRoles.User };
 
         // Act
         await Assert.ThrowsAsync<BusinessValidationException>(() => sut.AssignRoleAsync(request));
 
         // Assert
-        await userManager.DidNotReceive().FindByNameAsync(Arg.Any<string>());
+        await userManager.DidNotReceive().FindByIdAsync(Arg.Any<string>());
     }
 
     [Fact]
     public async Task AssignRoleAsync_OnMissingAccount_ReturnsNotFound()
     {
         // Arrange
-        userManager.FindByNameAsync(UserName).Returns((AppUser?)null);
-        var request = new AssignRoleRequest { UserName = UserName, Role = AppRoles.User };
+        userManager.FindByIdAsync(UserId).Returns((AppUser?)null);
+        var request = new AssignRoleRequest { UserId = UserId, Role = AppRoles.User };
 
         // Act & Assert
         await Assert.ThrowsAsync<NotFoundException>(() => sut.AssignRoleAsync(request));
     }
 
     [Fact]
-    public async Task AssignRoleAsync_OnExistingMembership_ReturnsConflict()
+    public async Task AssignRoleAsync_OnExistingMembership_ReturnsFalseWithoutWriting()
     {
         // Arrange
         var user = new AppUser { Id = UserId };
-        userManager.FindByNameAsync(UserName).Returns(user);
+        userManager.FindByIdAsync(UserId).Returns(user);
         userManager.IsInRoleAsync(user, AppRoles.User).Returns(true);
-        var request = new AssignRoleRequest { UserName = UserName, Role = AppRoles.User };
+        var request = new AssignRoleRequest { UserId = UserId, Role = AppRoles.User };
 
         // Act
-        await Assert.ThrowsAsync<ConflictException>(() => sut.AssignRoleAsync(request));
+        var created = await sut.AssignRoleAsync(request);
 
         // Assert
+        Assert.False(created);
         await userManager.DidNotReceive().AddToRoleAsync(user, AppRoles.User);
     }
 
@@ -306,15 +308,30 @@ public sealed class AuthServiceTests
     {
         // Arrange
         var user = new AppUser { Id = UserId };
-        userManager.FindByNameAsync(UserName).Returns(user);
+        userManager.FindByIdAsync(UserId).Returns(user);
         userManager.AddToRoleAsync(user, AppRoles.Admin).Returns(Failure("InvalidRole", "Role store error"));
-        var request = new AssignRoleRequest { UserName = UserName, Role = AppRoles.Admin };
+        var request = new AssignRoleRequest { UserId = UserId, Role = AppRoles.Admin };
 
         // Act
         var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.AssignRoleAsync(request));
 
         // Assert
         Assert.Equal("Role store error", error.Message);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("invalid\0id")]
+    public async Task AssignRoleAsync_OnInvalidAccountId_RejectsBeforeIdentity(string userId)
+    {
+        // Arrange
+        var request = new AssignRoleRequest { UserId = userId, Role = AppRoles.User };
+
+        // Act
+        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.AssignRoleAsync(request));
+
+        // Assert
+        Assert.Empty(userManager.ReceivedCalls());
     }
 
     [Fact]
