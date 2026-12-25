@@ -10,6 +10,8 @@
 
 ## Context and constraints
 
+[SDD 0024](0024-game-system-review-filters.md) updates the routes, request contracts, and code and database names. This document records the original design.
+
 Each review belongs to one game system and one author. It contains a rating and text.
 The API supports a list, creation, full replacement of editable fields, and permanent removal.
 It adds no detail GET, global feed, rating summary, author lookup, or review recovery action.

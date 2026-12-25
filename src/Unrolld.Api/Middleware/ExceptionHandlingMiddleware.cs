@@ -34,7 +34,7 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
                 BusinessValidationException => WriteExceptionAsync(context, StatusCodes.Status400BadRequest, ex.Message,
                     new Dictionary<string, string[]> { ["request"] = [ex.Message] }),
                 DbUpdateConcurrencyException => WriteExceptionAsync(context, StatusCodes.Status409Conflict),
-                DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "UserNameIndex" or "EmailIndex" or "IX_GameSystemReviews_GameSystemId_AuthorId" or "IX_GameSystemTags_GameSystemId_Value" or "PK_UserFavoriteGameSystems" } provider }
+                DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "UserNameIndex" or "EmailIndex" or "IX_Reviews_GameSystemId_AuthorId" or "IX_GameSystemTags_GameSystemId_Value" or "PK_UserFavoriteGameSystems" } provider }
                     => WriteExceptionAsync(context, StatusCodes.Status409Conflict,
                         provider.ConstraintName switch
                         {

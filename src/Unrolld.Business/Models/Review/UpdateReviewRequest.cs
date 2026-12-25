@@ -2,9 +2,9 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using Unrolld.Business.Models.Common;
 
-namespace Unrolld.Business.Models.GameSystemReview;
+namespace Unrolld.Business.Models.Review;
 
-public class CreateGameSystemReviewRequest
+public class UpdateReviewRequest
 {
     [Range(1, 5)]
     [JsonNumberHandling(JsonNumberHandling.Strict)]

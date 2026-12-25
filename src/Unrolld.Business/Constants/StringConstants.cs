@@ -61,7 +61,7 @@ public static class StringConstants
     public const string GameSystemNotFound = "Game system not found.";
     public const string GameSystemTagAlreadyAssigned = "The game system already has this tag.";
     public const string GameSystemTagsRequireActiveState = "Tag filters require the active game system state.";
-    public const string GameSystemReviewNotFound = "Game system review not found.";
+    public const string ReviewNotFound = "Game system review not found.";
 
     // Profile favorites
     public const string FavoriteGameSystemAlreadyAdded = "The game system is already a favorite.";

@@ -18,12 +18,13 @@ public sealed class MigrationTests : IntegrationTestBase
         var seed = await baseline.Users.AsNoTracking().SingleAsync();
         var roles = await baseline.Roles.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
         var migrations = (await baseline.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.Equal(18, migrations.Length);
-        Assert.EndsWith("_AddStoredFilesAndDropCoverImageUrl", migrations[^5], StringComparison.Ordinal);
-        Assert.EndsWith("_AddGameSystemLinks", migrations[^4], StringComparison.Ordinal);
-        Assert.EndsWith("_AddGameSystemTags", migrations[^3], StringComparison.Ordinal);
-        Assert.EndsWith("_AddUserProfileLinks", migrations[^2], StringComparison.Ordinal);
-        Assert.EndsWith("_AddUserFavoriteGameSystems", migrations[^1], StringComparison.Ordinal);
+        Assert.Equal(19, migrations.Length);
+        Assert.EndsWith("_AddStoredFilesAndDropCoverImageUrl", migrations[^6], StringComparison.Ordinal);
+        Assert.EndsWith("_AddGameSystemLinks", migrations[^5], StringComparison.Ordinal);
+        Assert.EndsWith("_AddGameSystemTags", migrations[^4], StringComparison.Ordinal);
+        Assert.EndsWith("_AddUserProfileLinks", migrations[^3], StringComparison.Ordinal);
+        Assert.EndsWith("_AddUserFavoriteGameSystems", migrations[^2], StringComparison.Ordinal);
+        Assert.EndsWith("_RenameGameSystemReviewsToReviews", migrations[^1], StringComparison.Ordinal);
         Assert.Empty(await baseline.Database.GetPendingMigrationsAsync());
         Assert.Equal(3, roles.Count);
         Assert.Single(await baseline.UserRoles.AsNoTracking().ToListAsync());
@@ -60,7 +61,7 @@ public sealed class EmptyDatabaseStartupTests : IntegrationTestBase
         Environment.PrepareDatabase = async db =>
         {
             Assert.Empty(await db.Database.GetAppliedMigrationsAsync());
-            Assert.Equal(18, (await db.Database.GetPendingMigrationsAsync()).Count());
+            Assert.Equal(19, (await db.Database.GetPendingMigrationsAsync()).Count());
             _verifiedEmpty = true;
         };
     }
@@ -78,7 +79,7 @@ public sealed class EmptyDatabaseStartupTests : IntegrationTestBase
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Unauthorized);
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(18, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(19, (await db.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.Single(await db.Users.AsNoTracking().ToListAsync());
         Assert.Equal(3, await db.Roles.CountAsync());
@@ -98,7 +99,7 @@ public sealed class ReviewUpgradeTests : IntegrationTestBase
         Environment.PrepareDatabase = async db =>
         {
             await db.GetService<IMigrator>().MigrateAsync("20261221202550_AddGameSystemSoftDelete");
-            Assert.Equal(6, (await db.Database.GetPendingMigrationsAsync()).Count());
+            Assert.Equal(7, (await db.Database.GetPendingMigrationsAsync()).Count());
             await using var priorCatalog = new CatalogWithCoverReferencesContext(
                 new DbContextOptionsBuilder<CatalogWithCoverReferencesContext>()
                     .UseNpgsql(db.Database.GetDbConnection()).Options);
@@ -117,7 +118,7 @@ public sealed class ReviewUpgradeTests : IntegrationTestBase
         using var client = await Environment.CreateAuthenticatedClientAsync("User");
 
         // Act
-        using var response = await client.GetAsync($"/api/game-systems/{_systemId}/reviews");
+        using var response = await client.GetAsync($"/api/reviews?gameSystemId={_systemId}");
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -125,7 +126,7 @@ public sealed class ReviewUpgradeTests : IntegrationTestBase
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         var system = await db.GameSystems.AsNoTracking().SingleAsync();
         Assert.Equal((_systemId, "Existing", DateTime.UnixEpoch), (system.Id, system.Name, system.CreatedAt));
-        Assert.Empty(await db.GameSystemReviews.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.Reviews.AsNoTracking().ToListAsync());
         Assert.Empty(await db.StoredFiles.AsNoTracking().ToListAsync());
         await db.Database.OpenConnectionAsync();
         var columns = await db.Database.GetDbConnection()
@@ -147,12 +148,13 @@ public sealed class StoredFileUpgradeTests : IntegrationTestBase
         {
             await db.GetService<IMigrator>().MigrateAsync("20261221215322_AddGameSystemReviews");
             var pending = (await db.Database.GetPendingMigrationsAsync()).ToArray();
-            Assert.Equal(5, pending.Length);
+            Assert.Equal(6, pending.Length);
             Assert.EndsWith("_AddStoredFilesAndDropCoverImageUrl", pending[0], StringComparison.Ordinal);
             Assert.EndsWith("_AddGameSystemLinks", pending[1], StringComparison.Ordinal);
             Assert.EndsWith("_AddGameSystemTags", pending[2], StringComparison.Ordinal);
             Assert.EndsWith("_AddUserProfileLinks", pending[3], StringComparison.Ordinal);
             Assert.EndsWith("_AddUserFavoriteGameSystems", pending[4], StringComparison.Ordinal);
+            Assert.EndsWith("_RenameGameSystemReviewsToReviews", pending[5], StringComparison.Ordinal);
             await using var priorCatalog = new CatalogWithCoverReferencesContext(
                 new DbContextOptionsBuilder<CatalogWithCoverReferencesContext>()
                     .UseNpgsql(db.Database.GetDbConnection()).Options);
@@ -214,11 +216,12 @@ public sealed class GameSystemLinksUpgradeTests : IntegrationTestBase
         {
             await db.GetService<IMigrator>().MigrateAsync("20261223193519_AddStoredFilesAndDropCoverImageUrl");
             var pending = (await db.Database.GetPendingMigrationsAsync()).ToArray();
-            Assert.Equal(4, pending.Length);
+            Assert.Equal(5, pending.Length);
             Assert.EndsWith("_AddGameSystemLinks", pending[0], StringComparison.Ordinal);
             Assert.EndsWith("_AddGameSystemTags", pending[1], StringComparison.Ordinal);
             Assert.EndsWith("_AddUserProfileLinks", pending[2], StringComparison.Ordinal);
             Assert.EndsWith("_AddUserFavoriteGameSystems", pending[3], StringComparison.Ordinal);
+            Assert.EndsWith("_RenameGameSystemReviewsToReviews", pending[4], StringComparison.Ordinal);
             var user = await db.Users.AsNoTracking().SingleAsync();
             _authorId = user.Id;
             var createdAt = DateTime.UnixEpoch;
@@ -242,7 +245,10 @@ public sealed class GameSystemLinksUpgradeTests : IntegrationTestBase
                 Size = 42,
                 CreatedAt = createdAt,
             });
-            db.GameSystemReviews.Add(new GameSystemReview
+            await db.SaveChangesAsync();
+            await using var priorReviews = new PriorReviewContext(
+                new DbContextOptionsBuilder<PriorReviewContext>().UseNpgsql(db.Database.GetDbConnection()).Options);
+            priorReviews.Reviews.Add(new Review
             {
                 Id = _reviewId,
                 GameSystemId = _systemId,
@@ -251,7 +257,7 @@ public sealed class GameSystemLinksUpgradeTests : IntegrationTestBase
                 Text = "Retained review",
                 CreatedAt = createdAt,
             });
-            await db.SaveChangesAsync();
+            await priorReviews.SaveChangesAsync();
         };
     }
 
@@ -278,7 +284,7 @@ public sealed class GameSystemLinksUpgradeTests : IntegrationTestBase
         Assert.Equal(_fileId, storedFile.Id);
         Assert.Equal((StoredFileKind.Picture, "legacy.png", "image/png", 42L),
             (storedFile.Kind, storedFile.FileName, storedFile.MediaType, storedFile.Size));
-        var review = Assert.Single(await db.GameSystemReviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+        var review = Assert.Single(await db.Reviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
             .AsNoTracking().ToListAsync());
         Assert.Equal((_reviewId, _systemId, _authorId, "Retained review", 4, DateTime.UnixEpoch),
             (review.Id, review.GameSystemId, review.AuthorId, review.Text, review.Rating, review.CreatedAt));
@@ -297,8 +303,10 @@ public sealed class ProfileFavoritesUpgradeTests : IntegrationTestBase
         Environment.PrepareDatabase = async db =>
         {
             await db.GetService<IMigrator>().MigrateAsync("20261224155221_AddUserProfileLinks");
-            var pending = Assert.Single(await db.Database.GetPendingMigrationsAsync());
-            Assert.EndsWith("_AddUserFavoriteGameSystems", pending, StringComparison.Ordinal);
+            var pending = (await db.Database.GetPendingMigrationsAsync()).ToArray();
+            Assert.Equal(2, pending.Length);
+            Assert.EndsWith("_AddUserFavoriteGameSystems", pending[0], StringComparison.Ordinal);
+            Assert.EndsWith("_RenameGameSystemReviewsToReviews", pending[1], StringComparison.Ordinal);
             var user = await db.Users.AsNoTracking().SingleAsync();
             db.UserProfileLinks.Add(new UserProfileLink { Id = _linkId, UserId = user.Id, Label = "Profile", Url = "https://example.test" });
             db.GameSystems.Add(new GameSystem { Id = _systemId, Name = "Existing", CreatedAt = DateTime.UnixEpoch });
@@ -314,6 +322,21 @@ public sealed class ProfileFavoritesUpgradeTests : IntegrationTestBase
         Assert.Empty(await db.UserFavoriteGameSystems.AsNoTracking().ToListAsync());
         Assert.Equal(_linkId, (await db.UserProfileLinks.AsNoTracking().SingleAsync()).Id);
         Assert.Equal(_systemId, (await db.GameSystems.AsNoTracking().SingleAsync()).Id);
+    }
+}
+
+internal sealed class PriorReviewContext(DbContextOptions<PriorReviewContext> options) : DbContext(options)
+{
+    public DbSet<Review> Reviews => Set<Review>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        var review = modelBuilder.Entity<Review>();
+        review.ToTable("GameSystemReviews");
+        review.HasKey(item => item.Id);
+        review.Ignore(item => item.GameSystem);
+        review.Ignore(item => item.Author);
+        review.Property(item => item.Version).IsRowVersion();
     }
 }
 
@@ -361,7 +384,7 @@ public sealed class UpgradeStartupTests : IntegrationTestBase
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Unauthorized);
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(18, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(19, (await db.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.Single(await db.Users.AsNoTracking().ToListAsync());
         Assert.Equal(3, await db.Roles.CountAsync());

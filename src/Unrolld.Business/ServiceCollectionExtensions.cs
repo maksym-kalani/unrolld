@@ -17,7 +17,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IFileSystem, FileSystemHelper>();
         services.AddScoped<IStoredFileService, StoredFileService>();
         services.AddScoped<IGameSystemService, GameSystemService>();
-        services.AddScoped<IGameSystemReviewService, GameSystemReviewService>();
+        services.AddScoped<IReviewService, ReviewService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IBansService, BansService>();
         services.AddScoped<IUsersService, UsersService>();

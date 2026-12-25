@@ -3,13 +3,13 @@ using Unrolld.Data.Entities;
 
 namespace Unrolld.Business.Tests.Mappers;
 
-public sealed class GameSystemReviewMapperTests
+public sealed class ReviewMapperTests
 {
     [Fact]
     public void ToResponse_OnReviewWithoutLoadedAuthor_MapsStoredFields()
     {
         // Arrange
-        var review = new GameSystemReview
+        var review = new Review
         {
             Id = Guid.NewGuid(),
             AuthorId = "author",

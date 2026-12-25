@@ -3,7 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.GameSystem;
-using Unrolld.Business.Models.GameSystemReview;
+using Unrolld.Business.Models.Review;
 using Unrolld.Data.Configurations;
 using Unrolld.Data.Entities;
 using Xunit;
@@ -16,7 +16,7 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
     private readonly QueryProbe _query = new();
     private readonly GameSystem _system = new() { Id = Guid.NewGuid(), Name = "Original", CreatedAt = DateTime.UnixEpoch };
     private readonly Guid _reviewId = Guid.NewGuid();
-    private string Collection => $"/api/game-systems/{_system.Id}/reviews";
+    private const string Collection = "/api/reviews";
 
     /// <inheritdoc />
     protected override void ConfigureEnvironment() => Environment.Interceptors.AddRange([_save, _query]);
@@ -28,11 +28,11 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         using var author = await SeedAsync(true);
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
         var gate = new AsyncGate();
-        _query.BeforeRead = sql => sql.Contains("\"GameSystemReviews\"", StringComparison.Ordinal)
+        _query.BeforeRead = sql => sql.Contains("\"Reviews\"", StringComparison.Ordinal)
             && sql.Contains("LIMIT", StringComparison.Ordinal) ? gate.EnterAsync() : Task.CompletedTask;
 
         // Act
-        var read = author.GetFromJsonAsync<PagedResponse<GameSystemReviewResponse>>(Collection);
+        var read = author.GetFromJsonAsync<PagedResponse<ReviewResponse>>(Collection);
         try
         {
             await gate.Arrived;
@@ -50,7 +50,7 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         Assert.Equal(1, page.TotalCount);
         Assert.Empty(page.Items);
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(_reviewId, (await db.GameSystemReviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleAsync()).Id);
+        Assert.Equal(_reviewId, (await db.Reviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleAsync()).Id);
     }
 
     [Fact]
@@ -59,11 +59,11 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         // Arrange
         using var author = await SeedAsync(false);
         var gate = new AsyncGate(2);
-        _save.BeforeSave = db => db.ChangeTracker.Entries<GameSystemReview>().Any() ? gate.EnterAsync() : Task.CompletedTask;
+        _save.BeforeSave = db => db.ChangeTracker.Entries<Review>().Any() ? gate.EnterAsync() : Task.CompletedTask;
 
         // Act
-        var first = author.PostAsJsonAsync(Collection, new CreateGameSystemReviewRequest { Rating = 1, Text = "First" });
-        var second = author.PostAsJsonAsync(Collection, new CreateGameSystemReviewRequest { Rating = 5, Text = "Second" });
+        var first = author.PostAsJsonAsync(Collection, new CreateReviewRequest { GameSystemId = _system.Id, Rating = 1, Text = "First" });
+        var second = author.PostAsJsonAsync(Collection, new CreateReviewRequest { GameSystemId = _system.Id, Rating = 5, Text = "Second" });
         try
         {
             await gate.Arrived;
@@ -81,10 +81,10 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         var conflict = Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
         await HttpAssert.ProblemAsync(conflict, HttpStatusCode.Conflict);
         Assert.Contains("Edit your existing review.", await conflict.Content.ReadAsStringAsync(), StringComparison.Ordinal);
-        var winner = await created.Content.ReadFromJsonAsync<GameSystemReviewResponse>();
+        var winner = await created.Content.ReadFromJsonAsync<ReviewResponse>();
         Assert.NotNull(winner);
         await using var db = Environment.CreateDbContext();
-        var stored = await db.GameSystemReviews.AsNoTracking().SingleAsync();
+        var stored = await db.Reviews.AsNoTracking().SingleAsync();
         Assert.Equal((winner.Id, winner.Rating, winner.Text), (stored.Id, stored.Rating, stored.Text));
     }
 
@@ -99,13 +99,13 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         string route = $"{Collection}/{_reviewId}";
 
         // Act
-        var stale = author.PutAsJsonAsync(route, new UpdateGameSystemReviewRequest { Rating = 1, Text = "Original" });
+        var stale = author.PutAsJsonAsync(route, new UpdateReviewRequest { Rating = 1, Text = "Original" });
         try
         {
             await gate.Arrived;
             using var winner = remove
                 ? await author.DeleteAsync(route)
-                : await author.PutAsJsonAsync(route, new UpdateGameSystemReviewRequest { Rating = 4, Text = "Winner" });
+                : await author.PutAsJsonAsync(route, new UpdateReviewRequest { Rating = 4, Text = "Winner" });
             Assert.Equal(remove ? HttpStatusCode.NoContent : HttpStatusCode.OK, winner.StatusCode);
         }
         finally
@@ -117,7 +117,7 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
         await using var db = Environment.CreateDbContext();
-        var stored = await db.GameSystemReviews.AsNoTracking().SingleOrDefaultAsync();
+        var stored = await db.Reviews.AsNoTracking().SingleOrDefaultAsync();
         if (remove)
             Assert.Null(stored);
         else
@@ -141,8 +141,8 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         // Act
         var write = method switch
         {
-            "POST" => author.PostAsJsonAsync(Collection, new CreateGameSystemReviewRequest { Rating = 3, Text = "New" }),
-            "PUT" => author.PutAsJsonAsync($"{Collection}/{_reviewId}", new UpdateGameSystemReviewRequest { Rating = 5, Text = "New" }),
+            "POST" => author.PostAsJsonAsync(Collection, new CreateReviewRequest { GameSystemId = _system.Id, Rating = 3, Text = "New" }),
+            "PUT" => author.PutAsJsonAsync($"{Collection}/{_reviewId}", new UpdateReviewRequest { Rating = 5, Text = "New" }),
             _ => author.DeleteAsync($"{Collection}/{_reviewId}"),
         };
         try
@@ -162,7 +162,7 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         var parent = await db.GameSystems.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleAsync();
         Assert.NotNull(parent.DeletedAt);
-        var stored = await db.GameSystemReviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleOrDefaultAsync();
+        var stored = await db.Reviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleOrDefaultAsync();
         if (method == "POST")
             Assert.Null(stored);
         else
@@ -181,7 +181,7 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         var gate = PauseFirstReviewWrite();
 
         // Act
-        var write = author.PostAsJsonAsync(Collection, new CreateGameSystemReviewRequest { Rating = 4, Text = "Review" });
+        var write = author.PostAsJsonAsync(Collection, new CreateReviewRequest { GameSystemId = _system.Id, Rating = 4, Text = "Review" });
         try
         {
             await gate.Arrived;
@@ -200,14 +200,14 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         var parent = await db.GameSystems.AsNoTracking().SingleAsync();
         Assert.Equal(("New", "Revised"), (parent.Name, parent.Description));
-        Assert.Equal(parent.Id, (await db.GameSystemReviews.AsNoTracking().SingleAsync()).GameSystemId);
+        Assert.Equal(parent.Id, (await db.Reviews.AsNoTracking().SingleAsync()).GameSystemId);
     }
 
     private AsyncGate PauseFirstReviewWrite()
     {
         var gate = new AsyncGate();
         int armed = 1;
-        _save.BeforeSave = db => db.ChangeTracker.Entries<GameSystemReview>().Any() && Interlocked.Exchange(ref armed, 0) == 1
+        _save.BeforeSave = db => db.ChangeTracker.Entries<Review>().Any() && Interlocked.Exchange(ref armed, 0) == 1
             ? gate.EnterAsync() : Task.CompletedTask;
         return gate;
     }
@@ -218,7 +218,7 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         db.GameSystems.Add(_system);
         if (withReview)
-            db.GameSystemReviews.Add(new GameSystemReview
+            db.Reviews.Add(new Review
             {
                 Id = _reviewId,
                 GameSystemId = _system.Id,

@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Unrolld.Business.Models.Common;
-using Unrolld.Business.Models.GameSystemReview;
+using Unrolld.Business.Models.Review;
 using Unrolld.Data.Entities;
 using Xunit;
 
@@ -17,18 +17,18 @@ public sealed class GameSystemRatingLiveTests : IntegrationTestBase
         using var author = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
         await SeedThresholdPairAsync(actor.Id);
-        string reviews = $"/api/game-systems/{SystemId(1)}/reviews";
+        const string reviews = "/api/reviews";
         await AssertRankingAsync(reader, "AverageRating", [2, 1]);
         await AssertRankingAsync(reader, "RatingCount", [2, 1]);
 
-        using var posted = await author.PostAsJsonAsync(reviews, new CreateGameSystemReviewRequest { Rating = 5, Text = "Posted" });
+        using var posted = await author.PostAsJsonAsync(reviews, new CreateReviewRequest { GameSystemId = SystemId(1), Rating = 5, Text = "Posted" });
         Assert.Equal(HttpStatusCode.Created, posted.StatusCode);
-        var review = await posted.Content.ReadFromJsonAsync<GameSystemReviewResponse>();
+        var review = await posted.Content.ReadFromJsonAsync<ReviewResponse>();
         Assert.NotNull(review);
         await AssertRankingAsync(reader, "AverageRating", [1, 2]);
         await AssertRankingAsync(reader, "RatingCount", [1, 2]);
 
-        using var edited = await author.PutAsJsonAsync($"{reviews}/{review.Id}", new UpdateGameSystemReviewRequest { Rating = 1, Text = "Edited" });
+        using var edited = await author.PutAsJsonAsync($"{reviews}/{review.Id}", new UpdateReviewRequest { Rating = 1, Text = "Edited" });
         Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
         await AssertRankingAsync(reader, "AverageRating", [2, 1]);
         await AssertRankingAsync(reader, "RatingCount", [1, 2]);
@@ -47,7 +47,7 @@ public sealed class GameSystemRatingLiveTests : IntegrationTestBase
         {
             for (int index = 1; index <= 101; index++)
                 db.GameSystems.Add(NewSystem(index));
-            db.GameSystemReviews.Add(NewReview(101, author.Id));
+            db.Reviews.Add(NewReview(101, author.Id));
             await db.SaveChangesAsync();
         }
 
@@ -109,7 +109,7 @@ public sealed class GameSystemRatingLiveTests : IntegrationTestBase
         CreatedAt = DateTime.UnixEpoch,
     };
 
-    private static GameSystemReview NewReview(int number, string authorId) => new()
+    private static Review NewReview(int number, string authorId) => new()
     {
         Id = Guid.NewGuid(),
         GameSystemId = SystemId(number),
@@ -130,7 +130,7 @@ public sealed class GameSystemRatingLiveTests : IntegrationTestBase
     {
         await using var db = Environment.CreateDbContext();
         db.GameSystems.AddRange(NewSystem(1), NewSystem(2));
-        db.GameSystemReviews.Add(NewReview(2, authorId));
+        db.Reviews.Add(NewReview(2, authorId));
         await db.SaveChangesAsync();
     }
 }

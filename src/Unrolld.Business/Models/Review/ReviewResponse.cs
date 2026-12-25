@@ -1,6 +1,6 @@
-namespace Unrolld.Business.Models.GameSystemReview;
+namespace Unrolld.Business.Models.Review;
 
-public class GameSystemReviewResponse
+public class ReviewResponse
 {
     public Guid Id { get; set; }
     public int Rating { get; set; }

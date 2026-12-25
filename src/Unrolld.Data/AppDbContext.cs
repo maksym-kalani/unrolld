@@ -17,7 +17,7 @@ public class AppDbContext : IdentityDbContext<AppUser, IdentityRole, string, Ide
     public DbSet<UserBan> UserBans => Set<UserBan>();
     public DbSet<UserProfileLink> UserProfileLinks => Set<UserProfileLink>();
     public DbSet<UserFavoriteGameSystem> UserFavoriteGameSystems => Set<UserFavoriteGameSystem>();
-    public DbSet<GameSystemReview> GameSystemReviews => Set<GameSystemReview>();
+    public DbSet<Review> Reviews => Set<Review>();
     public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
 
     /// <inheritdoc />

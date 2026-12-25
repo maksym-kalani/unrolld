@@ -1,6 +1,6 @@
 namespace Unrolld.Data.Entities;
 
-public class GameSystemReview
+public class Review
 {
     public Guid Id { get; set; }
     public Guid GameSystemId { get; set; }

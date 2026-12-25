@@ -2,15 +2,15 @@ using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Interfaces;
-using Unrolld.Business.Models.GameSystemReview;
+using Unrolld.Business.Models.Review;
 using Unrolld.Business.Services;
 using Unrolld.Data;
 
 namespace Unrolld.Business.Tests.Services;
 
-public sealed class GameSystemReviewServiceTests
+public sealed class ReviewServiceTests
 {
-    private readonly GameSystemReviewService sut = new(
+    private readonly ReviewService sut = new(
         Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>()), Substitute.For<IAuthContext>());
 
     public static TheoryData<int, string?> InvalidFields => new()
@@ -28,10 +28,10 @@ public sealed class GameSystemReviewServiceTests
     public async Task CreateAsync_OnInvalidFields_RejectsBeforeStorage(int rating, string? text)
     {
         // Arrange
-        var request = new CreateGameSystemReviewRequest { Rating = rating, Text = text! };
+        var request = new CreateReviewRequest { GameSystemId = Guid.NewGuid(), Rating = rating, Text = text! };
 
         // Act & Assert
-        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.CreateAsync(Guid.Empty, request));
+        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.CreateAsync(request));
     }
 
     [Theory]
@@ -39,9 +39,9 @@ public sealed class GameSystemReviewServiceTests
     public async Task UpdateAsync_OnInvalidFields_RejectsBeforeStorage(int rating, string? text)
     {
         // Arrange
-        var request = new UpdateGameSystemReviewRequest { Rating = rating, Text = text! };
+        var request = new UpdateReviewRequest { Rating = rating, Text = text! };
 
         // Act & Assert
-        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.UpdateAsync(Guid.Empty, Guid.Empty, request));
+        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.UpdateAsync(Guid.Empty, request));
     }
 }

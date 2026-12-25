@@ -84,7 +84,7 @@ public sealed class GameSystemRatingSortTests : IntegrationTestBase
             db.GameSystems.Add(new GameSystem { Id = id, Name = name, CreatedAt = DateTime.UnixEpoch, DeletedAt = deletedAt });
             for (int index = 0; index < ratings.Length; index++)
             {
-                db.GameSystemReviews.Add(new GameSystemReview
+                db.Reviews.Add(new Review
                 {
                     Id = Guid.NewGuid(),
                     GameSystemId = id,

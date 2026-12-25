@@ -14,7 +14,7 @@ The catalog list and detail reads return `GameSystemResponse`. The game system c
 The staff recovery list uses `GameSystemRecoveryResponse` for `State=Deleted` and `State=All`.
 It includes `deleted_at`. The normal active list does not include this field.
 
-[GameSystemReviewService](../../src/Unrolld.Business/Services/GameSystemReviewService.cs) saves review changes before it returns success.
+[ReviewService](../../src/Unrolld.Business/Services/ReviewService.cs) saves review changes before it returns success.
 Review deletion removes the row. Account deletion and game system soft deletion keep review rows.
 The summary uses these rows without a separate store.
 
@@ -125,7 +125,7 @@ Application rollback removes the summary field and rejects the new sort keys. It
 ## Requirements coverage and verification
 
 These are planned checks. Use [SDD 0013](0013-unit-test-policy.md) for mapper tests and [SDD 0014](0014-integration-test-policy.md) for PostgreSQL HTTP tests.
-Reuse setup from [DiscoveryTests](../../tests/Unrolld.IntegrationTests/GameSystems/DiscoveryTests.cs) and [GameSystemReviewTests](../../tests/Unrolld.IntegrationTests/GameSystems/GameSystemReviewTests.cs).
+Reuse setup from [DiscoveryTests](../../tests/Unrolld.IntegrationTests/GameSystems/DiscoveryTests.cs) and [ReviewTests](../../tests/Unrolld.IntegrationTests/GameSystems/ReviewTests.cs).
 
 | PRD criterion | Design section | Planned verification |
 |---|---|---|

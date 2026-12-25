@@ -4,10 +4,10 @@ using Unrolld.Data.Entities;
 
 namespace Unrolld.Data.Configurations;
 
-public class GameSystemReviewConfiguration : IEntityTypeConfiguration<GameSystemReview>
+public class ReviewConfiguration : IEntityTypeConfiguration<Review>
 {
     /// <inheritdoc />
-    public void Configure(EntityTypeBuilder<GameSystemReview> builder)
+    public void Configure(EntityTypeBuilder<Review> builder)
     {
         builder.HasKey(review => review.Id);
         builder.HasQueryFilter(SoftDeleteConfiguration.FilterName, review => review.GameSystem.DeletedAt == null);

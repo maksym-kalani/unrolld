@@ -2,10 +2,13 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using Unrolld.Business.Models.Common;
 
-namespace Unrolld.Business.Models.GameSystemReview;
+namespace Unrolld.Business.Models.Review;
 
-public class UpdateGameSystemReviewRequest
+public class CreateReviewRequest
 {
+    [Required]
+    public Guid? GameSystemId { get; set; }
+
     [Range(1, 5)]
     [JsonNumberHandling(JsonNumberHandling.Strict)]
     public int Rating { get; set; }

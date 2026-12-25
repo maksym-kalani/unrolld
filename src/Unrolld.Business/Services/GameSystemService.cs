@@ -174,9 +174,9 @@ public class GameSystemService(AppDbContext context, IAuthContext authContext, I
     private Expression<Func<GameSystem, GameSystemRatingProjection>> RatingProjection() => g => new GameSystemRatingProjection
     {
         Entity = g,
-        RatingCount = g.DeletedAt == null ? context.GameSystemReviews.LongCount(r => r.GameSystemId == g.Id) : 0,
-        AverageRating = g.DeletedAt == null && context.GameSystemReviews.Any(r => r.GameSystemId == g.Id)
-            ? (decimal?)Math.Round(context.GameSystemReviews
+        RatingCount = g.DeletedAt == null ? context.Reviews.LongCount(r => r.GameSystemId == g.Id) : 0,
+        AverageRating = g.DeletedAt == null && context.Reviews.Any(r => r.GameSystemId == g.Id)
+            ? (decimal?)Math.Round(context.Reviews
                 .Where(r => r.GameSystemId == g.Id)
                 .Average(r => (decimal)r.Rating), 1)
             : null,

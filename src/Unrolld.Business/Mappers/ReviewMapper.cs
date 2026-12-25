@@ -1,11 +1,11 @@
-using Unrolld.Business.Models.GameSystemReview;
+using Unrolld.Business.Models.Review;
 using Unrolld.Data.Entities;
 
 namespace Unrolld.Business.Mappers;
 
-public static class GameSystemReviewMapper
+public static class ReviewMapper
 {
-    public static GameSystemReviewResponse ToResponse(this GameSystemReview review) => new()
+    public static ReviewResponse ToResponse(this Review review) => new()
     {
         Id = review.Id,
         Rating = review.Rating,

@@ -72,7 +72,7 @@ public sealed class GameSystemRatingQueryEdgeTests : IntegrationTestBase
 
     private static bool IsCatalogRead(string sql) => sql.Contains("\"GameSystems\"", StringComparison.Ordinal);
 
-    private static bool ReadsReviews(string sql) => sql.Contains("\"GameSystemReviews\"", StringComparison.Ordinal);
+    private static bool ReadsReviews(string sql) => sql.Contains("\"Reviews\"", StringComparison.Ordinal);
 
     private async Task<Guid> SeedAsync(int count)
     {
@@ -83,7 +83,7 @@ public sealed class GameSystemRatingQueryEdgeTests : IntegrationTestBase
         {
             var system = new GameSystem { Id = index == 0 ? id : Guid.NewGuid(), Name = $"Rated {index}", CreatedAt = DateTime.UnixEpoch };
             db.GameSystems.Add(system);
-            db.GameSystemReviews.Add(new GameSystemReview
+            db.Reviews.Add(new Review
             {
                 Id = Guid.NewGuid(),
                 GameSystemId = system.Id,
