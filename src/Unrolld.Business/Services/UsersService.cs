@@ -19,21 +19,21 @@ namespace Unrolld.Business.Services;
 
 public class UsersService(
     AppDbContext dbContext,
-    UserManager<AppUser> userManager,
+    UserManager<User> userManager,
     IAuthContext authContext,
     IStoredFileService files,
     ILogger<UsersService> logger) : IUsersService
 {
-    private static readonly SortMap<AppUser> DirectorySortMap =
-        new SortMap<AppUser>(nameof(AppUser.UserName), SortDirection.Asc, u => u.Id)
-            .Add(nameof(AppUser.UserName), u => u.UserName!)
-            .Add(nameof(AppUser.CreatedAt), u => u.CreatedAt);
+    private static readonly SortMap<User> DirectorySortMap =
+        new SortMap<User>(nameof(User.UserName), SortDirection.Asc, u => u.Id)
+            .Add(nameof(User.UserName), u => u.UserName!)
+            .Add(nameof(User.CreatedAt), u => u.CreatedAt);
 
-    private static readonly SortMap<AppUser> StaffSortMap =
-        new SortMap<AppUser>(nameof(AppUser.UserName), SortDirection.Asc, u => u.Id)
-            .Add(nameof(AppUser.UserName), u => u.UserName!)
-            .Add(nameof(AppUser.Email), u => u.Email!)
-            .Add(nameof(AppUser.CreatedAt), u => u.CreatedAt);
+    private static readonly SortMap<User> StaffSortMap =
+        new SortMap<User>(nameof(User.UserName), SortDirection.Asc, u => u.Id)
+            .Add(nameof(User.UserName), u => u.UserName!)
+            .Add(nameof(User.Email), u => u.Email!)
+            .Add(nameof(User.CreatedAt), u => u.CreatedAt);
 
     /// <inheritdoc />
     public async Task<PagedResponse<UserResponse>> QueryAsync(UserQueryRequest request, CancellationToken ct = default)
@@ -88,11 +88,11 @@ public class UsersService(
             ? query.Where(u => u.DeletedAt != null)
             : query.Where(u => u.DeletedAt == null);
 
-        SortMap<AppUser> map = request.IsDeleted == true && string.Equals(request.SortBy, nameof(AppUser.Email), StringComparison.OrdinalIgnoreCase)
-            ? new SortMap<AppUser>(nameof(AppUser.UserName), SortDirection.Asc, u => u.Id).Add(nameof(AppUser.Email), _ => string.Empty)
+        SortMap<User> map = request.IsDeleted == true && string.Equals(request.SortBy, nameof(User.Email), StringComparison.OrdinalIgnoreCase)
+            ? new SortMap<User>(nameof(User.UserName), SortDirection.Asc, u => u.Id).Add(nameof(User.Email), _ => string.Empty)
             : StaffSortMap;
         var page = await query.ToPagedResponseAsync(request, map,
-            u => new AppUser
+            u => new User
             {
                 Id = u.Id,
                 UserName = u.UserName,
@@ -135,7 +135,7 @@ public class UsersService(
         var now = DateTime.UtcNow;
         var user = await dbContext.VisibleDirectoryUsers(now).AsNoTracking().AsSplitQuery()
             .Where(account => account.Id == id)
-            .Select(account => new AppUser
+            .Select(account => new User
             {
                 Id = account.Id,
                 UserName = account.UserName,
@@ -146,12 +146,12 @@ public class UsersService(
                     Role = new IdentityRole { Name = role.Role.Name },
                 }).ToList(),
                 ProfileLinks = account.ProfileLinks,
-                FavoriteGameSystems = account.FavoriteGameSystems
-                    .OrderByDescending(favorite => favorite.AddedAt).ThenBy(favorite => favorite.GameSystemId)
-                    .Select(favorite => new UserFavoriteGameSystem
+                FavoriteGames = account.FavoriteGames
+                    .OrderByDescending(favorite => favorite.AddedAt).ThenBy(favorite => favorite.GameId)
+                    .Select(favorite => new UserFavoriteGame
                     {
-                        GameSystemId = favorite.GameSystemId,
-                        GameSystem = new GameSystem { Name = favorite.GameSystem.Name, LogoId = favorite.GameSystem.LogoId },
+                        GameId = favorite.GameId,
+                        Game = new Game { Name = favorite.Game.Name, LogoId = favorite.Game.LogoId },
                     }).ToList(),
             }).SingleOrDefaultAsync(ct);
         return user?.ToProfileResponse();
@@ -228,17 +228,17 @@ public class UsersService(
     }
 
     /// <inheritdoc />
-    public Task AddFavoriteGameSystemAsync(AddUserFavoriteGameSystemRequest request, CancellationToken ct = default)
+    public Task AddFavoriteGameAsync(AddUserFavoriteGameRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
-        return ChangeFavoriteGameSystemAsync(request.GameSystemId!.Value, add: true, ct);
+        return ChangeFavoriteGameAsync(request.GameId!.Value, add: true, ct);
     }
 
     /// <inheritdoc />
-    public Task RemoveFavoriteGameSystemAsync(Guid gameSystemId, CancellationToken ct = default) =>
-        ChangeFavoriteGameSystemAsync(gameSystemId, add: false, ct);
+    public Task RemoveFavoriteGameAsync(Guid gameId, CancellationToken ct = default) =>
+        ChangeFavoriteGameAsync(gameId, add: false, ct);
 
-    private async Task ChangeFavoriteGameSystemAsync(Guid gameSystemId, bool add, CancellationToken ct)
+    private async Task ChangeFavoriteGameAsync(Guid gameId, bool add, CancellationToken ct)
     {
         if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireUser))
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
@@ -269,22 +269,22 @@ public class UsersService(
                 continue;
             }
 
-            await GameSystemTrackingHelper.TrackForWriteAsync(dbContext, gameSystemId, ct);
+            await GameTrackingHelper.TrackForWriteAsync(dbContext, gameId, ct);
             if (add)
             {
-                dbContext.UserFavoriteGameSystems.Add(new UserFavoriteGameSystem
+                dbContext.UserFavoriteGames.Add(new UserFavoriteGame
                 {
                     UserId = userId,
-                    GameSystemId = gameSystemId,
+                    GameId = gameId,
                     AddedAt = DateTime.UtcNow,
                 });
             }
             else
             {
-                var favorite = await dbContext.UserFavoriteGameSystems.SingleOrDefaultAsync(
-                    favorite => favorite.UserId == userId && favorite.GameSystemId == gameSystemId, ct)
-                    ?? throw new NotFoundException(StringConstants.FavoriteGameSystemNotFound);
-                dbContext.UserFavoriteGameSystems.Remove(favorite);
+                var favorite = await dbContext.UserFavoriteGames.SingleOrDefaultAsync(
+                    favorite => favorite.UserId == userId && favorite.GameId == gameId, ct)
+                    ?? throw new NotFoundException(StringConstants.FavoriteGameNotFound);
+                dbContext.UserFavoriteGames.Remove(favorite);
             }
 
             await dbContext.SaveChangesAsync(ct);
@@ -296,7 +296,7 @@ public class UsersService(
     }
 
     private static bool IsProtectedSort(string? sortBy) =>
-        string.Equals(sortBy, nameof(AppUser.Email), StringComparison.OrdinalIgnoreCase)
+        string.Equals(sortBy, nameof(User.Email), StringComparison.OrdinalIgnoreCase)
         || string.Equals(sortBy, "Role", StringComparison.OrdinalIgnoreCase)
         || string.Equals(sortBy, "Roles", StringComparison.OrdinalIgnoreCase)
         || string.Equals(sortBy, "IsBanned", StringComparison.OrdinalIgnoreCase)
@@ -354,7 +354,7 @@ public class UsersService(
         files.CleanUpBlob(picture.BlobKey, picture.Id);
     }
 
-    private async Task<AppUser> LockProfilePictureAsync(string accountId, CancellationToken ct)
+    private async Task<User> LockProfilePictureAsync(string accountId, CancellationToken ct)
     {
         var account = await dbContext.Users.SingleOrDefaultAsync(x => x.Id == accountId && x.DeletedAt == null, ct)
             ?? throw new NotFoundException(StringConstants.AccountNotFound);
@@ -363,7 +363,7 @@ public class UsersService(
         return account;
     }
 
-    private async Task<StoredFile?> RetireProfilePictureAsync(AppUser account, CancellationToken ct)
+    private async Task<StoredFile?> RetireProfilePictureAsync(User account, CancellationToken ct)
     {
         if (account.ProfilePictureId is not { } pictureId)
             return null;
@@ -410,7 +410,7 @@ public class UsersService(
         await EnsureSucceededAsync(await userManager.UpdateAsync(user));
 
         await dbContext.UserProfileLinks.Where(link => link.UserId == user.Id).ExecuteDeleteAsync(ct);
-        await dbContext.UserFavoriteGameSystems.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+        await dbContext.UserFavoriteGames.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
             .Where(favorite => favorite.UserId == user.Id).ExecuteDeleteAsync(ct);
         await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id, ct);
         var picture = await RetireProfilePictureAsync(user, ct);

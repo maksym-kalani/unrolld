@@ -6,13 +6,13 @@ namespace Unrolld.Business.Mappers;
 internal static class StoredFileMapper
 {
     public static StoredFile ToEntity(this StoredFileContent content, StoredFileKind kind, string uploaderId,
-        Guid? gameSystemId = null)
+        Guid? gameId = null)
     {
         var file = new StoredFile
         {
             Id = Guid.NewGuid(),
             Kind = kind,
-            GameSystemId = gameSystemId,
+            GameId = gameId,
             CreatedAt = DateTime.UtcNow,
         };
         file.ApplyContent(content, uploaderId);

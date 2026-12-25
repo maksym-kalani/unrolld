@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Helpers;
-using Unrolld.Business.Models.GameSystem;
+using Unrolld.Business.Models.Game;
 using Unrolld.Business.Models.Users;
 
 namespace Unrolld.Business.Tests.Helpers;
@@ -121,7 +121,7 @@ public sealed class RequestValidationHelperTests
     public void Validate_OnParentAsObjectWithInvalidLaterLink_RejectsRequest()
     {
         // Arrange
-        object request = new CreateGameSystemRequest
+        object request = new CreateGameRequest
         {
             Name = "System",
             Links =
@@ -139,7 +139,7 @@ public sealed class RequestValidationHelperTests
     public void Validate_OnParentAsObjectWithInvalidLaterUpdateLink_RejectsRequest()
     {
         // Arrange
-        object request = new UpdateGameSystemRequest
+        object request = new UpdateGameRequest
         {
             Name = "System",
             Links =
@@ -156,15 +156,15 @@ public sealed class RequestValidationHelperTests
     [Fact]
     public void Validate_OnNullOrEmptyLinkCollection_AcceptsValue()
     {
-        RequestValidationHelper.Validate((IReadOnlyList<GameSystemLinkRequest?>?)null);
-        RequestValidationHelper.Validate(Array.Empty<GameSystemLinkRequest?>());
+        RequestValidationHelper.Validate((IReadOnlyList<GameLinkRequest?>?)null);
+        RequestValidationHelper.Validate(Array.Empty<GameLinkRequest?>());
     }
 
     [Fact]
     public void Validate_OnNullOrInvalidLaterLink_RejectsCollection()
     {
-        IReadOnlyList<GameSystemLinkRequest?> nullChild = [new() { Name = "Valid", Url = "https://example.test" }, null];
-        IReadOnlyList<GameSystemLinkRequest?> invalidLaterChild =
+        IReadOnlyList<GameLinkRequest?> nullChild = [new() { Name = "Valid", Url = "https://example.test" }, null];
+        IReadOnlyList<GameLinkRequest?> invalidLaterChild =
         [
             new() { Name = "Valid", Url = "https://example.test" },
             new() { Name = "Invalid", Url = "/relative" },

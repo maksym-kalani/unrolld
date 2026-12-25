@@ -10,11 +10,13 @@
 
 ## Context and constraints
 
+[SDD 0024](0024-game-system-review-filters.md) updates the routes, request contracts, and code and database names. This document records the original design.
+
 Each review belongs to one game system and one author. It contains a rating and text.
 The API supports a list, creation, full replacement of editable fields, and permanent removal.
 It adds no detail GET, global feed, rating summary, author lookup, or review recovery action.
 
-[GameSystemService](../../src/Unrolld.Business/Services/GameSystemService.cs) already supports soft deletion and restoration.
+[GameService](../../src/Unrolld.Business/Services/GameService.cs) already supports soft deletion and restoration.
 [AppDbContext](../../src/Unrolld.Data/AppDbContext.cs) has no review entity at the inspected revision.
 The earlier `feat/game-system-reviews` branch at `9ea9316` is not the baseline. Its combined create and update action would overwrite duplicate posts.
 
@@ -39,7 +41,7 @@ The earlier `feat/game-system-reviews` branch at `9ea9316` is not the baseline. 
 | `Unrolld.Business` | Add scoped `IGameSystemReviewService` and `GameSystemReviewService` through `AddBusiness()`. Use `AppDbContext`, `IAuthContext`, request DTOs, and an explicit response mapper. |
 | `Unrolld.Api` | Add `GameSystemReviewsController`. Bind route, query, and body values. Apply the named policy and select HTTP results. |
 
-Follow the [catalog controller](../../src/Unrolld.Api/Controllers/GameSystemsController.cs) for action results and cancellation tokens.
+Follow the [catalog controller](../../src/Unrolld.Api/Controllers/GamesController.cs) for action results and cancellation tokens.
 Pass cancellation to each database operation. Do not log review text in service messages.
 
 ### Review storage
@@ -48,7 +50,7 @@ Pass cancellation to each database operation. Do not log review text in service 
 |---|---|
 | `Id` | Service-generated `Guid` primary key. Each new post gets a new ID. |
 | `GameSystemId` | Required `Guid` foreign key to `GameSystem.Id`. |
-| `AuthorId` | Required string foreign key to `AppUser.Id`. Get the ID from the authenticated account. |
+| `AuthorId` | Required string foreign key to `User.Id`. Get the ID from the authenticated account. |
 | `Rating` | Required integer. Validate the range 1–5 before saving. |
 | `Text` | Required string with maximum length 2,000. Preserve valid input, including spaces. |
 | `CreatedAt` | Required UTC `DateTime`. Set once at creation. |
@@ -197,7 +199,7 @@ Check committed state with a fresh context after successful and denied writes.
 | US-0008-AC-12 | Visibility and writes. | Restore the parent. Compare review IDs, author IDs, ratings, text, and original posting times with the prior list. |
 | US-0008-AC-13 | List query. | Check both directions for both fields, equal keys across pages, invalid sorts, and the default with no field. |
 
-Use the gates in [ConcurrentCatalogTests](../../tests/Unrolld.IntegrationTests/GameSystems/ConcurrentCatalogTests.cs) to control overlapping requests.
+Use the gates in [ConcurrentCatalogTests](../../tests/Unrolld.IntegrationTests/Games/ConcurrentCatalogTests.cs) to control overlapping requests.
 Check the migration from the preceding schema. Verify that the parent check never overwrites a concurrent catalog edit.
 
 ## Open questions and risks

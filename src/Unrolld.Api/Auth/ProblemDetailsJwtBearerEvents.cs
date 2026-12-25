@@ -8,7 +8,7 @@ using Unrolld.Data.Entities;
 
 namespace Unrolld.Api.Auth;
 
-public class ProblemDetailsJwtBearerEvents(UserManager<AppUser> userManager) : JwtBearerEvents
+public class ProblemDetailsJwtBearerEvents(UserManager<User> userManager) : JwtBearerEvents
 {
     /// <inheritdoc />
     public override async Task TokenValidated(TokenValidatedContext context)

@@ -34,7 +34,7 @@ The current transaction does not establish coordination with other account trans
 
 | Decision | Rationale and trade-offs | User-confirmed answer or explicitly adopted source |
 |---|---|---|
-| Keep `AppUser.Id` and all internal account references in retained records. | Foreign keys stay valid without a replacement account. The ID can still link records internally. | [PRD 0006, rules 8 and 12–14](../prd/0006-user-deletion.md#business-rules). |
+| Keep `User.Id` and all internal account references in retained records. | Foreign keys stay valid without a replacement account. The ID can still link records internally. | [PRD 0006, rules 8 and 12–14](../prd/0006-user-deletion.md#business-rules). |
 | Keep visible IDs and assign a unique username at deletion. | Readers can still link records by ID. The replacement does not contain former profile details. | PRD 0006, AC-04 and AC-07–08. |
 | Use eight random lowercase letters or digits. Allow three attempts. | The unique index prevents duplicate names even when requests overlap. | The user selected the suffix and retry limit. |
 | Clear email after the last Identity operation. | Identity requires an email during validation. Active account validation stays unchanged. | The user selected a final tracked write in the deletion transaction. |
@@ -49,7 +49,7 @@ The current transaction does not establish coordination with other account trans
 
 ### Deletion inventory and invariants
 
-Keep the `AppUser` row and its original `Id`. Set `DeletedAt` to the UTC deletion time.
+Keep the `User` row and its original `Id`. Set `DeletedAt` to the UTC deletion time.
 Do not delete the row, reassign its resources, or clear participant foreign keys.
 A missing row identifies an unknown account. A non-null `DeletedAt` identifies an account that the product already deleted.
 
@@ -57,7 +57,7 @@ A missing row identifies an unknown account. A non-null `DeletedAt` identifies a
 |---|---|---|
 | Account fields | Keep the original ID. Assign a unique replacement username. | Remove personal values, normalized copies, external identity links, and copied personal data. |
 | Profile links | No profile links remain after deletion. | Remove `UserProfileLink` rows in the account deletion transaction after the account write acquires its lock. |
-| Profile favorites | No favorites remain, including favorites for soft-deleted game systems. | Remove `UserFavoriteGameSystem` rows in the same transaction after the account write acquires its lock. See [SDD 0022](0022-profile-favorite-games.md#validation-and-writes). |
+| Profile favorites | No favorites remain, including favorites for soft-deleted game systems. | Remove `UserFavoriteGame` rows in the same transaction after the account write acquires its lock. See [SDD 0022](0022-profile-favorite-games.md#validation-and-writes). |
 | Credentials and recovery material | No usable password, authenticator key, recovery code, external login, or Identity credential remains. | Inventory claims, logins, tokens, key material, credential stores, and indirect identity references. |
 | Refresh records and security state | No refresh credential permits access. | Check active, expired, rotated, and revoked records for credentials and copied PII. |
 | Reviews and other resources | Internal author, owner, and other account references stay unchanged. Visibility rules still apply. | Check each relationship, including reviews on hidden game systems. |
@@ -65,7 +65,7 @@ A missing row identifies an unknown account. A non-null `DeletedAt` identifies a
 | Retained content | Do not inspect or edit resource content for embedded PII. | Separate account-attribution metadata from review text, reasons, descriptions, and other retained content. |
 | Logs and backups | No deletion or retention promise is invented by this operation. | Record separate operational work; apply shared secret-safe logging requirements to new requests. |
 
-[AppUser](../../src/Unrolld.Data/Entities/AppUser.cs) inherits Identity fields.
+[User](../../src/Unrolld.Data/Entities/User.cs) inherits Identity fields.
 [AppDbContext](../../src/Unrolld.Data/AppDbContext.cs) includes claims, logins, tokens, roles, refresh tokens, and bans.
 These are known inventory inputs, not a complete schema inventory or proof of cleanup.
 Reviews are retained target resources even though the current context has no review entity.

@@ -49,7 +49,8 @@ Response mapping uses an explicit mapper. Operation logs must not contain secret
 
 ### Identity and refresh records
 
-`AppUser` remains an Identity account with string identifiers, `CreatedAt`, and `DeletedAt`.
+`User` remains an Identity account with string identifiers, `CreatedAt`, and `DeletedAt`.
+Identity still maps this entity to `AspNetUsers`.
 Its security stamp controls account-wide access revocation.
 Its EF concurrency state orders conflicting writes; a concurrency revision is not an access-token revocation stamp.
 Role assignment can advance concurrency state without invalidating issued access claims.
@@ -282,7 +283,7 @@ The following facts describe inspected source at the recorded revision, not the 
 | `AuthService`, lines 249–319; [JwtSettings](../../src/Unrolld.Business/Configuration/JwtSettings.cs). | JWT issuance reads current roles. Refresh secrets are hashed. Issuance still implements the five-record cap. |
 | [Identity settings](../../src/Unrolld.Data/ServiceCollectionExtensions.cs), lines 20–38. | Configures minimum strength, five failures, 15-minute lockout, and one-hour reset lifetime. No shared 128-character maximum exists. |
 | [Auth request models](../../src/Unrolld.Business/Models/Auth/RegisterRequest.cs); related login, reset, change, and recovery models. | Registration/login lack the common password maximum. Email requests lack the mapped 256-character maximum. |
-| [Model snapshot](../../src/Unrolld.Data/Migrations/AppDbContextModelSnapshot.cs), `AppUser` mapping. | Username is unique. Normalized email is not unique. Account `ConcurrencyStamp` is mapped, without complete coordinated-path evidence. |
+| [Model snapshot](../../src/Unrolld.Data/Migrations/AppDbContextModelSnapshot.cs), `User` mapping. | Username is unique. Normalized email is not unique. Account `ConcurrencyStamp` is mapped, without complete coordinated-path evidence. |
 | [RefreshTokenConfiguration](../../src/Unrolld.Data/Configurations/RefreshTokenConfiguration.cs); [RefreshTokenOps](../../src/Unrolld.Business/Services/RefreshTokenOps.cs). | Hash index is unique. Bulk revocation updates active refresh rows only. No explicit shared concurrency protocol exists. |
 | [Bearer events](../../src/Unrolld.Api/Auth/ProblemDetailsJwtBearerEvents.cs), lines 13–30. | Compares account stamps, without independent ban/deletion checks. |
 | [ConsoleNotificationService](../../src/Unrolld.Business/Services/ConsoleNotificationService.cs); [business registration](../../src/Unrolld.Business/ServiceCollectionExtensions.cs). | The notifier writes structured email and token fields. The Production formatter masks them. The notifier does not deliver email. |

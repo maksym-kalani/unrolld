@@ -72,12 +72,12 @@ Keep the nullable string `Id` on the ordinary request and add it to the staff re
 Keep an omitted ID as `null`. Preserve supplied blank text through query binding.
 Use the existing [ID validation helper](../../src/Unrolld.Business/Helpers/RequestValidationHelper.cs) to reject empty text, whitespace-only text, and NUL.
 Do not trim, change case, or parse a valid ID.
-Apply an EF Core equality predicate on `AppUser.Id` before counting and selecting a page.
+Apply an EF Core equality predicate on `User.Id` before counting and selecting a page.
 Do not use a separate account lookup. The account must meet the same visibility rules and other filters as any list result.
 
 ### Deleted entries and attribution
 
-[SDD 0007](0007-user-deletion.md#deletion-inventory-and-invariants) retains `AppUser.Id` and assigns a unique replacement username.
+[SDD 0007](0007-user-deletion.md#deletion-inventory-and-invariants) retains `User.Id` and assigns a unique replacement username.
 Use the original ID and the stored replacement username. Do not generate a new name on read.
 A deleted staff item contains exactly `Id`, `UserName`, `CreatedAt`, `IsBanned`, and `IsDeleted`.
 Omit `Email` and `Roles` from JSON for these items. Do not serialize placeholders or add an email snapshot.

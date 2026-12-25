@@ -400,7 +400,7 @@ public sealed class DirectoryTests : IntegrationTestBase
     {
         // Arrange
         string marker = Guid.NewGuid().ToString("N");
-        var rows = new List<AppUser>();
+        var rows = new List<User>();
         foreach (string suffix in new[] { "a", "b", "c" })
         {
             var actor = await Environment.CreateActorAsync("User");
@@ -418,7 +418,7 @@ public sealed class DirectoryTests : IntegrationTestBase
             rows.Add(await arrange.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id));
         }
         using var client = await Environment.CreateAuthenticatedClientAsync("Admin");
-        Func<AppUser, object> key = field.ToLowerInvariant() switch { "email" => x => x.Email!, "createdat" => x => x.CreatedAt, _ => x => x.UserName! };
+        Func<User, object> key = field.ToLowerInvariant() switch { "email" => x => x.Email!, "createdat" => x => x.CreatedAt, _ => x => x.UserName! };
         bool desc = field.Length > 0 && direction == "Desc";
         var expected = (desc ? rows.OrderByDescending(key) : rows.OrderBy(key)).ThenBy(x => x.Id, StringComparer.Ordinal);
         string query = $"Search={marker}&SortBy={field}&SortDirection={direction}&PageSize=2";

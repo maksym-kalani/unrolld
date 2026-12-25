@@ -4,7 +4,7 @@ public class StoredFile
 {
     public Guid Id { get; set; }
     public StoredFileKind Kind { get; set; }
-    public Guid? GameSystemId { get; set; }
+    public Guid? GameId { get; set; }
     public string UploaderId { get; set; } = default!;
     public Guid BlobKey { get; set; }
     public string FileName { get; set; } = default!;

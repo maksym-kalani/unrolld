@@ -11,7 +11,7 @@
 ## Context and constraints
 
 The [solution](../../Unrolld.sln) has three application projects and two test projects. All five target .NET 10.
-The C# code uses [C# 14 extension blocks](../../src/Unrolld.Api/Extensions/DeveloperStubUiExtensions.cs).
+The C# code uses [C# 14 extension blocks](../../src/Unrolld.Api/Extensions/WebApplicationExtensions.cs).
 [AGENTS.md](../../AGENTS.md#git-conventions) requires `dotnet format Unrolld.sln` before each commit.
 The inspected revision has no shared analyzer configuration and no CI workflow.
 

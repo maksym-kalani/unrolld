@@ -59,11 +59,11 @@ public sealed class ApiControlsTests : IntegrationTestBase
         // Arrange
         using var client = await Environment.CreateAuthenticatedClientAsync("User");
         const string Marker = "injected-safe-diagnostic-marker";
-        _query.BeforeRead = sql => sql.Contains("\"GameSystems\"", StringComparison.Ordinal)
+        _query.BeforeRead = sql => sql.Contains("\"Games\"", StringComparison.Ordinal)
             ? throw new InvalidOperationException(Marker, new IOException("inner-diagnostic-marker")) : Task.CompletedTask;
 
         // Act
-        using var response = await client.GetAsync("/api/game-systems");
+        using var response = await client.GetAsync("/api/games");
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.InternalServerError);
@@ -75,7 +75,7 @@ public sealed class ApiControlsTests : IntegrationTestBase
         Assert.IsType<IOException>(logged.Exception!.InnerException);
         Assert.NotNull(logged.Exception.StackTrace);
         await using var db = Environment.CreateDbContext();
-        Assert.Empty(await db.GameSystems.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.Games.AsNoTracking().ToListAsync());
     }
 
     [Fact]
@@ -212,7 +212,7 @@ public sealed class SigningSettingsTests : IntegrationTestBase
         using var client = Environment.CreateBearerClient(auth);
 
         // Act
-        using var response = await client.GetAsync("/api/game-systems");
+        using var response = await client.GetAsync("/api/games");
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Unauthorized);
@@ -247,7 +247,7 @@ public sealed class SigningSettingsTests : IntegrationTestBase
         }
         await Environment.RestartAsync();
         using var client = await Environment.CreateAuthenticatedClientAsync("User");
-        using var response = await client.GetAsync("/api/game-systems");
+        using var response = await client.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 }

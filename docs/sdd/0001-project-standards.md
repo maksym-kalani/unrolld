@@ -136,7 +136,7 @@ These requirements do not introduce a session table, `sid`, external session cac
 
 - Each service implements its own `I<Name>Service` interface. Service names use `<Name>Service`.
 - Primary constructors inject dependencies.
-- Use `UserManager<AppUser>.FindByIdAsync` to look up an account by ID. Use EF Core for account lists and filters.
+- Use `UserManager<User>.FindByIdAsync` to look up an account by ID. Use EF Core for account lists and filters.
 - Business failures use typed exceptions. Normal absent-result cases can return null or false where the contract defines that behavior.
 - Structured operation messages use placeholders, not string interpolation. Do not add passwords or tokens to operation messages.
 - [API infrastructure](0010-api-infrastructure.md#request-logging) defines HTTP logging and Production console masking. Administrative audit remains separate.

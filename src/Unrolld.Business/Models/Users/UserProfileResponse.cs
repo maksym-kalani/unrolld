@@ -8,5 +8,5 @@ public sealed class UserProfileResponse
     public IReadOnlyList<string> Roles { get; set; } = [];
     public Guid? ProfilePictureId { get; set; }
     public IReadOnlyList<UserProfileLinkResponse> Links { get; set; } = [];
-    public IReadOnlyList<UserFavoriteGameSystemResponse> Favorites { get; set; } = [];
+    public IReadOnlyList<UserFavoriteGameResponse> Favorites { get; set; } = [];
 }

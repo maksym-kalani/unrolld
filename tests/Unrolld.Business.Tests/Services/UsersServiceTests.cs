@@ -15,8 +15,8 @@ namespace Unrolld.Business.Tests.Services;
 
 public sealed class UsersServiceTests
 {
-    private readonly UserManager<AppUser> userManager = Substitute.For<UserManager<AppUser>>(
-        Substitute.For<IUserStore<AppUser>>(), null, null, null, null, null, null, null, null);
+    private readonly UserManager<User> userManager = Substitute.For<UserManager<User>>(
+        Substitute.For<IUserStore<User>>(), null, null, null, null, null, null, null, null);
     private readonly IAuthContext authContext = Substitute.For<IAuthContext>();
     private readonly UsersService sut;
 
@@ -137,7 +137,7 @@ public sealed class UsersServiceTests
     {
         // Arrange
         authContext.UserId.Returns("actor");
-        userManager.FindByIdAsync("target").Returns((AppUser?)null);
+        userManager.FindByIdAsync("target").Returns((User?)null);
 
         // Act & Assert
         await Assert.ThrowsAsync<NotFoundException>(() => sut.DeleteAsync("target"));
@@ -148,7 +148,7 @@ public sealed class UsersServiceTests
     {
         // Arrange
         authContext.UserId.Returns("actor");
-        userManager.FindByIdAsync("target").Returns(new AppUser { Id = "target", DeletedAt = DateTime.UnixEpoch });
+        userManager.FindByIdAsync("target").Returns(new User { Id = "target", DeletedAt = DateTime.UnixEpoch });
 
         // Act
         var error = await Assert.ThrowsAsync<ConflictException>(() => sut.DeleteAsync("target"));

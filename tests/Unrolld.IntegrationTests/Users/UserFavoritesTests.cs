@@ -24,7 +24,7 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         var owner = await Environment.CreateActorAsync("User", "Moderator");
         using var ownerClient = Environment.CreateBearerClient(await Environment.LoginAsync(owner));
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
-        var games = Enumerable.Range(1, 21).Select(index => new GameSystem
+        var games = Enumerable.Range(1, 21).Select(index => new Game
         {
             Id = new Guid(index, 0, 0, new byte[8]),
             Name = "Original",
@@ -33,11 +33,11 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         var logo = Guid.NewGuid();
         await using (var db = Environment.CreateDbContext())
         {
-            db.GameSystems.AddRange(games);
-            db.UserFavoriteGameSystems.AddRange(games.Select(game => new UserFavoriteGameSystem
+            db.Games.AddRange(games);
+            db.UserFavoriteGames.AddRange(games.Select(game => new UserFavoriteGame
             {
                 UserId = owner.Id,
-                GameSystemId = game.Id,
+                GameId = game.Id,
                 AddedAt = game == games[^1] ? DateTime.UnixEpoch.AddDays(1) : DateTime.UnixEpoch,
             }));
             db.UserProfileLinks.Add(new UserProfileLink { Id = Guid.NewGuid(), UserId = owner.Id, Label = "Profile", Url = "https://example.test" });
@@ -69,8 +69,8 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         var favorites = readerJson.RootElement.GetProperty("favorites");
         Assert.True(JsonElement.DeepEquals(ownJson.RootElement.GetProperty("favorites"), favorites));
         Assert.Equal(games.Take(20).Prepend(games[^1]).Select(game => game.Id),
-            favorites.EnumerateArray().Select(favorite => favorite.GetProperty("gameSystemId").GetGuid()));
-        Assert.Equal(["gameSystemId", "logoId", "name"], favorites[0].EnumerateObject()
+            favorites.EnumerateArray().Select(favorite => favorite.GetProperty("gameId").GetGuid()));
+        Assert.Equal(["gameId", "logoId", "name"], favorites[0].EnumerateObject()
             .Select(property => property.Name).Order(StringComparer.Ordinal));
         Assert.Equal("Renamed", favorites[0].GetProperty("name").GetString());
         Assert.Equal(logo, favorites[0].GetProperty("logoId").GetGuid());
@@ -98,7 +98,7 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(profile, status);
         await HttpAssert.ProblemAsync(write, status);
         await using var db = Environment.CreateDbContext();
-        Assert.False(await db.UserFavoriteGameSystems.AnyAsync());
+        Assert.False(await db.UserFavoriteGames.AnyAsync());
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         var secondGame = await AddGameAsync();
         var gate = new AsyncGate(2);
         var arrivals = 0;
-        _save.BeforeSave = db => db.ChangeTracker.Entries<AppUser>().Any() && Interlocked.Increment(ref arrivals) <= 2
+        _save.BeforeSave = db => db.ChangeTracker.Entries<User>().Any() && Interlocked.Increment(ref arrivals) <= 2
             ? gate.EnterAsync() : Task.CompletedTask;
 
         var first = AddAsync(client, firstGame);
@@ -125,7 +125,7 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         }
         using var left = await first;
         using var right = await duplicate;
-        using var invalid = await client.PostAsJsonAsync(Favorites, new AddUserFavoriteGameSystemRequest());
+        using var invalid = await client.PostAsJsonAsync(Favorites, new AddUserFavoriteGameRequest());
         using var second = await AddAsync(client, secondGame);
         using var removal = await client.DeleteAsync($"{Favorites}/{firstGame}");
         using var repeated = await client.DeleteAsync($"{Favorites}/{firstGame}");
@@ -139,8 +139,8 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.NoContent, removal.StatusCode);
         await HttpAssert.ProblemAsync(repeated, HttpStatusCode.NotFound);
         await using var db = Environment.CreateDbContext();
-        var saved = await db.UserFavoriteGameSystems.AsNoTracking().SingleAsync();
-        Assert.Equal((owner.Id, secondGame), (saved.UserId, saved.GameSystemId));
+        var saved = await db.UserFavoriteGames.AsNoTracking().SingleAsync();
+        Assert.Equal((owner.Id, secondGame), (saved.UserId, saved.GameId));
     }
 
     [Fact]
@@ -153,13 +153,13 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         using var first = await AddAsync(client, game);
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         await using var db = Environment.CreateDbContext();
-        var original = await db.UserFavoriteGameSystems.AsNoTracking().SingleAsync();
+        var original = await db.UserFavoriteGames.AsNoTracking().SingleAsync();
 
-        using var delete = await staff.DeleteAsync($"/api/game-systems/{game}");
+        using var delete = await staff.DeleteAsync($"/api/games/{game}");
         var hidden = await client.GetFromJsonAsync<UserProfileResponse>($"/api/users/{owner.Id}");
         using var hiddenAdd = await AddAsync(client, game);
         using var hiddenRemove = await client.DeleteAsync($"{Favorites}/{game}");
-        using var restore = await staff.PostAsync($"/api/game-systems/{game}/restore", null);
+        using var restore = await staff.PostAsync($"/api/games/{game}/restore", null);
         var restored = await client.GetFromJsonAsync<UserProfileResponse>($"/api/users/{owner.Id}");
 
         Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
@@ -169,8 +169,8 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(hiddenRemove, HttpStatusCode.NotFound);
         Assert.Equal(HttpStatusCode.NoContent, restore.StatusCode);
         Assert.NotNull(restored);
-        Assert.Equal(game, Assert.Single(restored.Favorites).GameSystemId);
-        Assert.Equal(original.AddedAt, (await db.UserFavoriteGameSystems.AsNoTracking().SingleAsync()).AddedAt);
+        Assert.Equal(game, Assert.Single(restored.Favorites).GameId);
+        Assert.Equal(original.AddedAt, (await db.UserFavoriteGames.AsNoTracking().SingleAsync()).AddedAt);
     }
 
     [Fact]
@@ -180,13 +180,13 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         using var staff = await Environment.CreateAuthenticatedClientAsync("Admin");
         var game = await AddGameAsync();
         var gate = new AsyncGate();
-        _save.BeforeSave = db => db.ChangeTracker.Entries<UserFavoriteGameSystem>().Any() ? gate.EnterAsync() : Task.CompletedTask;
+        _save.BeforeSave = db => db.ChangeTracker.Entries<UserFavoriteGame>().Any() ? gate.EnterAsync() : Task.CompletedTask;
 
         var add = AddAsync(owner, game);
         try
         {
             await gate.Arrived;
-            using var deletion = await staff.DeleteAsync($"/api/game-systems/{game}");
+            using var deletion = await staff.DeleteAsync($"/api/games/{game}");
             Assert.Equal(HttpStatusCode.NoContent, deletion.StatusCode);
         }
         finally
@@ -197,7 +197,7 @@ public sealed class UserFavoritesTests : IntegrationTestBase
 
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
         await using var db = Environment.CreateDbContext();
-        Assert.False(await db.UserFavoriteGameSystems.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AnyAsync());
+        Assert.False(await db.UserFavoriteGames.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AnyAsync());
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.Created, hidden.StatusCode);
         using var otherFavorite = await AddAsync(admin, visibleGame);
         Assert.Equal(HttpStatusCode.Created, otherFavorite.StatusCode);
-        using var hide = await admin.DeleteAsync($"/api/game-systems/{hiddenGame}");
+        using var hide = await admin.DeleteAsync($"/api/games/{hiddenGame}");
         Assert.Equal(HttpStatusCode.NoContent, hide.StatusCode);
         using var ban = await admin.PostAsJsonAsync("/api/bans", new BanUserRequest { UserId = owner.Id, Reason = "test" });
         Assert.Equal(HttpStatusCode.NoContent, ban.StatusCode);
@@ -225,11 +225,11 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.NoContent, lift.StatusCode);
         var lifted = await admin.GetFromJsonAsync<UserProfileResponse>($"/api/users/{owner.Id}");
         Assert.NotNull(lifted);
-        Assert.Equal(visibleGame, Assert.Single(lifted.Favorites).GameSystemId);
+        Assert.Equal(visibleGame, Assert.Single(lifted.Favorites).GameId);
         using var renewed = Environment.CreateBearerClient(await Environment.LoginAsync(owner));
         var gate = new AsyncGate();
         var armed = 1;
-        _save.BeforeSave = db => db.ChangeTracker.Entries<AppUser>().Any(entry => entry.Entity.Id == owner.Id)
+        _save.BeforeSave = db => db.ChangeTracker.Entries<User>().Any(entry => entry.Entity.Id == owner.Id)
             && Interlocked.Exchange(ref armed, 0) == 1 ? gate.EnterAsync() : Task.CompletedTask;
 
         var add = AddAsync(renewed, racingGame);
@@ -249,21 +249,21 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         using var deletedProfile = await admin.GetAsync($"/api/users/{owner.Id}");
         await HttpAssert.ProblemAsync(deletedProfile, HttpStatusCode.NotFound);
         await using var db = Environment.CreateDbContext();
-        var remaining = await db.UserFavoriteGameSystems.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+        var remaining = await db.UserFavoriteGames.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
             .AsNoTracking().SingleAsync();
         Assert.NotEqual(owner.Id, remaining.UserId);
-        Assert.Equal(visibleGame, remaining.GameSystemId);
+        Assert.Equal(visibleGame, remaining.GameId);
     }
 
     private async Task<Guid> AddGameAsync()
     {
-        var game = new GameSystem { Id = Guid.NewGuid(), Name = "Same name", CreatedAt = DateTime.UnixEpoch };
+        var game = new Game { Id = Guid.NewGuid(), Name = "Same name", CreatedAt = DateTime.UnixEpoch };
         await using var db = Environment.CreateDbContext();
-        db.GameSystems.Add(game);
+        db.Games.Add(game);
         await db.SaveChangesAsync();
         return game.Id;
     }
 
     private static Task<HttpResponseMessage> AddAsync(HttpClient client, Guid game) =>
-        client.PostAsJsonAsync(Favorites, new AddUserFavoriteGameSystemRequest { GameSystemId = game });
+        client.PostAsJsonAsync(Favorites, new AddUserFavoriteGameRequest { GameId = game });
 }

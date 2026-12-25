@@ -50,7 +50,7 @@ This document is the only standard for unit tests in the solution.
 - Use NSubstitute for dependency mocks.
 - Use xUnit `Assert.*` for assertions. Do not use FluentAssertions.
 
-[`GameSystemMapperTests.cs`](../../tests/Unrolld.Business.Tests/Mappers/GameSystemMapperTests.cs) calls the mapper directly with an entity and checks the result.
+[`GameMapperTests.cs`](../../tests/Unrolld.Business.Tests/Mappers/GameMapperTests.cs) calls the mapper directly with an entity and checks the result.
 
 ## Contracts and access control
 

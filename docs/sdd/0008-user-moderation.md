@@ -60,7 +60,7 @@ Those source facts do not establish the selected target's concurrency, privacy, 
 Reasons remain required for bans and optional for lifts, with a maximum of 500 characters.
 No maximum ban duration is added.
 The current hard-delete target relationship cascades to bans; actor relationships use `SetNull`.
-[Account deletion](0007-user-deletion.md#deletion-inventory-and-invariants) updates `AppUser` in place. It does not trigger either action.
+[Account deletion](0007-user-deletion.md#deletion-inventory-and-invariants) updates `User` in place. It does not trigger either action.
 This design does not select a new retention period or an immutable old-email snapshot.
 
 ### Coordinated ban creation and replacement

@@ -44,14 +44,14 @@ It identifies required validation and shared-infrastructure changes without auth
 
 | Component | Current responsibility | Source |
 |---|---|---|
-| `GameSystemsController.GetAll` | Bind query fields and return the service envelope. | [Controller](../../src/Unrolld.Api/Controllers/GameSystemsController.cs) |
-| `GameSystemsController.GetById` | Return a resource or `NotFound()`. | [Controller](../../src/Unrolld.Api/Controllers/GameSystemsController.cs) |
-| `GameSystemService.GetAllAsync` | Apply the name filter and catalog sort map. Call the shared query helper. | [Service](../../src/Unrolld.Business/Services/GameSystemService.cs) |
-| `GameSystemService.GetByIdAsync` | Find the entity by GUID and map it. Return null when missing. | [Service](../../src/Unrolld.Business/Services/GameSystemService.cs) |
-| `GameSystemQueryRequest` | Add `Name` to `PagedRequest`. | [Query model](../../src/Unrolld.Business/Models/GameSystem/GameSystemQueryRequest.cs) |
-| `GameSystemMapper.ToResponse` | Copy all catalog response fields. | [Mapper](../../src/Unrolld.Business/Mappers/GameSystemMapper.cs) |
+| `GamesController.GetAll` | Bind query fields and return the service envelope. | [Controller](../../src/Unrolld.Api/Controllers/GamesController.cs) |
+| `GamesController.GetById` | Return a resource or `NotFound()`. | [Controller](../../src/Unrolld.Api/Controllers/GamesController.cs) |
+| `GameService.GetAllAsync` | Apply the name filter and catalog sort map. Call the shared query helper. | [Service](../../src/Unrolld.Business/Services/GameService.cs) |
+| `GameService.GetByIdAsync` | Find the entity by GUID and map it. Return null when missing. | [Service](../../src/Unrolld.Business/Services/GameService.cs) |
+| `GameQueryRequest` | Add `Name` to `PagedRequest`. | [Query model](../../src/Unrolld.Business/Models/Game/GameQueryRequest.cs) |
+| `GameMapper.ToResponse` | Copy all catalog response fields. | [Mapper](../../src/Unrolld.Business/Mappers/GameMapper.cs) |
 
-The service reads `AppDbContext.GameSystems`. Normal discovery excludes soft-deleted systems under [SDD 0015](0015-shared-soft-delete.md).
+The service reads `AppDbContext.Games`. Normal discovery excludes soft-deleted systems under [SDD 0015](0015-shared-soft-delete.md).
 [SDD 0018](0018-file-uploads.md#metadata-and-ownership) owns file relationships and the replacement migration.
 
 ### Response fields and stored limits
@@ -81,8 +81,8 @@ Project the picture IDs with the catalog data. Read the bounded PDF list for the
 
 | Method and route | Request | Success | Missing resource |
 |---|---|---|---|
-| `GET /api/game-systems` | `[FromQuery] GameSystemQueryRequest`. | 200; `PagedResponse<GameSystemResponse>`. | An empty result is 200, not 404. |
-| `GET /api/game-systems/{id:guid}` | GUID path value. | 200; detail response with `attachments`. | 404 from `NotFound()`. |
+| `GET /api/games` | `[FromQuery] GameQueryRequest`. | 200; `PagedResponse<GameResponse>`. | An empty result is 200, not 404. |
+| `GET /api/games/{id:guid}` | GUID path value. | 200; detail response with `attachments`. | 404 from `NotFound()`. |
 
 Both actions pass the supplied `CancellationToken` to the service.
 The detail read requires an active system. Malformed path values cannot match `{id:guid}`.
@@ -91,7 +91,7 @@ The detail read requires an active system. Malformed path values cannot match `{
 
 | Property | Type and default | Target behavior |
 |---|---|---|
-| `Name` | `string?`; null. | Lowercase substring match on `GameSystem.Name`. Null, empty, or whitespace-only input adds no filter. Nonblank input is not trimmed. |
+| `Name` | `string?`; null. | Lowercase substring match on `Game.Name`. Null, empty, or whitespace-only input adds no filter. Nonblank input is not trimmed. |
 | `Page` | `int`; 1. | `[Range(1, int.MaxValue)]`. The shared helper also rejects offsets above `int.MaxValue`. |
 | `PageSize` | `int`; 20. | `[Range(1, 100)]`; no clamping. |
 | `SortBy` | `string?`; null. | Supported keys are `Name` and `CreatedAt`, with case-insensitive key lookup. |
@@ -130,7 +130,7 @@ It maps only the materialized page through `ToResponse`.
 
 | Response property | Catalog contract |
 |---|---|
-| `Items` | Requested page of `GameSystemResponse` values. |
+| `Items` | Requested page of `GameResponse` values. |
 | `Page` | Requested page number. |
 | `PageSize` | Requested page size. |
 | `TotalCount` | Count of matching entries from the separate count read before page selection. |
@@ -193,9 +193,9 @@ The deferred checks for `US-GSD-AC-01` through `US-GSD-AC-12` are in [SDD 0014](
 
 Source test files:
 
-- [GameSystemServiceTests](../../tests/Unrolld.Business.Tests/Services/GameSystemServiceTests.cs)
-- [GameSystemsControllerTests](../../tests/Unrolld.Api.Tests/Controllers/GameSystemsControllerTests.cs)
-- [GameSystemMapperTests](../../tests/Unrolld.Business.Tests/Mappers/GameSystemMapperTests.cs)
+- [GameServiceTests](../../tests/Unrolld.Business.Tests/Services/GameServiceTests.cs)
+- [GamesControllerTests](../../tests/Unrolld.Api.Tests/Controllers/GamesControllerTests.cs)
+- [GameMapperTests](../../tests/Unrolld.Business.Tests/Mappers/GameMapperTests.cs)
 - [PagedQueryExtensionsTests](../../tests/Unrolld.Business.Tests/Services/PagedQueryExtensionsTests.cs)
 - [PagedResponseTests](../../tests/Unrolld.Business.Tests/Models/Common/PagedResponseTests.cs)
 

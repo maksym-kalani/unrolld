@@ -63,7 +63,7 @@ public sealed class AccountAccessTests : IntegrationTestBase
         Assert.InRange(jwt.ValidTo, before.AddMinutes(15).AddSeconds(-1), DateTime.UtcNow.AddMinutes(15));
         Assert.InRange(auth.ExpiresAt, before.AddMinutes(15).AddSeconds(-1), DateTime.UtcNow.AddMinutes(15));
         using var bearer = Environment.CreateBearerClient(auth);
-        using var read = await bearer.GetAsync("/api/game-systems");
+        using var read = await bearer.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
     }
 
@@ -107,7 +107,7 @@ public sealed class AccountAccessTests : IntegrationTestBase
         using var leftClient = Environment.CreateClient();
         using var rightClient = Environment.CreateClient();
         var gate = new AsyncGate(2);
-        _save.BeforeSave = db => db.ChangeTracker.Entries<AppUser>().Any(x => x.State == EntityState.Added)
+        _save.BeforeSave = db => db.ChangeTracker.Entries<User>().Any(x => x.State == EntityState.Added)
             ? gate.EnterAsync() : Task.CompletedTask;
 
         // Act
