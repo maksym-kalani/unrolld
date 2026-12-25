@@ -21,7 +21,6 @@ var app = builder.Build();
 app.ValidateFileStorage();
 app.ApplyMigrations();
 app.UseAppMiddleware();
-app.UseDeveloperStubUi();
 app.UseSwaggerInDevelopment();
 app.UseRateLimiter();
 app.UseAuthentication();
