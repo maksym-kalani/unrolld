@@ -47,6 +47,7 @@ public static class WebApplicationExtensions
 
         public WebApplication UseAppMiddleware()
         {
+            app.UseMiddleware<ApiErrorCacheControlMiddleware>();
             app.UseRouting();
             app.UseMiddleware<RequestLoggingMiddleware>();
             app.UseStatusCodePages(context => ProblemDetailsHelper.WriteAsync(context.HttpContext,

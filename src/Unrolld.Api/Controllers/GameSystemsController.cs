@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Unrolld.Api.Filters;
 using Unrolld.Business.Interfaces;
 using Unrolld.Business.Models.Auth;
 using Unrolld.Business.Models.Common;
@@ -14,12 +13,12 @@ namespace Unrolld.Controllers;
 public class GameSystemsController(IGameSystemService service) : ControllerBase
 {
     [HttpGet]
-    [PrivateNoStore]
+    [ResponseCache(NoStore = true)]
     public async Task<ActionResult<PagedResponse<GameSystemResponse>>> Query([FromQuery] GameSystemQueryRequest request, CancellationToken ct) =>
         await service.QueryAsync(request, ct);
 
     [HttpGet("{id:guid}")]
-    [PrivateNoStore]
+    [ResponseCache(NoStore = true)]
     public async Task<ActionResult<GameSystemDetailResponse>> GetById(Guid id, CancellationToken ct)
     {
         var result = await service.GetByIdAsync(id, ct);
@@ -28,7 +27,7 @@ public class GameSystemsController(IGameSystemService service) : ControllerBase
 
     [HttpPost]
     [Authorize(Policy = AppPolicies.RequireModerator)]
-    [PrivateNoStore]
+    [ResponseCache(NoStore = true)]
     public async Task<ActionResult<GameSystemResponse>> Create(CreateGameSystemRequest request, CancellationToken ct)
     {
         var created = await service.CreateAsync(request, ct);
@@ -37,7 +36,7 @@ public class GameSystemsController(IGameSystemService service) : ControllerBase
 
     [HttpPut("{id:guid}")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
-    [PrivateNoStore]
+    [ResponseCache(NoStore = true)]
     public async Task<ActionResult<GameSystemResponse>> Update(Guid id, UpdateGameSystemRequest request, CancellationToken ct)
     {
         var result = await service.UpdateAsync(id, request, ct);

@@ -48,7 +48,6 @@ public sealed class DirectoryTests : IntegrationTestBase
         Assert.Equal(keys, first.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal));
         Assert.Equal(JsonValueKind.String, first.GetProperty("id").ValueKind);
         Assert.Equal(JsonValueKind.Null, first.GetProperty("profilePictureId").ValueKind);
-        Assert.True(response.Headers.CacheControl?.Private);
         Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.Equal(JsonValueKind.String, first.GetProperty("userName").ValueKind);
         Assert.Equal(1, json.RootElement.GetProperty("page").GetInt32());
@@ -71,7 +70,10 @@ public sealed class DirectoryTests : IntegrationTestBase
         if (expected == HttpStatusCode.Forbidden)
             await HttpAssert.ProblemAsync(response, expected);
         else
+        {
             Assert.Equal(expected, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+        }
     }
 
     [Theory]

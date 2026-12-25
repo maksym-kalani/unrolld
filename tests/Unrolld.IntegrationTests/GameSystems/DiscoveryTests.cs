@@ -69,7 +69,6 @@ public sealed class DiscoveryTests : IntegrationTestBase
             Assert.Equal(JsonValueKind.Null, result.GetProperty("logoId").ValueKind);
             Assert.Equal(JsonValueKind.Null, result.GetProperty("artworkId").ValueKind);
         }
-        Assert.True(list.Headers.CacheControl?.Private);
         Assert.True(list.Headers.CacheControl?.NoStore);
     }
 

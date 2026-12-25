@@ -9,6 +9,7 @@ namespace Unrolld.Controllers;
 
 [ApiController]
 [Route("api/auth")]
+[ResponseCache(NoStore = true)]
 [EnableRateLimiting(RateLimitingExtensions.AuthPolicy)]
 public class AuthController(IAuthService authService) : ControllerBase
 {

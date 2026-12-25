@@ -29,6 +29,7 @@ public sealed class ApiControlsTests : IntegrationTestBase
             message.Headers.Add("X-Forwarded-For", $"192.0.2.{i + 1}");
             using var permitted = await client.SendAsync(message);
             Assert.Equal(HttpStatusCode.OK, permitted.StatusCode);
+            Assert.True(permitted.Headers.CacheControl?.NoStore);
         }
         var stopwatch = Stopwatch.StartNew();
 
@@ -40,12 +41,14 @@ public sealed class ApiControlsTests : IntegrationTestBase
 
         // Assert
         await HttpAssert.ProblemAsync(blocked, HttpStatusCode.TooManyRequests);
+        Assert.True(blocked.Headers.CacheControl?.NoStore);
         Assert.InRange(stopwatch.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
         using var otherIp = CreateBoundClient(client.BaseAddress!);
         using var independent = await otherIp.PostAsJsonAsync("/api/auth/forgot-password", request);
         Assert.Equal(HttpStatusCode.OK, independent.StatusCode);
         using var stillBlocked = await client.PostAsJsonAsync("/api/auth/forgot-password", request);
         await HttpAssert.ProblemAsync(stillBlocked, HttpStatusCode.TooManyRequests);
+        Assert.True(stillBlocked.Headers.CacheControl?.NoStore);
         await using var db = Environment.CreateDbContext();
         Assert.Empty(await db.RefreshTokens.AsNoTracking().ToListAsync());
     }
@@ -64,6 +67,7 @@ public sealed class ApiControlsTests : IntegrationTestBase
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.InternalServerError);
+        Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.DoesNotContain(Marker, await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         var logged = Assert.Single(Environment.Logs.Entries, entry => entry.Exception?.Message == Marker
             && entry.Category.EndsWith("ExceptionHandlingMiddleware", StringComparison.Ordinal));
@@ -116,7 +120,7 @@ public sealed class ApiControlsTests : IntegrationTestBase
         var registration = Auth.AccountAccessTests.Registration();
         var method = category switch { "unknown-route" => HttpMethod.Get, "method-not-allowed" => HttpMethod.Patch, _ => HttpMethod.Post };
         using var request = new HttpRequestMessage(method,
-            category == "unknown-route" ? "/no-such-route" : "/api/auth/register");
+            category == "unknown-route" ? "/api/no-such-route" : "/api/auth/register");
         string? submittedPassword = category switch
         {
             "malformed-json" => null,
@@ -143,10 +147,28 @@ public sealed class ApiControlsTests : IntegrationTestBase
             _ => HttpStatusCode.BadRequest
         };
         await HttpAssert.ProblemAsync(response, expected);
+        Assert.True(response.Headers.CacheControl?.NoStore);
         if (submittedPassword is not null)
             Assert.False((await response.Content.ReadAsStringAsync()).Contains(submittedPassword, StringComparison.Ordinal));
         await using var db = Environment.CreateDbContext();
         Assert.False(await db.Users.AsNoTracking().AnyAsync(x => x.UserName == registration.UserName));
+    }
+
+    [Fact]
+    public async Task Request_OnApiRootOrLookalikePath_AppliesNoStoreOnlyToApiSegment()
+    {
+        // Arrange
+        using var client = Environment.CreateClient();
+
+        // Act
+        using var api = await client.GetAsync("/api");
+        using var lookalike = await client.GetAsync("/apiary");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, api.StatusCode);
+        Assert.True(api.Headers.CacheControl?.NoStore);
+        Assert.Equal(HttpStatusCode.NotFound, lookalike.StatusCode);
+        Assert.False(lookalike.Headers.Contains("Cache-Control"));
     }
 
     private static HttpClient CreateBoundClient(Uri baseAddress)

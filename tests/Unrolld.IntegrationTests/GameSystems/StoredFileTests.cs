@@ -58,7 +58,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         Assert.Equal(path, first.Headers.Location?.OriginalString);
         Assert.Equal(".pdf", metadata.Extension);
         Assert.Equal(firstBytes.Length, metadata.Size);
-        AssertCacheControl(first);
+        Assert.True(first.Headers.CacheControl?.NoStore);
         using var firstJson = JsonDocument.Parse(await first.Content.ReadAsStringAsync());
         AssertFields(firstJson.RootElement, "extension", "fileName", "id", "size", "uploaderId");
         await using var db = Environment.CreateDbContext();
@@ -108,7 +108,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         {
             using var detail = await client.GetAsync($"/api/game-systems/{system.Id}");
             Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
-            AssertCacheControl(detail);
+            Assert.True(detail.Headers.CacheControl?.NoStore);
             using var json = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
             var item = Assert.Single(json.RootElement.GetProperty("attachments").EnumerateArray());
             AssertFields(item, staffCaller ? ["extension", "fileName", "id", "size", "uploaderId"]
@@ -216,7 +216,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         Assert.NotEqual(path, current);
         using var retired = await reader.GetAsync(path);
         await HttpAssert.ProblemAsync(retired, HttpStatusCode.NotFound);
-        AssertCacheControl(retired);
+        Assert.True(retired.Headers.CacheControl?.NoStore);
         using var latest = await reader.GetAsync(current);
         Assert.Equal(exactBytes, await latest.Content.ReadAsByteArrayAsync());
         var discovered = await owner.GetFromJsonAsync<PagedResponse<UserResponse>>($"/api/users?id={actor.Id}");
@@ -387,13 +387,14 @@ public sealed class StoredFileTests : IntegrationTestBase
         var pdfPath = pdfUpload.Headers.Location;
         using var unauthorized = await anonymous.GetAsync(logoPath);
         await HttpAssert.ProblemAsync(unauthorized, HttpStatusCode.Unauthorized);
-        Assert.Null(unauthorized.Headers.CacheControl?.MaxAge);
+        Assert.True(unauthorized.Headers.CacheControl?.NoStore);
         using var roleless = await Environment.CreateRoleClientAsync("");
         using var unrecognized = await roleless.GetAsync(logoPath);
         await HttpAssert.ProblemAsync(unrecognized, HttpStatusCode.Forbidden);
-        Assert.Null(unrecognized.Headers.CacheControl?.MaxAge);
+        Assert.True(unrecognized.Headers.CacheControl?.NoStore);
         using var forbidden = await reader.PostAsync(resource + "/logo", denied);
         await HttpAssert.ProblemAsync(forbidden, HttpStatusCode.Forbidden);
+        Assert.True(forbidden.Headers.CacheControl?.NoStore);
         Assert.Equal(png, await reader.GetByteArrayAsync(logoPath));
         using var replace = await staff.PostAsync(resource + "/logo", replacement);
         Assert.Equal(HttpStatusCode.OK, replace.StatusCode);
@@ -845,7 +846,7 @@ public sealed class StoredFileTests : IntegrationTestBase
 
     private static async Task<string> AssertNewPictureAsync(HttpResponseMessage response)
     {
-        AssertCacheControl(response);
+        Assert.True(response.Headers.CacheControl?.NoStore);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         AssertFields(json.RootElement, "id");
         var path = DownloadPath(json.RootElement.GetProperty("id").GetGuid());
@@ -855,12 +856,6 @@ public sealed class StoredFileTests : IntegrationTestBase
 
     private static void AssertFields(JsonElement element, params string[] fields) =>
         Assert.Equal(fields, element.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
-
-    private static void AssertCacheControl(HttpResponseMessage response)
-    {
-        Assert.True(response.Headers.CacheControl?.Private);
-        Assert.True(response.Headers.CacheControl?.NoStore);
-    }
 
     private static void AssertDownloadCache(HttpResponseMessage response)
     {

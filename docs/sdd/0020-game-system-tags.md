@@ -75,7 +75,7 @@ Do not add automatic retries or client version fields. Changes to different tag 
 ## Contracts and access control
 
 Add both tag actions to `GameSystemsController`. Apply `RequireModerator` to these actions. Admins and Moderators can act on any active system.
-Keep `RequireUser` and the existing private no-store policy for catalog reads. Staff recovery keeps its existing service authorization check.
+Keep `RequireUser` for catalog reads. Apply the shared [`no-store` policy](0023-http-response-caching.md#current-unrolld-route-policies). Staff recovery keeps its existing service authorization check.
 
 | Operation | Request | Success |
 |---|---|---|

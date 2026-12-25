@@ -144,6 +144,7 @@ public sealed class ModerationTests : IntegrationTestBase
 
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, ban.StatusCode);
+        Assert.True(ban.Headers.CacheControl?.NoStore);
         await using (var db = Environment.CreateDbContext())
         {
             var row = await db.UserBans.AsNoTracking().SingleAsync();
@@ -196,6 +197,7 @@ public sealed class ModerationTests : IntegrationTestBase
         }
         using var lift = await staff.PostAsJsonAsync("/api/bans/unban", new UnbanUserRequest { UserId = target.Id, UnbanReason = "  retained lift text  " });
         Assert.Equal(HttpStatusCode.NoContent, lift.StatusCode);
+        Assert.True(lift.Headers.CacheControl?.NoStore);
         await using (var db = Environment.CreateDbContext())
         {
             var row = await db.UserBans.AsNoTracking().SingleAsync();
