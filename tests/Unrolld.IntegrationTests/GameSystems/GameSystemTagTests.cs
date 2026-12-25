@@ -11,6 +11,35 @@ namespace Unrolld.IntegrationTests.GameSystems;
 public sealed class GameSystemTagTests : IntegrationTestBase
 {
     [Fact]
+    public async Task AddTag_OnReservedCharacters_ReturnsLocationThatRemovesExactValue()
+    {
+        // Arrange
+        using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
+        using var create = await staff.PostAsJsonAsync("/api/game-systems", new CreateGameSystemRequest { Name = "Tag location" });
+        var system = await create.Content.ReadFromJsonAsync<GameSystemResponse>();
+        Assert.NotNull(system);
+        const string Value = " Rules/Print +?#& Україна ";
+
+        // Act
+        using var added = await staff.PostAsJsonAsync($"/api/game-systems/{system.Id}/tags", new GameSystemTagRequest { Value = Value });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        Assert.Empty(await added.Content.ReadAsByteArrayAsync());
+        Assert.NotNull(added.Headers.Location);
+        var location = new Uri(staff.BaseAddress!, added.Headers.Location);
+        Assert.Equal($"/api/game-systems/{system.Id}/tags", location.AbsolutePath);
+        Assert.Empty(location.Fragment);
+        Assert.Equal(Value, Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(location.Query)["value"].ToString());
+        await using (var before = Environment.CreateDbContext())
+            Assert.Equal(Value, (await before.GameSystemTags.AsNoTracking().SingleAsync()).Value);
+        using var removed = await staff.DeleteAsync(added.Headers.Location);
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        await using var db = Environment.CreateDbContext();
+        Assert.Empty(await db.GameSystemTags.AsNoTracking().ToListAsync());
+    }
+
+    [Fact]
     public async Task Tags_OnStaffWritesAndExactFilters_PreserveValuesAndCatalogEdits()
     {
         // Arrange

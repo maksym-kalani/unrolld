@@ -120,6 +120,27 @@ public class GameSystemsControllerTests
         Assert.IsType<NotFoundResult>(result.Result);
     }
 
+    [Theory]
+    [InlineData("Sci-fi")]
+    [InlineData(" Rules/Print +?#& Україна ")]
+    public async Task AddTag_OnSuccess_ReturnsCreatedAtTagResource(string value)
+    {
+        // Arrange
+        var id = Guid.NewGuid();
+        var request = new GameSystemTagRequest { Value = value };
+
+        // Act
+        var result = await sut.AddTag(id, request, CancellationToken.None);
+
+        // Assert
+        var created = Assert.IsType<CreatedAtActionResult>(result);
+        Assert.Equal(nameof(GameSystemsController.RemoveTag), created.ActionName);
+        Assert.Equal(id, created.RouteValues!["id"]);
+        Assert.Equal(value, created.RouteValues["value"]);
+        Assert.Null(created.Value);
+        await _service.Received(1).AddTagAsync(id, request, CancellationToken.None);
+    }
+
     [Fact]
     public async Task Delete_OnSuccess_ReturnsNoContent()
     {

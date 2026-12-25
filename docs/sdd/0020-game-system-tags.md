@@ -79,10 +79,14 @@ Keep `RequireUser` and the existing private no-store policy for catalog reads. S
 
 | Operation | Request | Success |
 |---|---|---|
-| `POST /api/game-systems/{id}/tags` | JSON object, for example `{"value":"Sci-fi"}`. | `201 Created` with an empty body. |
+| `POST /api/game-systems/{id}/tags` | JSON object, for example `{"value":"Sci-fi"}`. | `201 Created` with an empty body and a tag-resource `Location`. |
 | `DELETE /api/game-systems/{id}/tags` | Query value, for example `?value=Sci-fi`. No request body. | `204 No Content`, including when the active system does not have the value. |
 | `GET /api/game-systems` | Optional repeated values, for example `?tags=Sci-fi&tags=Horror`. | `200 OK` with the existing page response and tags on each item. |
 
+The add response identifies the new tag through the remove action URI.
+For example, `Location: /api/game-systems/{id}/tags?value=Sci-fi`.
+Framework route generation includes the configured path base and URL-encodes the exact saved value.
+Clients can use that URI for DELETE. It does not introduce an item GET.
 Clients URL-encode query values. For example, transmit `Rules/Print` as `Rules%2FPrint`.
 Keep the `{id:guid}` route constraint. Do not add a tag read, rename, or replacement route.
 
@@ -110,7 +114,7 @@ Use existing catalog and interleaved-write fixtures. Verify committed data with 
 
 | PRD criterion | Design section | Planned verification |
 |---|---|---|
-| US-0013-AC-01 | Storage and mapping; Writes and concurrency. | Add several tags as staff. Check `201` with an empty body. Check exact text in list and detail. Verify that other catalog data stays unchanged. |
+| US-0013-AC-01 | Storage and mapping; Writes and concurrency. | Add several tags as staff. Check `201` with an empty body and an encoded tag-resource `Location`. Check exact text in list and detail. Verify that other catalog data stays unchanged. |
 | US-0013-AC-02 | Validation; Contracts and access control. | Check invalid values and the 64-unit boundary. Check case and spacing variants. Race two additions of the same tag and verify one row and one conflict. |
 | US-0013-AC-03 | Writes and concurrency. | Remove an encoded value by query, repeat, and verify the other rows are unchanged. Check invalid inputs before database access. |
 | US-0013-AC-04 | Storage and mapping. | Edit a tagged system through the existing PUT route and verify saved tags and the returned list. |
