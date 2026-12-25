@@ -11,8 +11,9 @@
 - Use ASD-STE100 Simplified Technical English for documents. Keep technical names, identifiers, commands, and code unchanged.
 - Align the feature's PRD and SDD before implementation and obtain the required
   approval. Reuse existing approved documents for follow-up changes.
-- When an approved decision changes, update the affected documents, code, and
-  tests together. Ask again only about unresolved choices.
+- Treat explicit user decisions in chat or review as settled. Update the
+  affected documents, code, and tests together. Ask again only if a conflict
+  remains or a new decision is necessary.
 
 ## Code comments and API documentation
 
@@ -97,8 +98,9 @@ inside logging guards.
 ## Implementation
 
 - Follow [the project standards SDD](docs/sdd/0001-project-standards.md) and the feature's approved PRD and SDD.
-- Before changing code, read the nearest comparable implementation and its
-  applicable design decisions.
+- Before the first code edit or implementation handoff, read and name the
+  closest implementation and its applicable design decisions. State what to
+  reuse and what must differ.
 - Use established solution patterns for validation, DTOs, mapping, persistence,
   errors, and tests. Preserve their responsibility boundaries.
 - Obtain approval before introducing a different mechanism or pattern.
