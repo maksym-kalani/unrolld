@@ -80,7 +80,7 @@ The suite tests implemented behavior without changing production contracts.
 |---|---|
 | Registration, credentials, password policy, recovery, and expiry. | [Auth](../../tests/Unrolld.IntegrationTests/Auth/). |
 | Assignment and effective HTTP permissions. | [Roles](../../tests/Unrolld.IntegrationTests/Roles/). |
-| CRUD, access, matching, ordering, pagination, and overlapping catalog writes. | [Game systems](../../tests/Unrolld.IntegrationTests/GameSystems/). |
+| CRUD, access, matching, ordering, pagination, and overlapping catalog writes. | [Game systems](../../tests/Unrolld.IntegrationTests/Games/). |
 | Staff queries and implemented administrative deletion. | [Users](../../tests/Unrolld.IntegrationTests/Users/). |
 | Ban, lift, history, rollback, and expiry. | [Moderation](../../tests/Unrolld.IntegrationTests/Moderation/). |
 | HTTP errors, logging, throttling, migration startup, restart, and fixture isolation. | [Infrastructure](../../tests/Unrolld.IntegrationTests/Infrastructure/). |

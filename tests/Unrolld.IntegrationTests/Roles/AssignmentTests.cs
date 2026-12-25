@@ -3,7 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Unrolld.Business.Models.Auth;
-using Unrolld.Business.Models.GameSystem;
+using Unrolld.Business.Models.Game;
 using Unrolld.Data.Entities;
 using Xunit;
 
@@ -156,9 +156,9 @@ public sealed class AssignmentTests : IntegrationTestBase
             Assert.True(before.SecurityStamp == after.SecurityStamp);
             Assert.Null((await db.RefreshTokens.AsNoTracking().SingleAsync(x => x.UserId == target.Id)).RevokedAt);
         }
-        using var oldRead = await oldClient.GetAsync("/api/game-systems");
+        using var oldRead = await oldClient.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, oldRead.StatusCode);
-        using var oldWrite = await oldClient.PostAsJsonAsync("/api/game-systems", new CreateGameSystemRequest { Name = "denied" });
+        using var oldWrite = await oldClient.PostAsJsonAsync("/api/games", new CreateGameRequest { Name = "denied" });
         await HttpAssert.ProblemAsync(oldWrite, HttpStatusCode.Forbidden);
         AuthResponse? fresh;
         if (issuance == "login")
@@ -172,10 +172,10 @@ public sealed class AssignmentTests : IntegrationTestBase
         }
         Assert.NotNull(fresh);
         using var freshClient = Environment.CreateBearerClient(fresh);
-        using var created = await freshClient.PostAsJsonAsync("/api/game-systems", new CreateGameSystemRequest { Name = "new membership" });
+        using var created = await freshClient.PostAsJsonAsync("/api/games", new CreateGameRequest { Name = "new membership" });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         await using var verification = Environment.CreateDbContext();
-        Assert.Equal("new membership", (await verification.GameSystems.AsNoTracking().SingleAsync()).Name);
+        Assert.Equal("new membership", (await verification.Games.AsNoTracking().SingleAsync()).Name);
     }
 
     [Fact]

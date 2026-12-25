@@ -3,8 +3,8 @@ namespace Unrolld.Data.Entities;
 public class Review
 {
     public Guid Id { get; set; }
-    public Guid GameSystemId { get; set; }
-    public GameSystem GameSystem { get; set; } = default!;
+    public Guid GameId { get; set; }
+    public Game Game { get; set; } = default!;
     public string AuthorId { get; set; } = default!;
     public AppUser Author { get; set; } = default!;
     public int Rating { get; set; }

@@ -54,7 +54,7 @@ public sealed class CredentialTests : IntegrationTestBase
         Assert.Null(current.RevokedAt);
         Assert.InRange(current.ExpiresAt, before.AddDays(7).AddSeconds(-1), DateTime.UtcNow.AddDays(7));
         using var bearer = Environment.CreateBearerClient(rotated);
-        using var read = await bearer.GetAsync("/api/game-systems");
+        using var read = await bearer.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
         using var second = await client.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = rotated.RefreshToken });
         Assert.Equal(HttpStatusCode.OK, second.StatusCode);
@@ -129,7 +129,7 @@ public sealed class CredentialTests : IntegrationTestBase
         Assert.Null(current.RevokedAt);
         Assert.True(current.IsActive);
         using var bearer = Environment.CreateBearerClient(replacement);
-        using var read = await bearer.GetAsync("/api/game-systems");
+        using var read = await bearer.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
     }
 
@@ -271,7 +271,7 @@ public sealed class CredentialTests : IntegrationTestBase
             var after = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync();
             Assert.Equal(credentials.Select(x => x.Id).Order(), after.Select(x => x.Id).Order());
             Assert.All(after, token => Assert.Null(token.RevokedAt));
-            using var oldRead = await client.GetAsync("/api/game-systems");
+            using var oldRead = await client.GetAsync("/api/games");
             Assert.Equal(HttpStatusCode.OK, oldRead.StatusCode);
             return;
         }
@@ -284,7 +284,7 @@ public sealed class CredentialTests : IntegrationTestBase
             Assert.False(before.SecurityStamp == stored.SecurityStamp);
             Assert.All(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync(), token => Assert.NotNull(token.RevokedAt));
         }
-        using var staleRead = await client.GetAsync("/api/game-systems");
+        using var staleRead = await client.GetAsync("/api/games");
         await HttpAssert.ProblemAsync(staleRead, HttpStatusCode.Unauthorized);
         using var anonymous = Environment.CreateClient();
         foreach (var token in new[] { auth.RefreshToken, otherAuth.RefreshToken })
@@ -297,7 +297,7 @@ public sealed class CredentialTests : IntegrationTestBase
         using var newLogin = await anonymous.PostAsJsonAsync("/api/auth/login", new LoginRequest { UserName = actor.UserName, Password = newPassword });
         Assert.Equal(HttpStatusCode.OK, newLogin.StatusCode);
         using var unrelatedClient = Environment.CreateBearerClient(unrelatedAuth);
-        using var unrelatedRead = await unrelatedClient.GetAsync("/api/game-systems");
+        using var unrelatedRead = await unrelatedClient.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, unrelatedRead.StatusCode);
     }
 
@@ -327,7 +327,7 @@ public sealed class CredentialTests : IntegrationTestBase
         var changedActor = new TestActor(actor.Id, actor.UserName, actor.Email, replacement);
         var fresh = await Environment.LoginAsync(changedActor);
         using var bearer = Environment.CreateBearerClient(fresh);
-        using var read = await bearer.GetAsync("/api/game-systems");
+        using var read = await bearer.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
     }
 

@@ -30,7 +30,7 @@ Keep review item fields, write permissions, and stored relationships. Rename the
 
 - `Unrolld.Api`: Rename the controller to `ReviewsController` and set the collection route to `api/reviews`. Bind query, body, and route values. Pass cancellation to the service.
 - `Unrolld.Business`: Rename the service, interface, mapper, model namespace, and DTOs to use `Review`. Put both optional filters in `ReviewQueryRequest` and keep one `QueryAsync`. Create takes the request alone. Update and delete take the review ID without the game system ID.
-- `Unrolld.Data`: Rename the entity to `Review`, the configuration to `ReviewConfiguration`, and the context set to `Reviews`. Keep `GameSystemId`, both foreign keys, the query filter, index definitions, and `xmin` row version.
+- `Unrolld.Data`: Rename the entity to `Review`, the configuration to `ReviewConfiguration`, and the context set to `Reviews`. Keep `GameId`, both foreign keys, the query filter, index definitions, and `xmin` row version.
 - Rename related source files, code references, and tests. Update links to renamed files. Do not rename unrelated game system or rating components.
 
 ### List query
@@ -42,9 +42,9 @@ Do not look up the parent or the author separately. Pass the filtered query to `
 ### Review writes
 
 1. Validate POST and PUT bodies before database access. Resolve the actor from `IAuthContext`.
-2. For POST, load the active game system from the body ID with `GameSystemTrackingHelper.TrackForWriteAsync`.
+2. For POST, load the active game system from the body ID with `GameTrackingHelper.TrackForWriteAsync`.
 3. For PUT or DELETE, load the tracked review by `reviewId` with the existing query filter. Check the existing author or staff permission.
-4. For PUT or DELETE, call `GameSystemTrackingHelper.TrackForWriteAsync` with the stored `GameSystemId`.
+4. For PUT or DELETE, call `GameTrackingHelper.TrackForWriteAsync` with the stored `GameId`.
 5. Save the review change and the parent concurrency check in one `SaveChangesAsync` call. Do not change the stored game system or author reference.
 
 If the parent or review is missing or hidden at lookup, return 404. If an overlapping review write or parent deletion invalidates the tracked state, return 409 without a partial change. Keep the existing duplicate review error and full replacement behavior for PUT.
@@ -64,7 +64,7 @@ The controller uses `AppPolicies.RequireUser` for every action. Staff cannot byp
 
 | Input | Behavior |
 |---|---|
-| `gameSystemId` | Optional `Guid?` with standard query binding. A valid GUID selects reviews with that foreign key. |
+| `gameId` | Optional `Guid?` with standard query binding. A valid GUID selects reviews with that foreign key. |
 | `authorId` | Optional string with `NoNullByte`. Omitted, empty, or whitespace-only input adds no filter. Match nonblank input without trimming, case conversion, or UUID parsing. |
 | `page`, `pageSize` | Keep the existing page rules. The defaults are 1 and 20. The maximum page size is 100. |
 | `sortBy`, `sortDirection` | Keep the `CreatedAt` and `Rating` sort fields and both directions. With no selected field, use `CreatedAt Desc`. Break ties by ascending review ID. |
@@ -75,11 +75,11 @@ Keep the existing page envelope and review fields: `id`, `rating`, `text`, `auth
 
 ### Write requests and failures
 
-POST requires `gameSystemId`, `rating`, and `text`. Use `[Required]` on a nullable `Guid` in `CreateReviewRequest`, as in [the favorite game request](../../src/Unrolld.Business/Models/Users/AddUserFavoriteGameSystemRequest.cs). An omitted, null, or malformed game system ID returns 400. A valid GUID that does not identify an active game system returns 404.
+POST requires `gameId`, `rating`, and `text`. Use `[Required]` on a nullable `Guid` in `CreateReviewRequest`, as in [the favorite game request](../../src/Unrolld.Business/Models/Users/AddUserFavoriteGameRequest.cs). An omitted, null, or malformed game system ID returns 400. A valid GUID that does not identify an active game system returns 404.
 
 PUT still accepts only rating and text as editable fields. DELETE has no request body. An unknown review ID in either item route returns 404. Account and game system visibility rules are unchanged.
 
-Apply the shared [Problem Details contract](0010-api-infrastructure.md#errors-and-validation). Invalid query or body input returns 400. Missing or invalid authentication returns 401. A caller without a recognized role or permission receives 403. Duplicate and concurrent writes keep their existing 409 responses. Update the duplicate review error mapping to match `IX_Reviews_GameSystemId_AuthorId`.
+Apply the shared [Problem Details contract](0010-api-infrastructure.md#errors-and-validation). Invalid query or body input returns 400. Missing or invalid authentication returns 401. A caller without a recognized role or permission receives 403. Duplicate and concurrent writes keep their existing 409 responses. Match duplicate failures by `IX_Reviews_GameId_AuthorId` after the [game rename](0025-game-naming.md).
 
 ## Migration and rollout
 
@@ -87,7 +87,9 @@ This is an incompatible HTTP and database change. Add one EF Core migration with
 
 ### Database object names
 
-| Current name | New name |
+This table records the original review migration. [SDD 0025](0025-game-naming.md#database-identifiers) renames the game reference in a later migration.
+
+| Name before the review rename | Name after the review rename |
 |---|---|
 | `GameSystemReviews` | `Reviews` |
 | `PK_GameSystemReviews` | `PK_Reviews` |
@@ -102,8 +104,8 @@ Use rename operations in the new migration. The user approved PostgreSQL rename 
 
 | Old request | Client change |
 |---|---|
-| `GET /api/game-systems/{gameSystemId}/reviews` | Use `GET /api/reviews?gameSystemId={gameSystemId}`. A missing or hidden game system now returns an empty page instead of 404. |
-| `POST /api/game-systems/{gameSystemId}/reviews` | Use `POST /api/reviews`. Move the game system ID to the `gameSystemId` body field. |
+| `GET /api/game-systems/{gameSystemId}/reviews` | Use `GET /api/reviews?gameId={gameId}`. A missing or hidden game system now returns an empty page instead of 404. |
+| `POST /api/game-systems/{gameSystemId}/reviews` | Use `POST /api/reviews`. Move the game system ID to the `gameId` body field. |
 | `PUT` or `DELETE /api/game-systems/{gameSystemId}/reviews/{reviewId}` | Use the same method on `/api/reviews/{reviewId}`. Do not send the game system ID. |
 
 Update client URLs and regenerate OpenAPI clients that use the old schema names. Stop old API instances before startup applies the rename. PostgreSQL must acquire locks for the renames.

@@ -57,7 +57,7 @@ A missing row identifies an unknown account. A non-null `DeletedAt` identifies a
 |---|---|---|
 | Account fields | Keep the original ID. Assign a unique replacement username. | Remove personal values, normalized copies, external identity links, and copied personal data. |
 | Profile links | No profile links remain after deletion. | Remove `UserProfileLink` rows in the account deletion transaction after the account write acquires its lock. |
-| Profile favorites | No favorites remain, including favorites for soft-deleted game systems. | Remove `UserFavoriteGameSystem` rows in the same transaction after the account write acquires its lock. See [SDD 0022](0022-profile-favorite-games.md#validation-and-writes). |
+| Profile favorites | No favorites remain, including favorites for soft-deleted game systems. | Remove `UserFavoriteGame` rows in the same transaction after the account write acquires its lock. See [SDD 0022](0022-profile-favorite-games.md#validation-and-writes). |
 | Credentials and recovery material | No usable password, authenticator key, recovery code, external login, or Identity credential remains. | Inventory claims, logins, tokens, key material, credential stores, and indirect identity references. |
 | Refresh records and security state | No refresh credential permits access. | Check active, expired, rotated, and revoked records for credentials and copied PII. |
 | Reviews and other resources | Internal author, owner, and other account references stay unchanged. Visibility rules still apply. | Check each relationship, including reviews on hidden game systems. |

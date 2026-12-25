@@ -146,12 +146,12 @@ public class UsersService(
                     Role = new IdentityRole { Name = role.Role.Name },
                 }).ToList(),
                 ProfileLinks = account.ProfileLinks,
-                FavoriteGameSystems = account.FavoriteGameSystems
-                    .OrderByDescending(favorite => favorite.AddedAt).ThenBy(favorite => favorite.GameSystemId)
-                    .Select(favorite => new UserFavoriteGameSystem
+                FavoriteGames = account.FavoriteGames
+                    .OrderByDescending(favorite => favorite.AddedAt).ThenBy(favorite => favorite.GameId)
+                    .Select(favorite => new UserFavoriteGame
                     {
-                        GameSystemId = favorite.GameSystemId,
-                        GameSystem = new GameSystem { Name = favorite.GameSystem.Name, LogoId = favorite.GameSystem.LogoId },
+                        GameId = favorite.GameId,
+                        Game = new Game { Name = favorite.Game.Name, LogoId = favorite.Game.LogoId },
                     }).ToList(),
             }).SingleOrDefaultAsync(ct);
         return user?.ToProfileResponse();
@@ -228,17 +228,17 @@ public class UsersService(
     }
 
     /// <inheritdoc />
-    public Task AddFavoriteGameSystemAsync(AddUserFavoriteGameSystemRequest request, CancellationToken ct = default)
+    public Task AddFavoriteGameAsync(AddUserFavoriteGameRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
-        return ChangeFavoriteGameSystemAsync(request.GameSystemId!.Value, add: true, ct);
+        return ChangeFavoriteGameAsync(request.GameId!.Value, add: true, ct);
     }
 
     /// <inheritdoc />
-    public Task RemoveFavoriteGameSystemAsync(Guid gameSystemId, CancellationToken ct = default) =>
-        ChangeFavoriteGameSystemAsync(gameSystemId, add: false, ct);
+    public Task RemoveFavoriteGameAsync(Guid gameId, CancellationToken ct = default) =>
+        ChangeFavoriteGameAsync(gameId, add: false, ct);
 
-    private async Task ChangeFavoriteGameSystemAsync(Guid gameSystemId, bool add, CancellationToken ct)
+    private async Task ChangeFavoriteGameAsync(Guid gameId, bool add, CancellationToken ct)
     {
         if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireUser))
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
@@ -269,22 +269,22 @@ public class UsersService(
                 continue;
             }
 
-            await GameSystemTrackingHelper.TrackForWriteAsync(dbContext, gameSystemId, ct);
+            await GameTrackingHelper.TrackForWriteAsync(dbContext, gameId, ct);
             if (add)
             {
-                dbContext.UserFavoriteGameSystems.Add(new UserFavoriteGameSystem
+                dbContext.UserFavoriteGames.Add(new UserFavoriteGame
                 {
                     UserId = userId,
-                    GameSystemId = gameSystemId,
+                    GameId = gameId,
                     AddedAt = DateTime.UtcNow,
                 });
             }
             else
             {
-                var favorite = await dbContext.UserFavoriteGameSystems.SingleOrDefaultAsync(
-                    favorite => favorite.UserId == userId && favorite.GameSystemId == gameSystemId, ct)
-                    ?? throw new NotFoundException(StringConstants.FavoriteGameSystemNotFound);
-                dbContext.UserFavoriteGameSystems.Remove(favorite);
+                var favorite = await dbContext.UserFavoriteGames.SingleOrDefaultAsync(
+                    favorite => favorite.UserId == userId && favorite.GameId == gameId, ct)
+                    ?? throw new NotFoundException(StringConstants.FavoriteGameNotFound);
+                dbContext.UserFavoriteGames.Remove(favorite);
             }
 
             await dbContext.SaveChangesAsync(ct);
@@ -410,7 +410,7 @@ public class UsersService(
         await EnsureSucceededAsync(await userManager.UpdateAsync(user));
 
         await dbContext.UserProfileLinks.Where(link => link.UserId == user.Id).ExecuteDeleteAsync(ct);
-        await dbContext.UserFavoriteGameSystems.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+        await dbContext.UserFavoriteGames.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
             .Where(favorite => favorite.UserId == user.Id).ExecuteDeleteAsync(ct);
         await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id, ct);
         var picture = await RetireProfilePictureAsync(user, ct);

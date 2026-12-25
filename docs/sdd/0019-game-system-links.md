@@ -21,15 +21,15 @@ The PRD owns the new product behavior.
 
 | Decision | Reason | Approved behavior or existing technical source |
 |---|---|---|
-| Store links in a separate required one-to-many relationship. | A link belongs to one system. Internal keys do not add public identity or order. | PRD scope; `GameSystemReview` entity shape; SDD 0001, Entities and persistence. |
-| Use standard `[Url]` and shared-helper nested validation. | HTTP and direct service callers reject invalid input before storage access. | The user's explicit PR35 follow-up instruction; `RequestValidationHelper.Validate`, `GameSystemService.CreateAsync`, and `UpdateAsync`. |
-| Generate child GUIDs in the service and map one child response at a time. | Services own new entity keys. Each mapper owns its entity's response. | `GameSystemReviewService.CreateAsync`, `GameSystemReviewMapper.ToResponse`, and SDD 0001. |
-| Use `ICollection<GameSystemLink>` for the navigation. | The entity does not need a concrete list API. | `AppUser.RefreshTokens` and `AppUser.UserRoles`. |
+| Store links in a separate required one-to-many relationship. | A link belongs to one system. Internal keys do not add public identity or order. | PRD scope; `GameReview` entity shape; SDD 0001, Entities and persistence. |
+| Use standard `[Url]` and shared-helper nested validation. | HTTP and direct service callers reject invalid input before storage access. | The user's explicit PR35 follow-up instruction; `RequestValidationHelper.Validate`, `GameService.CreateAsync`, and `UpdateAsync`. |
+| Generate child GUIDs in the service and map one child response at a time. | Services own new entity keys. Each mapper owns its entity's response. | `GameReviewService.CreateAsync`, `GameReviewMapper.ToResponse`, and SDD 0001. |
+| Use `ICollection<GameLink>` for the navigation. | The entity does not need a concrete list API. | `AppUser.RefreshTokens` and `AppUser.UserRoles`. |
 | Replace the full collection on PUT. | Omitted, null, and empty inputs all clear links. | PRD rules 11–12; existing catalog replacement behavior. |
 | Include links before the existing catalog projection. | The mapper receives the selected systems and their children without a query per system. | `UsersService.QueryStaffAsync`; SDD 0017, Catalog queries. |
-| Use the parent's named soft-delete filter on children. | Required navigation queries must have the same visibility. | `GameSystemReviewConfiguration.Configure`; SDD 0015, Reads. |
+| Use the parent's named soft-delete filter on children. | Required navigation queries must have the same visibility. | `GameReviewConfiguration.Configure`; SDD 0015, Reads. |
 | Use required-dependent cascade behavior. | Replacement removes old child rows. Soft deletion does not remove the parent row. | `RefreshTokenConfiguration.Configure` and the required Identity join relationships. Review and file retention rules do not apply to links. |
-| Check the parent deletion token during child replacement. | A link-only edit must not bypass deletion-state concurrency checks. | `GameSystemTrackingHelper.TrackForWriteAsync`; SDD 0015, Writes. |
+| Check the parent deletion token during child replacement. | A link-only edit must not bypass deletion-state concurrency checks. | `GameTrackingHelper.TrackForWriteAsync`; SDD 0015, Writes. |
 
 ## Components and data
 
@@ -37,13 +37,13 @@ The PRD owns the new product behavior.
 
 | Component | Design |
 |---|---|
-| `GameSystem.Description` | Optional string with maximum length 5000. |
-| `GameSystem.Links` | `ICollection<GameSystemLink>`, initially empty. No count cap or ordinal. |
-| `GameSystemLink` | Regular data entity with internal `Guid Id`, required `Guid GameSystemId`, parent navigation, `Name`, and `Url`. |
-| `GameSystemLinkConfiguration` | Required name up to 200, required URL up to 2000, required parent FK, cascade behavior, FK index, and named visibility filter. |
-| `CreateGameSystemRequest`, `UpdateGameSystemRequest` | Description maximum 5000; nullable `IReadOnlyList<GameSystemLinkRequest?>`. |
-| `GameSystemLinkRequest`, `GameSystemLinkResponse` | Only `Name` and `Url` are public link data. |
-| `GameSystemResponse.Links` | Non-null `IReadOnlyList<GameSystemLinkResponse>`, initially empty. Detail and recovery responses inherit it. |
+| `Game.Description` | Optional string with maximum length 5000. |
+| `Game.Links` | `ICollection<GameLink>`, initially empty. No count cap or ordinal. |
+| `GameLink` | Regular data entity with internal `Guid Id`, required `Guid GameId`, parent navigation, `Name`, and `Url`. |
+| `GameLinkConfiguration` | Required name up to 200, required URL up to 2000, required parent FK, cascade behavior, FK index, and named visibility filter. |
+| `CreateGameRequest`, `UpdateGameRequest` | Description maximum 5000; nullable `IReadOnlyList<GameLinkRequest?>`. |
+| `GameLinkRequest`, `GameLinkResponse` | Only `Name` and `Url` are public link data. |
+| `GameResponse.Links` | Non-null `IReadOnlyList<GameLinkResponse>`, initially empty. Detail and recovery responses inherit it. |
 
 Keep types in the existing data entity, configuration, business model, and mapper folders.
 Do not add a repository, service, dependency, or controller for individual links.
@@ -63,7 +63,7 @@ Do not visit the address or check its content or availability.
 MVC performs normal nested model validation for HTTP requests.
 Both service writes call only `RequestValidationHelper.Validate(request)` before storage access.
 The `Validate(object? request)` overload validates the parent and dispatches its links for both create and update types, including a parent passed as `object`.
-The public static `Validate(IReadOnlyList<GameSystemLinkRequest?>? links)` overload accepts null and empty collections.
+The public static `Validate(IReadOnlyList<GameLinkRequest?>? links)` overload accepts null and empty collections.
 It validates each child through the object overload. A null child throws `BusinessValidationException`.
 A null object request remains invalid. Use an explicit object type for null-request calls.
 Validate the complete collection before adding a parent, assigning fields, clearing links, or adding children.
@@ -82,14 +82,14 @@ After validation and a successful lookup, mark the parent's unchanged `DeletedAt
 This uses its existing concurrency token even when name and description do not change.
 Do not replace the service's nullable missing-parent result with a different helper contract.
 Replace editable catalog fields, clear the child collection, and add the supplied new children.
-Mark each new child as `Added` through `context.GameSystemLinks.Add`.
+Mark each new child as `Added` through `context.GameLinks.Add`.
 A generated GUID must not cause EF Core to treat a new child as an existing row.
 The required relationship removes tracked orphans.
 One `SaveChangesAsync` commits the parent and child changes atomically.
 Pass the cancellation token to each database operation.
 
-`GameSystemLinkMapper.ToResponse` maps one link.
-`GameSystemMapper` composes those mappings for normal, detail, and recovery responses.
+`GameLinkMapper.ToResponse` maps one link.
+`GameMapper` composes those mappings for normal, detail, and recovery responses.
 Mappers do not generate keys or validate requests.
 
 Keep parent identity, creation time, file slots, attachments, and reviews unchanged.
@@ -104,7 +104,7 @@ Rating sorts still calculate summaries before paging. Other catalog sorts keep t
 Do not load review rows or issue a link query for each returned system.
 No link order is promised.
 
-Apply the existing named `SoftDelete` filter with `link.GameSystem.DeletedAt == null`.
+Apply the existing named `SoftDelete` filter with `link.Game.DeletedAt == null`.
 Links do not have their own deletion timestamp.
 Soft deletion changes only the parent timestamp and retains child rows.
 Normal reads and edits keep the filter enabled.
@@ -113,7 +113,7 @@ Recovery results include retained links. Restoration makes the same links visibl
 
 ## Contracts and access control
 
-Keep the routes and policies in `GameSystemsController`.
+Keep the routes and policies in `GamesController`.
 
 | Operation | Link behavior | Existing access and result |
 |---|---|---|
@@ -138,8 +138,8 @@ Keep whole exception logs and structured operation messages. Do not log submitte
 
 ## Migration and rollout
 
-Use `20261224010055_AddGameSystemLinks`, its generated designer, and the model snapshot.
-The migration expands nullable `GameSystems.Description` to `character varying(5000)`.
+Use `20261224010055_AddGameLinks`, its generated designer, and the model snapshot.
+The migration expands nullable `Games.Description` to `character varying(5000)`.
 It creates the empty link table with its required FK and index.
 Keep every earlier migration byte-for-byte. Do not recreate the removed cover-reference field.
 CLR collection and modifier changes do not require a different relational schema.

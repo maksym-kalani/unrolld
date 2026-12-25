@@ -11,7 +11,7 @@
 ## Context and constraints
 
 This design supports reversible deletion for the resource types listed in the PRD.
-The initial adopter is `GameSystem`. Adoption does not change other entity types or their relationships.
+The initial adopter is `Game`. Adoption does not change other entity types or their relationships.
 Account deletion keeps its own privacy and access rules. `AppUser` does not adopt this pattern.
 
 ## Decisions and alternatives
@@ -49,7 +49,7 @@ Account deletion keeps its own privacy and access rules. `AppUser` does not adop
 
 ## Migration and rollout
 
-Add the nullable column to the `GameSystem` mapping only. Existing game systems start active because they have no deletion state to migrate.
+Add the nullable column to the `Game` mapping only. Existing game systems start active because they have no deletion state to migrate.
 Previously removed rows remain absent. Review any rollback that removes `deleted_at`: dropping the column without handling deleted rows can expose them again.
 
 ## Requirements coverage and verification
@@ -73,6 +73,6 @@ A tracked entity can bypass a new filtered lookup if code uses `FindAsync`. A wr
 ## Implementation sequence
 
 1. Define `ISoftDeletable` and the shared EF configuration method in the data layer.
-2. Implement the interface on `GameSystem`, call the method from its EF configuration, and generate the migration.
+2. Implement the interface on `Game`, call the method from its EF configuration, and generate the migration.
 3. Use filtered LINQ lookups and explicit tracked delete and restore writes in the game system service.
 4. Add authorized recovery access under the resource contract and run the planned PostgreSQL integration checks.

@@ -38,7 +38,7 @@ public sealed class FoundationTests : IntegrationTestBase
 
         // Act
         var actor = await Environment.CreateActorAsync("User");
-        using var response = await right.GetAsync("/api/game-systems");
+        using var response = await right.GetAsync("/api/games");
 
         // Assert
         Assert.True(left.BaseAddress.IsLoopback);

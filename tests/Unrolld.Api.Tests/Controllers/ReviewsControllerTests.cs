@@ -33,7 +33,7 @@ public sealed class ReviewsControllerTests
     public async Task Create_OnSuccess_ReturnsReviewAndFlatItemLocation()
     {
         // Arrange
-        var request = new CreateReviewRequest { GameSystemId = Guid.NewGuid(), Rating = 4, Text = "Clear" };
+        var request = new CreateReviewRequest { GameId = Guid.NewGuid(), Rating = 4, Text = "Clear" };
         var review = new ReviewResponse { Id = Guid.NewGuid() };
         _service.CreateAsync(request, default).Returns(review);
 

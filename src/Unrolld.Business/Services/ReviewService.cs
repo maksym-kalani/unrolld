@@ -25,8 +25,8 @@ public class ReviewService(AppDbContext context, IAuthContext authContext) : IRe
     {
         RequestValidationHelper.Validate(request);
         var query = context.Reviews.AsNoTracking();
-        if (request.GameSystemId.HasValue)
-            query = query.Where(review => review.GameSystemId == request.GameSystemId.Value);
+        if (request.GameId.HasValue)
+            query = query.Where(review => review.GameId == request.GameId.Value);
         if (!string.IsNullOrWhiteSpace(request.AuthorId))
             query = query.Where(review => review.AuthorId == request.AuthorId);
         return await query.ToPagedResponseAsync(request, SortMap, review => review.ToResponse(), ct);
@@ -37,13 +37,13 @@ public class ReviewService(AppDbContext context, IAuthContext authContext) : IRe
     {
         RequestValidationHelper.Validate(request);
         var authorId = authContext.GetUserIdOrThrow();
-        var gameSystemId = request.GameSystemId!.Value;
-        await GameSystemTrackingHelper.TrackForWriteAsync(context, gameSystemId, ct);
+        var gameId = request.GameId!.Value;
+        await GameTrackingHelper.TrackForWriteAsync(context, gameId, ct);
         var now = DateTime.UtcNow;
         var review = new Review
         {
             Id = Guid.NewGuid(),
-            GameSystemId = gameSystemId,
+            GameId = gameId,
             AuthorId = authorId,
             Rating = request.Rating,
             Text = request.Text,
@@ -63,7 +63,7 @@ public class ReviewService(AppDbContext context, IAuthContext authContext) : IRe
         var review = await GetReviewAsync(reviewId, ct);
         if (review.AuthorId != authorId)
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
-        await GameSystemTrackingHelper.TrackForWriteAsync(context, review.GameSystemId, ct);
+        await GameTrackingHelper.TrackForWriteAsync(context, review.GameId, ct);
         review.Rating = request.Rating;
         review.Text = request.Text;
         context.Entry(review).Property(item => item.Rating).IsModified = true;
@@ -79,7 +79,7 @@ public class ReviewService(AppDbContext context, IAuthContext authContext) : IRe
         var review = await GetReviewAsync(reviewId, ct);
         if (review.AuthorId != actorId && !await authContext.IsAuthorizedAsync(AppPolicies.RequireModerator))
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
-        await GameSystemTrackingHelper.TrackForWriteAsync(context, review.GameSystemId, ct);
+        await GameTrackingHelper.TrackForWriteAsync(context, review.GameId, ct);
         context.Reviews.Remove(review);
         await context.SaveChangesAsync(ct);
     }

@@ -18,7 +18,7 @@ public sealed class StoredFileMapperTests
         Assert.NotEqual(Guid.Empty, result.Id);
         Assert.InRange(result.CreatedAt, before, DateTime.UtcNow);
         Assert.Equal(StoredFileKind.Attachment, result.Kind);
-        Assert.Equal(systemId, result.GameSystemId);
+        Assert.Equal(systemId, result.GameId);
         Assert.Equal("uploader", result.UploaderId);
         Assert.Equal(content.BlobKey, result.BlobKey);
         Assert.Equal(content.FileName, result.FileName);
@@ -32,14 +32,14 @@ public sealed class StoredFileMapperTests
         var original = Content().ToEntity(StoredFileKind.Attachment, "previous", Guid.NewGuid());
         var id = original.Id;
         var createdAt = original.CreatedAt;
-        var parent = original.GameSystemId;
+        var parent = original.GameId;
         var content = Content();
 
         original.ApplyContent(content, "replacement");
 
         Assert.Equal(id, original.Id);
         Assert.Equal(createdAt, original.CreatedAt);
-        Assert.Equal(parent, original.GameSystemId);
+        Assert.Equal(parent, original.GameId);
         Assert.Equal(StoredFileKind.Attachment, original.Kind);
         Assert.Equal("replacement", original.UploaderId);
         Assert.Equal(content.BlobKey, original.BlobKey);

@@ -95,7 +95,7 @@ public sealed class CredentialCountTests : IntegrationTestBase
         {
             var auth = all[i];
             using var bearer = Environment.CreateBearerClient(auth);
-            using var read = await bearer.GetAsync("/api/game-systems");
+            using var read = await bearer.GetAsync("/api/games");
             Assert.Equal(HttpStatusCode.OK, read.StatusCode);
             using var client = Environment.CreateClient(IPAddress.Parse($"127.0.0.{30 + i}"));
             using var refresh = await client.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = auth.RefreshToken });
@@ -106,7 +106,7 @@ public sealed class CredentialCountTests : IntegrationTestBase
             Assert.False(auth.RefreshToken == replacement.RefreshToken);
             replacements.Add(replacement);
             using var renewed = Environment.CreateBearerClient(replacement);
-            using var renewedRead = await renewed.GetAsync("/api/game-systems");
+            using var renewedRead = await renewed.GetAsync("/api/games");
             Assert.Equal(HttpStatusCode.OK, renewedRead.StatusCode);
             await using var verify = Environment.CreateDbContext();
             var old = await verify.RefreshTokens.AsNoTracking().SingleAsync(x => x.Token == AccountAccessTests.Hash(auth.RefreshToken));
@@ -238,7 +238,7 @@ public sealed class CredentialCountTests : IntegrationTestBase
             }
         }
         using var bearer = Environment.CreateBearerClient(replacement ?? original);
-        using var read = await bearer.GetAsync("/api/game-systems");
+        using var read = await bearer.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
         if (outcome != "success")
         {

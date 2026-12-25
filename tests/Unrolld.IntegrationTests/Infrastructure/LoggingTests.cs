@@ -200,7 +200,7 @@ public sealed class DevelopmentLoggingTests : IntegrationTestBase
         var logger = Environment.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Integration.DevelopmentProbe");
 
         // Act
-        using var response = await client.GetAsync("/api/game-systems");
+        using var response = await client.GetAsync("/api/games");
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Unauthorized);

@@ -56,16 +56,16 @@ public static class StringConstants
     public const string UserNotCurrentlyBanned = "User is not currently banned.";
     public const string SupersededByNewBan = "Superseded by new ban.";
 
-    // Game system reviews
+    // Reviews
     public const string EditExistingReview = "Edit your existing review.";
-    public const string GameSystemNotFound = "Game system not found.";
-    public const string GameSystemTagAlreadyAssigned = "The game system already has this tag.";
-    public const string GameSystemTagsRequireActiveState = "Tag filters require the active game system state.";
-    public const string ReviewNotFound = "Game system review not found.";
+    public const string GameNotFound = "Game not found.";
+    public const string GameTagAlreadyAssigned = "The game already has this tag.";
+    public const string GameTagsRequireActiveState = "Tag filters require active games.";
+    public const string ReviewNotFound = "Review not found.";
 
     // Profile favorites
-    public const string FavoriteGameSystemAlreadyAdded = "The game system is already a favorite.";
-    public const string FavoriteGameSystemNotFound = "Favorite game system not found.";
+    public const string FavoriteGameAlreadyAdded = "The game is already a favorite.";
+    public const string FavoriteGameNotFound = "Favorite game not found.";
 
     // Stored files
     public const string AccountNotFound = "Account not found.";
@@ -77,7 +77,7 @@ public static class StringConstants
     public const string StoredFileSinglePartRequired = "The form must contain one file part named file.";
     public const string EmptyStoredFile = "File is empty.";
     public const string StoredFileTooLarge = "File exceeds the size limit.";
-    public const string StoredFileAttachmentCapReached = "A game system can have no more than ten documents.";
+    public const string StoredFileAttachmentCapReached = "A game can have no more than ten documents.";
 
     // User deletion
     public const string AccountChangedConcurrently = "The account changed concurrently.";

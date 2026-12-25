@@ -10,13 +10,13 @@ public class AppDbContext : IdentityDbContext<AppUser, IdentityRole, string, Ide
 {
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
-    public DbSet<GameSystem> GameSystems => Set<GameSystem>();
-    public DbSet<GameSystemLink> GameSystemLinks => Set<GameSystemLink>();
-    public DbSet<GameSystemTag> GameSystemTags => Set<GameSystemTag>();
+    public DbSet<Game> Games => Set<Game>();
+    public DbSet<GameLink> GameLinks => Set<GameLink>();
+    public DbSet<GameTag> GameTags => Set<GameTag>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<UserBan> UserBans => Set<UserBan>();
     public DbSet<UserProfileLink> UserProfileLinks => Set<UserProfileLink>();
-    public DbSet<UserFavoriteGameSystem> UserFavoriteGameSystems => Set<UserFavoriteGameSystem>();
+    public DbSet<UserFavoriteGame> UserFavoriteGames => Set<UserFavoriteGame>();
     public DbSet<Review> Reviews => Set<Review>();
     public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
 

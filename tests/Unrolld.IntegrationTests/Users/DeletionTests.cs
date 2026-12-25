@@ -39,7 +39,7 @@ public sealed class DeletionTests : IntegrationTestBase
             user.PhoneNumber = "+10000000000";
             user.PhoneNumberConfirmed = true;
             user.TwoFactorEnabled = true;
-            arrange.GameSystems.Add(new GameSystem { Id = Guid.NewGuid(), Name = "retained", Description = "unchanged resource content", CreatedAt = DateTime.UtcNow });
+            arrange.Games.Add(new Game { Id = Guid.NewGuid(), Name = "retained", Description = "unchanged resource content", CreatedAt = DateTime.UtcNow });
             arrange.UserProfileLinks.Add(new UserProfileLink
             {
                 Id = Guid.NewGuid(),
@@ -79,7 +79,7 @@ public sealed class DeletionTests : IntegrationTestBase
                 Assert.Equal(RevokeReason.SecurityRevocation, token.RevokeReason);
             });
             Assert.Null((await db.RefreshTokens.AsNoTracking().SingleAsync(x => x.UserId == other.Id)).RevokedAt);
-            var system = await db.GameSystems.AsNoTracking().SingleAsync();
+            var system = await db.Games.AsNoTracking().SingleAsync();
             Assert.Equal("retained", system.Name);
             Assert.Equal("unchanged resource content", system.Description);
             Assert.Equal("unchanged moderation text", (await db.UserBans.AsNoTracking().SingleAsync()).Reason);
@@ -88,13 +88,13 @@ public sealed class DeletionTests : IntegrationTestBase
         foreach (var credential in new[] { auth, secondAuth })
         {
             using var oldClient = Environment.CreateBearerClient(credential);
-            using var bearer = await oldClient.GetAsync("/api/game-systems");
+            using var bearer = await oldClient.GetAsync("/api/games");
             await HttpAssert.ProblemAsync(bearer, HttpStatusCode.Unauthorized);
             using var refresh = await anonymous.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = credential.RefreshToken });
             await HttpAssert.ProblemAsync(refresh, HttpStatusCode.Unauthorized);
         }
         using var otherBearer = Environment.CreateBearerClient(otherAuth);
-        using var otherRead = await otherBearer.GetAsync("/api/game-systems");
+        using var otherRead = await otherBearer.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, otherRead.StatusCode);
         using var login = await anonymous.PostAsJsonAsync("/api/auth/login", new LoginRequest { UserName = target.UserName, Password = target.Password });
         await HttpAssert.ProblemAsync(login, HttpStatusCode.Unauthorized);
@@ -184,7 +184,7 @@ public sealed class DeletionTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         Assert.Null((await db.RefreshTokens.AsNoTracking().SingleAsync(x => x.UserId == target.Id)).RevokedAt);
         using var oldClient = Environment.CreateBearerClient(auth);
-        using var read = await oldClient.GetAsync("/api/game-systems");
+        using var read = await oldClient.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
     }
 

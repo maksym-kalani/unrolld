@@ -50,81 +50,81 @@ public class StoredFileController(IStoredFileService files) : ControllerBase
         return NoContent();
     }
 
-    [HttpPost("game-systems/{id:guid}/logo")]
+    [HttpPost("games/{id:guid}/logo")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
     [ResponseCache(NoStore = true)]
     [RequestSizeLimit(StoredFileLimits.CatalogPictureRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = StoredFileLimits.CatalogPictureRequestBytes, ValueCountLimit = 1)]
-    public Task<ActionResult<StoredFilePictureResponse>> SetLogo([FromServices] IGameSystemService gameSystems,
+    public Task<ActionResult<StoredFilePictureResponse>> SetLogo([FromServices] IGameService games,
         [FromRoute] Guid id, IFormFile file, CancellationToken ct) =>
-        SetCatalogPictureAsync(gameSystems, id, StoredFileCatalogPictureSlot.Logo, file, ct);
+        SetCatalogPictureAsync(games, id, StoredFileCatalogPictureSlot.Logo, file, ct);
 
-    [HttpDelete("game-systems/{id:guid}/logo")]
+    [HttpDelete("games/{id:guid}/logo")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
-    public Task<IActionResult> RemoveLogo([FromServices] IGameSystemService gameSystems, [FromRoute] Guid id,
-        CancellationToken ct) => RemoveCatalogPictureAsync(gameSystems, id, StoredFileCatalogPictureSlot.Logo, ct);
+    public Task<IActionResult> RemoveLogo([FromServices] IGameService games, [FromRoute] Guid id,
+        CancellationToken ct) => RemoveCatalogPictureAsync(games, id, StoredFileCatalogPictureSlot.Logo, ct);
 
-    [HttpPost("game-systems/{id:guid}/artwork")]
+    [HttpPost("games/{id:guid}/artwork")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
     [ResponseCache(NoStore = true)]
     [RequestSizeLimit(StoredFileLimits.CatalogPictureRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = StoredFileLimits.CatalogPictureRequestBytes, ValueCountLimit = 1)]
-    public Task<ActionResult<StoredFilePictureResponse>> SetArtwork([FromServices] IGameSystemService gameSystems,
+    public Task<ActionResult<StoredFilePictureResponse>> SetArtwork([FromServices] IGameService games,
         [FromRoute] Guid id, IFormFile file, CancellationToken ct) =>
-        SetCatalogPictureAsync(gameSystems, id, StoredFileCatalogPictureSlot.Artwork, file, ct);
+        SetCatalogPictureAsync(games, id, StoredFileCatalogPictureSlot.Artwork, file, ct);
 
-    [HttpDelete("game-systems/{id:guid}/artwork")]
+    [HttpDelete("games/{id:guid}/artwork")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
-    public Task<IActionResult> RemoveArtwork([FromServices] IGameSystemService gameSystems, [FromRoute] Guid id,
-        CancellationToken ct) => RemoveCatalogPictureAsync(gameSystems, id, StoredFileCatalogPictureSlot.Artwork, ct);
+    public Task<IActionResult> RemoveArtwork([FromServices] IGameService games, [FromRoute] Guid id,
+        CancellationToken ct) => RemoveCatalogPictureAsync(games, id, StoredFileCatalogPictureSlot.Artwork, ct);
 
-    [HttpPost("game-systems/{id:guid}/attachments")]
+    [HttpPost("games/{id:guid}/attachments")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
     [ResponseCache(NoStore = true)]
     [RequestSizeLimit(StoredFileLimits.AttachmentRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = StoredFileLimits.AttachmentRequestBytes, ValueCountLimit = 1)]
-    public Task<ActionResult<StoredFileAttachmentResponse>> AddAttachment([FromServices] IGameSystemService gameSystems,
+    public Task<ActionResult<StoredFileAttachmentResponse>> AddAttachment([FromServices] IGameService games,
         [FromRoute] Guid id, IFormFile file, CancellationToken ct) =>
-        WriteAttachmentAsync(gameSystems, id, null, file, ct);
+        WriteAttachmentAsync(games, id, null, file, ct);
 
-    [HttpPut("game-systems/{id:guid}/attachments/{fileId:guid}")]
+    [HttpPut("games/{id:guid}/attachments/{fileId:guid}")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
     [ResponseCache(NoStore = true)]
     [RequestSizeLimit(StoredFileLimits.AttachmentRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = StoredFileLimits.AttachmentRequestBytes, ValueCountLimit = 1)]
     public Task<ActionResult<StoredFileAttachmentResponse>> ReplaceAttachment(
-        [FromServices] IGameSystemService gameSystems, [FromRoute] Guid id, [FromRoute] Guid fileId,
-        IFormFile file, CancellationToken ct) => WriteAttachmentAsync(gameSystems, id, fileId, file, ct);
+        [FromServices] IGameService games, [FromRoute] Guid id, [FromRoute] Guid fileId,
+        IFormFile file, CancellationToken ct) => WriteAttachmentAsync(games, id, fileId, file, ct);
 
-    [HttpDelete("game-systems/{id:guid}/attachments/{fileId:guid}")]
+    [HttpDelete("games/{id:guid}/attachments/{fileId:guid}")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
-    public async Task<IActionResult> RemoveAttachment([FromServices] IGameSystemService gameSystems,
+    public async Task<IActionResult> RemoveAttachment([FromServices] IGameService games,
         [FromRoute] Guid id, [FromRoute] Guid fileId, CancellationToken ct)
     {
-        await gameSystems.RemoveAttachmentAsync(id, fileId, ct);
+        await games.RemoveAttachmentAsync(id, fileId, ct);
         return NoContent();
     }
 
-    private async Task<ActionResult<StoredFilePictureResponse>> SetCatalogPictureAsync(IGameSystemService gameSystems,
+    private async Task<ActionResult<StoredFilePictureResponse>> SetCatalogPictureAsync(IGameService games,
         Guid id, StoredFileCatalogPictureSlot slot, IFormFile file, CancellationToken ct)
     {
         await using var stream = OpenUpload(file);
-        var (picture, created) = await gameSystems.SetCatalogPictureAsync(id, slot, file.FileName, file.ContentType, stream, ct);
+        var (picture, created) = await games.SetCatalogPictureAsync(id, slot, file.FileName, file.ContentType, stream, ct);
         return WriteResult(picture.Id, picture, created);
     }
 
-    private async Task<IActionResult> RemoveCatalogPictureAsync(IGameSystemService gameSystems, Guid id,
+    private async Task<IActionResult> RemoveCatalogPictureAsync(IGameService games, Guid id,
         StoredFileCatalogPictureSlot slot, CancellationToken ct)
     {
-        await gameSystems.RemoveCatalogPictureAsync(id, slot, ct);
+        await games.RemoveCatalogPictureAsync(id, slot, ct);
         return NoContent();
     }
 
-    private async Task<ActionResult<StoredFileAttachmentResponse>> WriteAttachmentAsync(IGameSystemService gameSystems,
+    private async Task<ActionResult<StoredFileAttachmentResponse>> WriteAttachmentAsync(IGameService games,
         Guid id, Guid? fileId, IFormFile file, CancellationToken ct)
     {
         await using var stream = OpenUpload(file);
-        var attachment = await gameSystems.WriteAttachmentAsync(id, fileId, file.FileName, file.ContentType, stream, ct);
+        var attachment = await games.WriteAttachmentAsync(id, fileId, file.FileName, file.ContentType, stream, ct);
         return WriteResult(attachment.Id, attachment, fileId is null);
     }
 

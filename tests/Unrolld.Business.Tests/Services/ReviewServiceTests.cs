@@ -28,7 +28,7 @@ public sealed class ReviewServiceTests
     public async Task CreateAsync_OnInvalidFields_RejectsBeforeStorage(int rating, string? text)
     {
         // Arrange
-        var request = new CreateReviewRequest { GameSystemId = Guid.NewGuid(), Rating = rating, Text = text! };
+        var request = new CreateReviewRequest { GameId = Guid.NewGuid(), Rating = rating, Text = text! };
 
         // Act & Assert
         await Assert.ThrowsAsync<BusinessValidationException>(() => sut.CreateAsync(request));

@@ -10,5 +10,5 @@ public class ReviewQueryRequest : PagedRequest
     [NoNullByte]
     public string? AuthorId { get; set; }
 
-    public Guid? GameSystemId { get; set; }
+    public Guid? GameId { get; set; }
 }

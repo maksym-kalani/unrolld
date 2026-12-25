@@ -1,7 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
-using Unrolld.Business.Models.GameSystem;
+using Unrolld.Business.Models.Game;
 using Unrolld.Business.Models.Users;
 
 namespace Unrolld.Business.Helpers;
@@ -40,19 +40,19 @@ internal static class RequestValidationHelper
             throw new BusinessValidationException(string.Join(" ", errors.Select(e => e.ErrorMessage)));
 
 
-        if (request is CreateGameSystemRequest createRequest)
+        if (request is CreateGameRequest createRequest)
             Validate(createRequest.Links);
-        else if (request is UpdateGameSystemRequest updateRequest)
+        else if (request is UpdateGameRequest updateRequest)
             Validate(updateRequest.Links);
-        else if (request is GameSystemQueryRequest { Tags: { } tags })
+        else if (request is GameQueryRequest { Tags: { } tags })
             foreach (var value in tags)
-                Validate(new GameSystemTagRequest { Value = value });
+                Validate(new GameTagRequest { Value = value });
         else if (request is ReplaceUserProfileLinksRequest replaceRequest)
             foreach (var link in replaceRequest.Links ?? [])
                 Validate((object?)link);
     }
 
-    public static void Validate(IReadOnlyList<GameSystemLinkRequest?>? links)
+    public static void Validate(IReadOnlyList<GameLinkRequest?>? links)
     {
         if (links is null)
             return;

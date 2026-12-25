@@ -27,14 +27,18 @@ public sealed class ReviewRenameMigrationTests : IntegrationTestBase
             await db.GetService<IMigrator>().MigrateAsync(PreviousMigration);
             var author = await db.Users.AsNoTracking().SingleAsync();
             _authorId = author.Id;
-            db.GameSystems.Add(new GameSystem { Id = _systemId, Name = "Review rename", CreatedAt = DateTime.UnixEpoch });
-            await db.SaveChangesAsync();
+            await using (var priorCatalog = new PriorGameCatalogContext(
+                new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(db.Database.GetDbConnection()).Options))
+            {
+                priorCatalog.Games.Add(new Game { Id = _systemId, Name = "Review rename", CreatedAt = DateTime.UnixEpoch });
+                await priorCatalog.SaveChangesAsync();
+            }
             await using var oldModel = new PriorReviewContext(
                 new DbContextOptionsBuilder<PriorReviewContext>().UseNpgsql(db.Database.GetDbConnection()).Options);
             oldModel.Reviews.Add(new Review
             {
                 Id = _reviewId,
-                GameSystemId = _systemId,
+                GameId = _systemId,
                 AuthorId = author.Id,
                 Rating = 4,
                 Text = "Preserved review",
@@ -51,7 +55,7 @@ public sealed class ReviewRenameMigrationTests : IntegrationTestBase
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
 
         // Act
-        using var response = await reader.GetAsync($"/api/reviews?gameSystemId={_systemId}");
+        using var response = await reader.GetAsync($"/api/reviews?gameId={_systemId}");
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -66,14 +70,14 @@ public sealed class ReviewRenameMigrationTests : IntegrationTestBase
             var names = await ReadObjectNamesAsync(db, "Reviews");
             Assert.Contains("PK_Reviews", names);
             Assert.Contains("FK_Reviews_AspNetUsers_AuthorId", names);
-            Assert.Contains("FK_Reviews_GameSystems_GameSystemId", names);
+            Assert.Contains("FK_Reviews_Games_GameId", names);
             Assert.Contains("IX_Reviews_AuthorId", names);
-            Assert.Contains("IX_Reviews_GameSystemId_AuthorId", names);
+            Assert.Contains("IX_Reviews_GameId_AuthorId", names);
             Assert.DoesNotContain("GameSystemReviews", names);
             db.Reviews.Add(new Review
             {
                 Id = Guid.NewGuid(),
-                GameSystemId = _systemId,
+                GameId = _systemId,
                 AuthorId = _authorId,
                 Rating = 2,
                 Text = "Duplicate",
@@ -88,7 +92,7 @@ public sealed class ReviewRenameMigrationTests : IntegrationTestBase
         {
             var retained = await prior.Reviews.AsNoTracking().SingleAsync();
             Assert.Equal((_reviewId, _authorId, _systemId, "Preserved review", 4),
-                (retained.Id, retained.AuthorId, retained.GameSystemId, retained.Text, retained.Rating));
+                (retained.Id, retained.AuthorId, retained.GameId, retained.Text, retained.Rating));
             var names = await ReadObjectNamesAsync(prior, "GameSystemReviews");
             Assert.Contains("PK_GameSystemReviews", names);
             Assert.Contains("FK_GameSystemReviews_AspNetUsers_AuthorId", names);
@@ -102,7 +106,7 @@ public sealed class ReviewRenameMigrationTests : IntegrationTestBase
         await using var final = Environment.CreateDbContext();
         var finalReview = await final.Reviews.AsNoTracking().SingleAsync();
         Assert.Equal((_reviewId, _authorId, _systemId, "Preserved review", 4),
-            (finalReview.Id, finalReview.AuthorId, finalReview.GameSystemId, finalReview.Text, finalReview.Rating));
+            (finalReview.Id, finalReview.AuthorId, finalReview.GameId, finalReview.Text, finalReview.Rating));
     }
 
     private static async Task<HashSet<string>> ReadObjectNamesAsync(DbContext context, string tableName)

@@ -53,8 +53,8 @@ public class StoredFileService(AppDbContext db, IFileSystem fileSystem, IOptions
         var query = db.StoredFiles.AsNoTracking().Where(file => file.Id == fileId &&
             (file.Kind == StoredFileKind.Picture
                 ? db.VisibleDirectoryUsers(evaluationTime).Any(user => user.ProfilePictureId == file.Id)
-                    || db.GameSystems.Any(system => system.LogoId == file.Id || system.ArtworkId == file.Id)
-                : db.GameSystems.Any(system => system.Id == file.GameSystemId)))
+                    || db.Games.Any(system => system.LogoId == file.Id || system.ArtworkId == file.Id)
+                : db.Games.Any(system => system.Id == file.GameId)))
             .Select(file => new
             {
                 file.BlobKey,

@@ -14,7 +14,7 @@ public interface IReviewService
         CancellationToken ct = default);
 
     /// <summary>Creates a review for the authenticated author.</summary>
-    /// <param name="request">The game system ID and review fields.</param>
+    /// <param name="request">The game ID and review fields.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The saved review.</returns>
     Task<ReviewResponse> CreateAsync(CreateReviewRequest request, CancellationToken ct = default);

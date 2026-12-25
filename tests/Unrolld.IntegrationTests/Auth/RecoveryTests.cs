@@ -86,7 +86,7 @@ public sealed class RecoveryTests : IntegrationTestBase
         foreach (var credential in new[] { auth, secondAuth })
         {
             using var oldBearer = Environment.CreateBearerClient(credential);
-            using var read = await oldBearer.GetAsync("/api/game-systems");
+            using var read = await oldBearer.GetAsync("/api/games");
             await HttpAssert.ProblemAsync(read, HttpStatusCode.Unauthorized);
             using var refresh = await client.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = credential.RefreshToken });
             await HttpAssert.ProblemAsync(refresh, HttpStatusCode.Unauthorized);
@@ -107,7 +107,7 @@ public sealed class RecoveryTests : IntegrationTestBase
         }
         Assert.NotNull(otherAuth);
         using var otherBearer = Environment.CreateBearerClient(otherAuth);
-        using var otherRead = await otherBearer.GetAsync("/api/game-systems");
+        using var otherRead = await otherBearer.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, otherRead.StatusCode);
         using var reused = await client.PostAsJsonAsync("/api/auth/reset-password", request);
         await HttpAssert.ProblemAsync(reused, HttpStatusCode.BadRequest);
@@ -139,7 +139,7 @@ public sealed class RecoveryTests : IntegrationTestBase
         using var anonymous = Environment.CreateClient();
 
         // Act
-        using var beforeReset = await bearer.GetAsync("/api/game-systems");
+        using var beforeReset = await bearer.GetAsync("/api/games");
         using var reset = await anonymous.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordRequest
         {
             Email = actor.Email,
@@ -150,7 +150,7 @@ public sealed class RecoveryTests : IntegrationTestBase
         // Assert
         Assert.Equal(HttpStatusCode.OK, beforeReset.StatusCode);
         Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
-        using var afterReset = await bearer.GetAsync("/api/game-systems");
+        using var afterReset = await bearer.GetAsync("/api/games");
         await HttpAssert.ProblemAsync(afterReset, HttpStatusCode.Unauthorized);
         await using var db = Environment.CreateDbContext();
         Assert.NotNull((await db.RefreshTokens.AsNoTracking().SingleAsync(x => x.UserId == actor.Id)).RevokedAt);
@@ -222,13 +222,13 @@ public sealed class AccessExpiryTests : IntegrationTestBase
         var actor = await Environment.CreateActorAsync("User");
         var auth = await Environment.LoginAsync(actor);
         using var client = Environment.CreateBearerClient(auth);
-        using var before = await client.GetAsync("/api/game-systems");
+        using var before = await client.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, before.StatusCode);
         var expiry = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(auth.AccessToken).ValidTo;
         await Task.Delay(expiry - DateTime.UtcNow + TimeSpan.FromMilliseconds(100));
 
         // Act
-        using var response = await client.GetAsync("/api/game-systems");
+        using var response = await client.GetAsync("/api/games");
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Unauthorized);

@@ -229,7 +229,7 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("AspNetUserRoles", (string)null);
                 });
 
-            modelBuilder.Entity("Unrolld.Data.Entities.GameSystem", b =>
+            modelBuilder.Entity("Unrolld.Data.Entities.Game", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -264,16 +264,16 @@ namespace Unrolld.Data.Migrations
 
                     b.HasIndex("LogoId");
 
-                    b.ToTable("GameSystems");
+                    b.ToTable("Games");
                 });
 
-            modelBuilder.Entity("Unrolld.Data.Entities.GameSystemLink", b =>
+            modelBuilder.Entity("Unrolld.Data.Entities.GameLink", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("GameSystemId")
+                    b.Property<Guid>("GameId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Name")
@@ -288,18 +288,18 @@ namespace Unrolld.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("GameSystemId");
+                    b.HasIndex("GameId");
 
-                    b.ToTable("GameSystemLinks");
+                    b.ToTable("GameLinks");
                 });
 
-            modelBuilder.Entity("Unrolld.Data.Entities.GameSystemTag", b =>
+            modelBuilder.Entity("Unrolld.Data.Entities.GameTag", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("GameSystemId")
+                    b.Property<Guid>("GameId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Value")
@@ -310,10 +310,10 @@ namespace Unrolld.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("GameSystemId", "Value")
+                    b.HasIndex("GameId", "Value")
                         .IsUnique();
 
-                    b.ToTable("GameSystemTags");
+                    b.ToTable("GameTags");
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.RefreshToken", b =>
@@ -367,7 +367,7 @@ namespace Unrolld.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("GameSystemId")
+                    b.Property<Guid>("GameId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("Rating")
@@ -388,7 +388,7 @@ namespace Unrolld.Data.Migrations
 
                     b.HasIndex("AuthorId");
 
-                    b.HasIndex("GameSystemId", "AuthorId")
+                    b.HasIndex("GameId", "AuthorId")
                         .IsUnique();
 
                     b.ToTable("Reviews");
@@ -412,7 +412,7 @@ namespace Unrolld.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
-                    b.Property<Guid?>("GameSystemId")
+                    b.Property<Guid?>("GameId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Kind")
@@ -437,13 +437,13 @@ namespace Unrolld.Data.Migrations
                     b.HasIndex("BlobKey")
                         .IsUnique();
 
-                    b.HasIndex("GameSystemId");
+                    b.HasIndex("GameId");
 
                     b.HasIndex("UploaderId");
 
                     b.ToTable("StoredFiles", t =>
                         {
-                            t.HasCheckConstraint("CK_StoredFiles_ParentKind", "(\"Kind\" = 'Picture' AND \"GameSystemId\" IS NULL) OR (\"Kind\" = 'Attachment' AND \"GameSystemId\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_StoredFiles_ParentKind", "(\"Kind\" = 'Picture' AND \"GameId\" IS NULL) OR (\"Kind\" = 'Attachment' AND \"GameId\" IS NOT NULL)");
                         });
                 });
 
@@ -496,23 +496,23 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("UserBans");
                 });
 
-            modelBuilder.Entity("Unrolld.Data.Entities.UserFavoriteGameSystem", b =>
+            modelBuilder.Entity("Unrolld.Data.Entities.UserFavoriteGame", b =>
                 {
                     b.Property<string>("UserId")
                         .HasColumnType("text");
 
-                    b.Property<Guid>("GameSystemId")
+                    b.Property<Guid>("GameId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("AddedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.HasKey("UserId", "GameSystemId")
-                        .HasName("PK_UserFavoriteGameSystems");
+                    b.HasKey("UserId", "GameId")
+                        .HasName("PK_UserFavoriteGames");
 
-                    b.HasIndex("GameSystemId");
+                    b.HasIndex("GameId");
 
-                    b.ToTable("UserFavoriteGameSystems");
+                    b.ToTable("UserFavoriteGames");
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.UserProfileLink", b =>
@@ -609,7 +609,7 @@ namespace Unrolld.Data.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Unrolld.Data.Entities.GameSystem", b =>
+            modelBuilder.Entity("Unrolld.Data.Entities.Game", b =>
                 {
                     b.HasOne("Unrolld.Data.Entities.StoredFile", null)
                         .WithMany()
@@ -622,26 +622,26 @@ namespace Unrolld.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
-            modelBuilder.Entity("Unrolld.Data.Entities.GameSystemLink", b =>
+            modelBuilder.Entity("Unrolld.Data.Entities.GameLink", b =>
                 {
-                    b.HasOne("Unrolld.Data.Entities.GameSystem", "GameSystem")
+                    b.HasOne("Unrolld.Data.Entities.Game", "Game")
                         .WithMany("Links")
-                        .HasForeignKey("GameSystemId")
+                        .HasForeignKey("GameId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("GameSystem");
+                    b.Navigation("Game");
                 });
 
-            modelBuilder.Entity("Unrolld.Data.Entities.GameSystemTag", b =>
+            modelBuilder.Entity("Unrolld.Data.Entities.GameTag", b =>
                 {
-                    b.HasOne("Unrolld.Data.Entities.GameSystem", "GameSystem")
+                    b.HasOne("Unrolld.Data.Entities.Game", "Game")
                         .WithMany("Tags")
-                        .HasForeignKey("GameSystemId")
+                        .HasForeignKey("GameId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("GameSystem");
+                    b.Navigation("Game");
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.RefreshToken", b =>
@@ -663,22 +663,22 @@ namespace Unrolld.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Unrolld.Data.Entities.GameSystem", "GameSystem")
+                    b.HasOne("Unrolld.Data.Entities.Game", "Game")
                         .WithMany()
-                        .HasForeignKey("GameSystemId")
+                        .HasForeignKey("GameId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Author");
 
-                    b.Navigation("GameSystem");
+                    b.Navigation("Game");
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.StoredFile", b =>
                 {
-                    b.HasOne("Unrolld.Data.Entities.GameSystem", null)
+                    b.HasOne("Unrolld.Data.Entities.Game", null)
                         .WithMany()
-                        .HasForeignKey("GameSystemId")
+                        .HasForeignKey("GameId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Unrolld.Data.Entities.AppUser", null)
@@ -713,21 +713,21 @@ namespace Unrolld.Data.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Unrolld.Data.Entities.UserFavoriteGameSystem", b =>
+            modelBuilder.Entity("Unrolld.Data.Entities.UserFavoriteGame", b =>
                 {
-                    b.HasOne("Unrolld.Data.Entities.GameSystem", "GameSystem")
+                    b.HasOne("Unrolld.Data.Entities.Game", "Game")
                         .WithMany()
-                        .HasForeignKey("GameSystemId")
+                        .HasForeignKey("GameId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("Unrolld.Data.Entities.AppUser", null)
-                        .WithMany("FavoriteGameSystems")
+                        .WithMany("FavoriteGames")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.Navigation("GameSystem");
+                    b.Navigation("Game");
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.UserProfileLink", b =>
@@ -743,7 +743,7 @@ namespace Unrolld.Data.Migrations
 
             modelBuilder.Entity("Unrolld.Data.Entities.AppUser", b =>
                 {
-                    b.Navigation("FavoriteGameSystems");
+                    b.Navigation("FavoriteGames");
 
                     b.Navigation("ProfileLinks");
 
@@ -752,7 +752,7 @@ namespace Unrolld.Data.Migrations
                     b.Navigation("UserRoles");
                 });
 
-            modelBuilder.Entity("Unrolld.Data.Entities.GameSystem", b =>
+            modelBuilder.Entity("Unrolld.Data.Entities.Game", b =>
                 {
                     b.Navigation("Links");
 

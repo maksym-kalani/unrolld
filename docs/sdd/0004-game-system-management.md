@@ -41,16 +41,18 @@ The [Discovery SDD](0005-game-system-discovery.md) owns catalog reads and resour
 
 | Component | Current responsibility | Source |
 |---|---|---|
-| `GameSystemsController` | Accept requests and select HTTP results. | [Controller](../../src/Unrolld.Api/Controllers/GameSystemsController.cs) |
-| `IGameSystemService` | Declare catalog operations. | [Interface](../../src/Unrolld.Business/Interfaces/IGameSystemService.cs) |
-| `GameSystemService` | Create, find, replace, and remove entities. | [Service](../../src/Unrolld.Business/Services/GameSystemService.cs) |
-| `GameSystem` | Store catalog fields. | [Entity](../../src/Unrolld.Data/Entities/GameSystem.cs) |
-| `AppDbContext` | Expose `GameSystems` and apply model configuration. | [Context](../../src/Unrolld.Data/AppDbContext.cs) |
-| `GameSystemMapper.ToResponse` | Copy all five response fields. | [Mapper](../../src/Unrolld.Business/Mappers/GameSystemMapper.cs) |
+| `GamesController` | Accept requests and select HTTP results. | [Controller](../../src/Unrolld.Api/Controllers/GamesController.cs) |
+| `IGameService` | Declare catalog operations. | [Interface](../../src/Unrolld.Business/Interfaces/IGameService.cs) |
+| `GameService` | Create, find, replace, and remove entities. | [Service](../../src/Unrolld.Business/Services/GameService.cs) |
+| `Game` | Store catalog fields. | [Entity](../../src/Unrolld.Data/Entities/Game.cs) |
+| `AppDbContext` | Expose `Games` and apply model configuration. | [Context](../../src/Unrolld.Data/AppDbContext.cs) |
+| `GameMapper.ToResponse` | Copy all five response fields. | [Mapper](../../src/Unrolld.Business/Mappers/GameMapper.cs) |
+
+The CLR entity is `Game`. The context set and database table are `Games`. See [Game naming](0025-game-naming.md) for the API and schema rename.
 
 ### Request fields
 
-[CreateGameSystemRequest](../../src/Unrolld.Business/Models/GameSystem/CreateGameSystemRequest.cs) and [UpdateGameSystemRequest](../../src/Unrolld.Business/Models/GameSystem/UpdateGameSystemRequest.cs) have the same editable fields.
+[CreateGameRequest](../../src/Unrolld.Business/Models/Game/CreateGameRequest.cs) and [UpdateGameRequest](../../src/Unrolld.Business/Models/Game/UpdateGameRequest.cs) have the same editable fields.
 
 | Property | Type | Target validation |
 |---|---|---|
@@ -74,7 +76,7 @@ No trimming, URL validation, or uniqueness check is added.
 | `CoverImageUrl` | Nullable `character varying(500)`. | `string? CoverImageUrl` |
 | `CreatedAt` | Non-null `timestamp with time zone`. `CreateAsync` sets `DateTime.UtcNow`. | `DateTime CreatedAt` |
 
-[GameSystemResponse](../../src/Unrolld.Business/Models/GameSystem/GameSystemResponse.cs) exposes only these fields.
+[GameResponse](../../src/Unrolld.Business/Models/Game/GameResponse.cs) exposes only these fields.
 The [model snapshot](../../src/Unrolld.Data/Migrations/AppDbContextModelSnapshot.cs) records the column types, limits, nullability, and primary key.
 The catalog model has no name uniqueness constraint or dedicated configuration class.
 No deleted marker, deleter reference, update timestamp, or concurrency token exists.
@@ -86,7 +88,7 @@ No deleted marker, deleter reference, update timestamp, or concurrency token exi
 For an existing entry, it replaces `Name`, `Description`, and `CoverImageUrl`.
 It preserves `Id` and `CreatedAt`.
 `DeleteAsync` uses `FindAsync` and returns false for a missing entry.
-For an existing entry, it calls `GameSystems.Remove` and saves changes.
+For an existing entry, it calls `Games.Remove` and saves changes.
 It returns true after the save completes.
 All database operations accept the supplied `CancellationToken`.
 
@@ -111,9 +113,9 @@ TECH-04 account-security coordination does not extend to catalog writes.
 
 | Method and route | Request | Success | Missing resource |
 |---|---|---|---|
-| `POST /api/game-systems` | `CreateGameSystemRequest` body. | 201; `GameSystemResponse`; `CreatedAtAction(nameof(GetById), new { id = created.Id }, created)`. | Not applicable. |
-| `PUT /api/game-systems/{id:guid}` | GUID path value and `UpdateGameSystemRequest` body. | 200; `GameSystemResponse`. | 404 from `NotFound()`. |
-| `DELETE /api/game-systems/{id:guid}` | GUID path value; no request body contract. | 204; no response body. | 404 from `NotFound()`. |
+| `POST /api/games` | `CreateGameRequest` body. | 201; `GameResponse`; `CreatedAtAction(nameof(GetById), new { id = created.Id }, created)`. | Not applicable. |
+| `PUT /api/games/{id:guid}` | GUID path value and `UpdateGameRequest` body. | 200; `GameResponse`. | 404 from `NotFound()`. |
+| `DELETE /api/games/{id:guid}` | GUID path value; no request body contract. | 204; no response body. | 404 from `NotFound()`. |
 
 The controller retains `[ApiController]` and `[Authorize(Policy = AppPolicies.RequireUser)]`.
 `Create` and `Update` require `[Authorize(Policy = AppPolicies.RequireModerator)]`.
@@ -160,7 +162,7 @@ Startup migrations and the existing privileged seed remain under TECH-14; no sep
 
 Existing migration history:
 
-- [InitialCreate](../../src/Unrolld.Data/Migrations/20260417130828_InitialCreate.cs) creates `GameSystems`.
+- [InitialCreate](../../src/Unrolld.Data/Migrations/20260417130828_InitialCreate.cs) creates `Games`.
 - [AddNameMaxLength](../../src/Unrolld.Data/Migrations/20260417145019_AddNameMaxLength.cs) limits `Name` to 200 characters.
 - [AddStringMaxLengths](../../src/Unrolld.Data/Migrations/20260417150003_AddStringMaxLengths.cs) limits `Description` and `CoverImageUrl`.
 
@@ -173,17 +175,17 @@ Existing update behavior is replacement, not PATCH.
 
 | PRD criterion | Current evidence |
 |---|---|
-| US-GSM-AC-01–02, US-GSM-AC-11 | [ManagementTests](../../tests/Unrolld.IntegrationTests/GameSystems/ManagementTests.cs) checks the HTTP caller matrix and unchanged rows after denial. |
+| US-GSM-AC-01–02, US-GSM-AC-11 | [ManagementTests](../../tests/Unrolld.IntegrationTests/Games/ManagementTests.cs) checks the HTTP caller matrix and unchanged rows after denial. |
 | US-GSM-AC-03 | Controller and mapper unit tests; ManagementTests checks HTTP Location and stored fields. |
 | US-GSM-AC-04, US-GSM-AC-14 | Service validation unit tests and HTTP boundary cases in ManagementTests. |
-| US-GSM-AC-05–06 | Controller unit tests and persisted replacement cases in ManagementTests and UpdateGameSystemTests. |
+| US-GSM-AC-05–06 | Controller unit tests and persisted replacement cases in ManagementTests and UpdateGameTests. |
 | US-GSM-AC-07–08 | Controller unit tests; ManagementTests checks physical deletion and later HTTP reads. |
 | US-GSM-AC-09–10 | ManagementTests checks duplicate names, optional fields, length limits, and non-URL cover references in PostgreSQL. |
-| US-GSM-AC-12, US-GSM-AC-15 | [ConcurrentCatalogTests](../../tests/Unrolld.IntegrationTests/GameSystems/ConcurrentCatalogTests.cs) and HTTP validation and access cases. |
+| US-GSM-AC-12, US-GSM-AC-15 | [ConcurrentCatalogTests](../../tests/Unrolld.IntegrationTests/Games/ConcurrentCatalogTests.cs) and HTTP validation and access cases. |
 | US-GSM-AC-13 | Staff review covers system and edition eligibility and duplicate avoidance. |
 
 Unit tests use mocks and direct method calls. They do not verify HTTP or PostgreSQL behavior.
-The [catalog integration tests](../../tests/Unrolld.IntegrationTests/GameSystems/) use real HTTP, Identity, and PostgreSQL.
+The [catalog integration tests](../../tests/Unrolld.IntegrationTests/Games/) use real HTTP, Identity, and PostgreSQL.
 
 ## Open questions and risks
 

@@ -18,7 +18,7 @@ The account owner can add or remove one game system at a time. No staff access e
 | Decision | Rationale and trade-offs | User-confirmed answer or explicitly adopted source |
 |---|---|---|
 | Read favorites in the existing profile. Use `/api/users/me/favorites` for writes. | The profile needs no separate read. The authenticated owner supplies no account ID. | User selected the existing profile and the owner-only route pattern from profile pictures. |
-| Use one row per favorite with the primary key `(UserId, GameSystemId)`. | The two references identify one selection and prevent duplicate rows without a separate GUID. | User selected a composite key as a feature-specific exception to [SDD 0001](0001-project-standards.md#entities-and-persistence). |
+| Use one row per favorite with the primary key `(UserId, GameId)`. | The two references identify one selection and prevent duplicate rows without a separate GUID. | User selected a composite key as a feature-specific exception to [SDD 0001](0001-project-standards.md#entities-and-persistence). |
 | Use a profile projection with split queries. | This avoids multiplying favorite, role, and link rows. The separate reads do not share a snapshot. | User confirmed the per-query approach from [SDD 0020](0020-game-system-tags.md#reads-and-filtering). |
 | Reuse the named game system soft-delete filter. | Regular reads and writes do not see deleted games. Account deletion must include favorites for hidden games. | User confirmed the existing [review filter](0016-game-system-ratings-and-reviews.md#visibility-and-writes) and deletion-only bypass. |
 | Reuse both tracked concurrency checks in one transaction. | The account and catalog updates can wait for another write to the same row. No handwritten SQL is necessary. | User selected the account stamp from [SDD 0021](0021-user-profiles.md#replacement-and-deletion) and the catalog check from [SDD 0020](0020-game-system-tags.md#writes-and-concurrency). |
@@ -28,19 +28,19 @@ The account owner can add or remove one game system at a time. No staff access e
 
 ### Storage and profile reads
 
-Add `UserFavoriteGameSystem`, its EF configuration, and `AppDbContext.UserFavoriteGameSystems`. Store required `UserId` (string), `GameSystemId` (GUID), and `AddedAt` (UTC timestamp).
-Use required foreign keys to `AppUser` and `GameSystem`, without cascade deletion, as for reviews. Neither parent is physically removed by its delete operation.
-Name the composite primary key `PK_UserFavoriteGameSystems`. Do not add a favorite ID, deletion flag, or client version.
-Register `SoftDelete` on the favorite entity with the predicate `GameSystem.DeletedAt == null`, as for reviews.
+Add `UserFavoriteGame`, its EF configuration, and `AppDbContext.UserFavoriteGames`. Store required `UserId` (string), `GameId` (GUID), and `AddedAt` (UTC timestamp).
+Use required foreign keys to `AppUser` and `Game`, without cascade deletion, as for reviews. Neither parent is physically removed by its delete operation.
+Name the composite primary key `PK_UserFavoriteGames`. Do not add a favorite ID, deletion flag, or client version.
+Register `SoftDelete` on the favorite entity with the predicate `Game.DeletedAt == null`, as for reviews.
 
 Extend `UsersController`, `IUsersService`, and `UsersService`. Keep account and catalog persistence in the existing service and EF Core layers.
 Keep the `VisibleDirectoryUsers` query, its UTC ban-evaluation time, and exact ID match. Extend the no-tracking projection to include favorites.
 Use `AsSplitQuery()` for this projection only. Select the current game system ID, name, and logo reference. Do not load file contents or metadata.
-Sort by `AddedAt` descending and `GameSystemId` ascending. Do not expose the timestamp or add page controls.
+Sort by `AddedAt` descending and `GameId` ascending. Do not expose the timestamp or add page controls.
 
 ### Validation and writes
 
-Require a `gameSystemId` in the add body. Use `[Required]` on a nullable GUID in the request DTO and `RequestValidationHelper.Validate` at the service boundary.
+Require a `gameId` in the add body. Use `[Required]` on a nullable GUID in the request DTO and `RequestValidationHelper.Validate` at the service boundary.
 Bind the remove ID from the `:guid` route. A valid GUID with no matching active game system uses the existing not-found path.
 
 1. Require `RequireUser`. Resolve the owner ID from `IAuthContext`, not from the route or body.
@@ -48,7 +48,7 @@ Bind the remove ID from the `:guid` route. A valid GUID with no matching active 
 3. Compare the request security stamp with the stored stamp. Expose the existing claim to the service through `IAuthContext`. Do not expose it in responses or logs.
 4. Deny an unavailable owner, stale proof, a current ban, or the absence of a recognized role. Perform these checks before the game lookup.
 5. Update only the Identity `ConcurrencyStamp`. Save it inside the transaction before changing the favorite. Do not change the security stamp.
-6. Load the active game with `GameSystemTrackingHelper.TrackForWriteAsync`. This adds the existing `DeletedAt` concurrency check to the save.
+6. Load the active game with `GameTrackingHelper.TrackForWriteAsync`. This adds the existing `DeletedAt` concurrency check to the save.
 7. For an add, insert one row with the current UTC time. Let the primary key reject duplicates. For removal, require and delete the row for this owner and game.
 8. Save and commit. A failure rolls back the account stamp, catalog token write, and favorite change together.
 
@@ -63,13 +63,13 @@ Do not expose the unfiltered rows. Ban and game system deletion do not change fa
 | Method and route | Request and result |
 |---|---|
 | `GET /api/users/{id}` | Keep `RequireUser` and the existing profile fields. Apply the shared [`no-store` policy](0023-http-response-caching.md#current-unrolld-route-policies). On `200`, add a `favorites` array. Keep the same `404` for a missing, deleted, or currently banned profile. |
-| `POST /api/users/me/favorites` | Require `RequireUser`. Accept JSON with `gameSystemId`. Return `201 Created` without a body. |
-| `DELETE /api/users/me/favorites/{gameSystemId:guid}` | Require `RequireUser`. Take the game system ID from the route. Return `204 No Content`. |
+| `POST /api/users/me/favorites` | Require `RequireUser`. Accept JSON with `gameId`. Return `201 Created` without a body. |
+| `DELETE /api/users/me/favorites/{gameId:guid}` | Require `RequireUser`. Take the game system ID from the route. Return `204 No Content`. |
 
-Each favorite contains `gameSystemId`, `name`, and `logoId`. Return `logoId: null` without a logo and `favorites: []` when the list is empty.
+Each favorite contains `gameId`, `name`, and `logoId`. Return `logoId: null` without a logo and `favorites: []` when the list is empty.
 Keep the existing Problem Details pipeline. Invalid add input returns `400`. Missing or invalid authentication returns `401`. Missing permission returns `403`.
 A missing or soft-deleted game returns the same `404` for either write. An absent favorite for an active game also returns `404` on removal.
-Map a unique violation for `PK_UserFavoriteGameSystems` to a safe `409`. Do not expose database details.
+Map a unique violation for `PK_UserFavoriteGames` to a safe `409`. Do not expose database details.
 
 ## Migration and rollout
 

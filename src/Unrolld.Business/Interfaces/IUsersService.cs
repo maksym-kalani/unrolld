@@ -32,15 +32,15 @@ public interface IUsersService
     Task<IReadOnlyList<UserProfileLinkResponse>> ReplaceProfileLinksAsync(string id,
         ReplaceUserProfileLinksRequest request, CancellationToken ct = default);
 
-    /// <summary>Adds one active game system to the authenticated account's favorites.</summary>
-    /// <param name="request">The game system to add.</param>
+    /// <summary>Adds one active game to the authenticated account's favorites.</summary>
+    /// <param name="request">The game to add.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
-    Task AddFavoriteGameSystemAsync(AddUserFavoriteGameSystemRequest request, CancellationToken ct = default);
+    Task AddFavoriteGameAsync(AddUserFavoriteGameRequest request, CancellationToken ct = default);
 
-    /// <summary>Removes one active game system from the authenticated account's favorites.</summary>
-    /// <param name="gameSystemId">The game system to remove.</param>
+    /// <summary>Removes one active game from the authenticated account's favorites.</summary>
+    /// <param name="gameId">The game to remove.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
-    Task RemoveFavoriteGameSystemAsync(Guid gameSystemId, CancellationToken ct = default);
+    Task RemoveFavoriteGameAsync(Guid gameId, CancellationToken ct = default);
 
     /// <summary>
     /// Lists account details for staff using staff filters and paging controls.

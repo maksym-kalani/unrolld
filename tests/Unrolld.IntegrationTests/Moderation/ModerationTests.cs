@@ -174,13 +174,13 @@ public sealed class ModerationTests : IntegrationTestBase
         foreach (var credential in new[] { oldAuth, secondAuth })
         {
             using var bearer = Environment.CreateBearerClient(credential);
-            using var stale = await bearer.GetAsync("/api/game-systems");
+            using var stale = await bearer.GetAsync("/api/games");
             using var refresh = await anonymous.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = credential.RefreshToken });
             await HttpAssert.ProblemAsync(stale, HttpStatusCode.Unauthorized);
             await HttpAssert.ProblemAsync(refresh, HttpStatusCode.Unauthorized);
         }
         using var otherBearer = Environment.CreateBearerClient(otherAuth);
-        using var otherRead = await otherBearer.GetAsync("/api/game-systems");
+        using var otherRead = await otherBearer.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, otherRead.StatusCode);
         using var wrong = await anonymous.PostAsJsonAsync("/api/auth/login", new LoginRequest { UserName = target.UserName, Password = AccountAccessTests.Password("minimum") });
         using var correct = await anonymous.PostAsJsonAsync("/api/auth/login", new LoginRequest { UserName = target.UserName, Password = target.Password });
@@ -210,11 +210,11 @@ public sealed class ModerationTests : IntegrationTestBase
             Assert.True(before.PasswordHash == user.PasswordHash);
             Assert.Single(await db.UserRoles.AsNoTracking().Where(x => x.UserId == target.Id).ToListAsync());
         }
-        using var stillStale = await oldBearer.GetAsync("/api/game-systems");
+        using var stillStale = await oldBearer.GetAsync("/api/games");
         await HttpAssert.ProblemAsync(stillStale, HttpStatusCode.Unauthorized);
         var newAuth = await Environment.LoginAsync(target);
         using var fresh = Environment.CreateBearerClient(newAuth);
-        using var read = await fresh.GetAsync("/api/game-systems");
+        using var read = await fresh.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
         string proof = await RecoveryTests.ResetTokenAsync(Environment, target);
         using var reset = await anonymous.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordRequest
@@ -406,7 +406,7 @@ public sealed class ModerationTests : IntegrationTestBase
         // Assert
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         using var stale = Environment.CreateBearerClient(old);
-        using var read = await stale.GetAsync("/api/game-systems");
+        using var read = await stale.GetAsync("/api/games");
         await HttpAssert.ProblemAsync(read, HttpStatusCode.Unauthorized);
         using var refresh = await client.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = old.RefreshToken });
         await HttpAssert.ProblemAsync(refresh, HttpStatusCode.Unauthorized);

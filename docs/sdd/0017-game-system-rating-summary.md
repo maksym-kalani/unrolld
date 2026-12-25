@@ -10,8 +10,8 @@
 
 ## Context and constraints
 
-The catalog list and detail reads return `GameSystemResponse`. The game system create and edit actions also use this type.
-The staff recovery list uses `GameSystemRecoveryResponse` for `State=Deleted` and `State=All`.
+The catalog list and detail reads return `GameResponse`. The game system create and edit actions also use this type.
+The staff recovery list uses `GameRecoveryResponse` for `State=Deleted` and `State=All`.
 It includes `deleted_at`. The normal active list does not include this field.
 
 [ReviewService](../../src/Unrolld.Business/Services/ReviewService.cs) saves review changes before it returns success.
@@ -32,7 +32,7 @@ The summary uses these rows without a separate store.
 
 ### Catalog queries
 
-[GameSystemService](../../src/Unrolld.Business/Services/GameSystemService.cs) owns the change. Keep `AsNoTracking()` and pass the request cancellation token.
+[GameService](../../src/Unrolld.Business/Services/GameService.cs) owns the change. Keep `AsNoTracking()` and pass the request cancellation token.
 Keep the current name and state filters. The catalog count query counts matching systems and does not read reviews.
 Extend [PagedQueryExtensions](../../src/Unrolld.Business/Services/PagedQueryExtensions.cs) to let the catalog compose the item query before materialization.
 Keep the current page envelope, page validation, and query path for other callers.
@@ -43,13 +43,13 @@ Keep the current page envelope, page validation, and query path for other caller
 | Active list by rating count or average rating | Calculate the summary values for the matching active systems before ordering and selecting the page. |
 | Detail | Apply the existing active lookup by ID before calculating its summary. |
 
-For each system in the projection, PostgreSQL counts retained review rows and calculates their numeric average by `GameSystemId`.
+For each system in the projection, PostgreSQL counts retained review rows and calculates their numeric average by `GameId`.
 Use a 64-bit count and a nullable decimal average. Do not join to accounts or apply review paging or sorting.
 Use the PostgreSQL numeric rounding function through EF Core to round to one decimal place in the projection.
 PostgreSQL rounds positive midpoint values up. Use that same projected value for sorting and display. Do not round again after materialization.
 A visible system with no reviews has a null average and a count of zero.
 Do not load review rows or issue a separate database query for each game system.
-The existing review index begins with `GameSystemId`. Do not add an index in this change.
+The existing review index begins with `GameId`. Do not add an index in this change.
 
 ### Rating sort order
 
@@ -59,7 +59,7 @@ For either sort, append ascending system ID as the last key. Keep the complete o
 
 ### Mapping
 
-[GameSystemMapper](../../src/Unrolld.Business/Mappers/GameSystemMapper.cs) maps the projected values after the read.
+[GameMapper](../../src/Unrolld.Business/Mappers/GameMapper.cs) maps the projected values after the read.
 Do not construct a summary for a deleted system, including one returned by a recovery query.
 
 ### Consistency and failures
@@ -72,19 +72,19 @@ Keep existing error handling. A database failure does not produce an empty or ob
 
 ## Contracts and access control
 
-Keep the routes and roles in [GameSystemsController](../../src/Unrolld.Api/Controllers/GameSystemsController.cs).
+Keep the routes and roles in [GamesController](../../src/Unrolld.Api/Controllers/GamesController.cs).
 Normal list and detail reads require `AppPolicies.RequireUser`. Recovery list states still require `AppPolicies.RequireModerator`.
 Normal lists exclude deleted systems. A deleted detail target still returns 404. Restoration makes the existing reviews count again.
 
 | Response | Change |
 |---|---|
-| `GET /api/game-systems` item for an active system, including in `State=All` | Add `ratingSummary`. Keep all existing fields and page metadata. |
-| `GET /api/game-systems/{id}` for an active system | Add the same `ratingSummary`. |
+| `GET /api/games` item for an active system, including in `State=All` | Add `ratingSummary`. Keep all existing fields and page metadata. |
+| `GET /api/games/{id}` for an active system | Add the same `ratingSummary`. |
 | `State=Deleted` or `State=All` item for a deleted system | Omit `ratingSummary`. Keep `deleted_at` and all other current fields. |
 | Game system POST, PUT, DELETE, and restore | No response changes. |
 | Review endpoints | No response changes. |
 
-Add an optional summary property to `GameSystemResponse`. Omit that property when it is null, without changing global JSON settings.
+Add an optional summary property to `GameResponse`. Omit that property when it is null, without changing global JSON settings.
 Inside a present object, always return both fields. `averageRating` is a JSON number or `null`. `ratingCount` is a JSON integer.
 
 ### List sort parameters
@@ -125,7 +125,7 @@ Application rollback removes the summary field and rejects the new sort keys. It
 ## Requirements coverage and verification
 
 These are planned checks. Use [SDD 0013](0013-unit-test-policy.md) for mapper tests and [SDD 0014](0014-integration-test-policy.md) for PostgreSQL HTTP tests.
-Reuse setup from [DiscoveryTests](../../tests/Unrolld.IntegrationTests/GameSystems/DiscoveryTests.cs) and [ReviewTests](../../tests/Unrolld.IntegrationTests/GameSystems/ReviewTests.cs).
+Reuse setup from [DiscoveryTests](../../tests/Unrolld.IntegrationTests/Games/DiscoveryTests.cs) and [ReviewTests](../../tests/Unrolld.IntegrationTests/Games/ReviewTests.cs).
 
 | PRD criterion | Design section | Planned verification |
 |---|---|---|
@@ -143,7 +143,7 @@ Reuse setup from [DiscoveryTests](../../tests/Unrolld.IntegrationTests/GameSyste
 Check that the catalog count has no review aggregate and that the page uses one statement for items and summaries.
 Verify the new sort keys with mixed case and no explicit direction. Keep the existing tests for default name ordering and creation-time sorting.
 Verify the mapper for absent and present summaries without a database.
-Use the existing [query gates](../../tests/Unrolld.IntegrationTests/GameSystems/ConcurrentCatalogTests.cs) to check deletion between count and item reads.
+Use the existing [query gates](../../tests/Unrolld.IntegrationTests/Games/ConcurrentCatalogTests.cs) to check deletion between count and item reads.
 Check that catalog POST and PUT still omit `ratingSummary`.
 
 ## Open questions and risks

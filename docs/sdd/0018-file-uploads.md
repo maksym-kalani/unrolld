@@ -45,7 +45,7 @@ Use `StoredFile` in all type names specific to stored files. Keep names of share
 | Layer | Type names |
 |---|---|
 | API | `StoredFileController` owns all file actions. |
-| Business | `UsersService` owns profile picture transactions. `GameSystemService` owns catalog file transactions. Both update metadata through EF Core. |
+| Business | `UsersService` owns profile picture transactions. `GameService` owns catalog file transactions. Both update metadata through EF Core. |
 | Storage | `StoredFileService` validates and stages bytes, opens downloads, and removes blobs. `IFileSystem` supplies file and directory access. |
 | Staged content | `StoredFileContent` contains the new blob key, verified name, media type, and size. It has no parent or tracked entity. |
 | Responses | `StoredFilePictureResponse` returns a picture ID. `StoredFileAttachmentResponse` supplies PDF metadata. |
@@ -60,13 +60,13 @@ Keep the HTTP routes, JSON fields, and `FileStorage__RootPath` configuration key
 |---|---|
 | `StoredFile.Id` | Server-generated UUID. Each picture upload creates a row with a new ID. A PDF replacement keeps its row and ID. |
 | `Kind` | `Picture` or `Attachment`. Store bounded text. Phase 1 uses `Attachment` only for PDFs. |
-| `GameSystemId` | Required foreign key for an `Attachment`. Null for a `Picture`. Enforce this combination in PostgreSQL. |
+| `GameId` | Required foreign key for an `Attachment`. Null for a `Picture`. Enforce this combination in PostgreSQL. |
 | `UploaderId` | Account foreign key for the current bytes. The stable account ID remains after account deletion. |
 | `BlobKey` | New server-generated UUID for each write. Use a unique index and use the key as the file row concurrency token. Never return it. |
 | `FileName`, `MediaType`, `Size` | Safe base name up to 255 characters, verified media type, and byte count. |
 | `CreatedAt` | UTC time of first upload. A PDF replacement preserves it. |
 
-Add nullable UUID foreign keys `AppUser.ProfilePictureId`, `GameSystem.LogoId`, and `GameSystem.ArtworkId` to `StoredFile.Id`.
+Add nullable UUID foreign keys `AppUser.ProfilePictureId`, `Game.LogoId`, and `Game.ArtworkId` to `StoredFile.Id`.
 Use restrictive foreign keys for file ownership and references. Index the picture references and the PDF parent key for lookups and counts.
 Only new `Picture` rows can fill picture slots. A picture ID belongs to one slot; the application never accepts an existing ID for assignment.
 Create or retire the picture row in the same transaction as the parent reference change. Do not remove a file row that a slot still references.
@@ -95,11 +95,11 @@ Return verified metadata as immutable `StoredFileContent`. Staging removes its i
 After staging succeeds, the parent operation owns the new blob outcome.
 Keep transaction creation, parent checks, metadata writes, commit, and cleanup decisions explicit in each parent service.
 Do not pass callbacks or EF Core `PropertyEntry` values through `IStoredFileService`.
-Use a serializable transaction for PDF adds. `GameSystemService` checks the count before it inserts the new row.
+Use a serializable transaction for PDF adds. `GameService` checks the count before it inserts the new row.
 Keep PDF creation and replacement as separate internal paths. Preserve the existing public service and HTTP contracts.
 Reuse narrow content-mapping and failed-write cleanup helpers. Do not add a transaction coordinator or unit-of-work wrapper.
 Return 409 at the cap or on a serialization conflict. Replacement does not change the count. Use the blob key to reject stale PDF writes and removals.
-For catalog writes, reuse `GameSystemTrackingHelper` and its `DeletedAt` concurrency check. Include the current slot ID in picture change checks.
+For catalog writes, reuse `GameTrackingHelper` and its `DeletedAt` concurrency check. Include the current slot ID in picture change checks.
 Use the Identity account concurrency stamp for profile picture writes. Do not change the security stamp for picture operations.
 Account deletion clears the slot and removes the picture row in its own transaction after it locks the account row. Remove the blob after commit.
 Account deletion does not remove PDF rows or change their uploader IDs. Game-system soft delete and restore do not change file rows or bytes.
@@ -120,13 +120,13 @@ For a PDF write, match its ID, `Attachment` kind, and the selected game system I
 | `GET /api/files/{fileId:guid}` | Download the visible file. This is the only download route. |
 | `POST /api/users/me/profile-picture` | Set or replace the caller's profile picture. |
 | `DELETE /api/users/me/profile-picture` | Remove the caller's profile picture. |
-| `POST /api/game-systems/{id:guid}/logo` | Set or replace the logo. |
-| `DELETE /api/game-systems/{id:guid}/logo` | Remove the logo. |
-| `POST /api/game-systems/{id:guid}/artwork` | Set or replace the artwork. |
-| `DELETE /api/game-systems/{id:guid}/artwork` | Remove the artwork. |
-| `POST /api/game-systems/{id:guid}/attachments` | Add one PDF. |
-| `PUT /api/game-systems/{id:guid}/attachments/{fileId:guid}` | Replace a PDF at the same ID. |
-| `DELETE /api/game-systems/{id:guid}/attachments/{fileId:guid}` | Remove a PDF. |
+| `POST /api/games/{id:guid}/logo` | Set or replace the logo. |
+| `DELETE /api/games/{id:guid}/logo` | Remove the logo. |
+| `POST /api/games/{id:guid}/artwork` | Set or replace the artwork. |
+| `DELETE /api/games/{id:guid}/artwork` | Remove the artwork. |
+| `POST /api/games/{id:guid}/attachments` | Add one PDF. |
+| `PUT /api/games/{id:guid}/attachments/{fileId:guid}` | Replace a PDF at the same ID. |
+| `DELETE /api/games/{id:guid}/attachments/{fileId:guid}` | Remove a PDF. |
 
 The first upload to a picture slot and each PDF add return 201 with `Location: /api/files/{fileId}`. Replacement returns 200.
 Each picture write returns the new ID in `id`. Each PDF write returns the same metadata shape as a staff catalog detail item.
@@ -200,7 +200,7 @@ Keep timing, status, and exception logging.
 ## Migration and rollout
 
 Replace the unreleased `20261223170303_AddAttachmentsAndDropCoverImageUrl` migration and regenerate the EF Core model snapshot.
-Create the file table and picture foreign keys. Drop `GameSystems.CoverImageUrl` without backfill. Do not convert old references into uploads.
+Create the file table and picture foreign keys. Drop `Games.CoverImageUrl` without backfill. Do not convert old references into uploads.
 Remove the old field from request and response models, mapping, and service assignments. Unknown JSON fields keep existing binding behavior.
 A reverse migration can recreate the column but cannot recover discarded values. Do not roll back a live upload store by dropping metadata.
 
