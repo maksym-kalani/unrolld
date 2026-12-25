@@ -8,38 +8,30 @@ namespace Unrolld.Api.Errors;
 public static class ProblemDetailsHelper
 {
     public static async Task WriteAsync(HttpContext context, int statusCode,
-        string? title = null, Dictionary<string, object?>? extras = null)
+        string? detail = null, IDictionary<string, string[]>? errors = null)
     {
         context.Response.StatusCode = statusCode;
-        context.Response.ContentType = "application/problem+json";
-        var problem = Create(context, statusCode, title);
-        if (extras is not null)
-        {
-            foreach (var (key, value) in extras)
-            {
-                problem.Extensions[key] = value;
-            }
-        }
-
-        await context.Response.WriteAsJsonAsync(problem, options: null,
+        var problem = Create(context, statusCode, detail, errors);
+        await context.Response.WriteAsJsonAsync((object)problem, options: null,
             contentType: "application/problem+json", cancellationToken: context.RequestAborted);
     }
 
-    public static ProblemDetails Create(HttpContext context, int statusCode, string? title = null)
+    public static ProblemDetails Create(HttpContext context, int statusCode,
+        string? detail = null, IDictionary<string, string[]>? errors = null)
     {
         if (statusCode == StatusCodes.Status401Unauthorized
             && string.IsNullOrWhiteSpace(context.Response.Headers.WWWAuthenticate))
             context.Response.Headers.WWWAuthenticate = "Bearer";
 
-        return new()
-        {
-            Status = statusCode,
-            Title = title ?? (statusCode == StatusCodes.Status500InternalServerError
-                ? StringConstants.InternalError
-                : ReasonPhrases.GetReasonPhrase(statusCode)),
-            Type = RfcTypes.FromStatusCode(statusCode),
-            Extensions = { ["traceId"] = GetTraceId(context) }
-        };
+        ProblemDetails problem = errors is null ? new ProblemDetails() : new ValidationProblemDetails(errors);
+        var path = context.Request.PathBase.Add(context.Request.Path).Value;
+        problem.Status = statusCode;
+        problem.Title = ReasonPhrases.GetReasonPhrase(statusCode);
+        problem.Detail = statusCode >= StatusCodes.Status500InternalServerError ? StringConstants.InternalError : detail;
+        problem.Type = RfcTypes.FromStatusCode(statusCode);
+        problem.Instance = string.IsNullOrEmpty(path) ? "/" : path;
+        problem.Extensions["traceId"] = GetTraceId(context);
+        return problem;
     }
 
     private static string GetTraceId(HttpContext context)

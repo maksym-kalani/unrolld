@@ -19,7 +19,7 @@ public class ProblemDetailsResultFilterTests
     [InlineData(403, "Forbidden")]
     [InlineData(404, "Not Found")]
     [InlineData(409, "Conflict")]
-    [InlineData(500, StringConstants.InternalError)]
+    [InlineData(500, "Internal Server Error")]
     public void OnResultExecuting_OnError_ReplacesUnsafeValueWithSafeProblem(int status, string title)
     {
         // Arrange
@@ -44,8 +44,8 @@ public class ProblemDetailsResultFilterTests
         Assert.Equal(status, problem.Status);
         Assert.Equal(title, problem.Title);
         Assert.NotNull(problem.Type);
-        Assert.Null(problem.Detail);
-        Assert.Null(problem.Instance);
+        Assert.Equal(status == 500 ? StringConstants.InternalError : null, problem.Detail);
+        Assert.Equal("/", problem.Instance);
         Assert.Equal("filter-trace", problem.Extensions["traceId"]);
         Assert.Single(problem.Extensions);
     }
@@ -76,14 +76,14 @@ public class ProblemDetailsResultFilterTests
         var result = Assert.IsType<ObjectResult>(context.Result);
         Assert.Equal(400, result.StatusCode);
         Assert.Equal("application/problem+json", Assert.Single(result.ContentTypes));
-        var problem = Assert.IsType<ProblemDetails>(result.Value);
+        var problem = Assert.IsType<ValidationProblemDetails>(result.Value);
         Assert.Equal(400, problem.Status);
         Assert.Equal("filter-trace", problem.Extensions["traceId"]);
-        var errors = Assert.IsType<Dictionary<string, string[]>>(problem.Extensions["errors"]);
+        var errors = problem.Errors;
         string[] expectedFields = ["UserName", "input", "password", "request"];
         Assert.Equal(expectedFields, errors.Keys.Order(StringComparer.Ordinal));
         Assert.All(errors.Values, messages => Assert.Equal(StringConstants.InvalidField, Assert.Single(messages)));
-        Assert.Equal(2, problem.Extensions.Count);
+        Assert.Single(problem.Extensions);
     }
 
     [Theory]

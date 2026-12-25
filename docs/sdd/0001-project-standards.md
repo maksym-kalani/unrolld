@@ -161,7 +161,8 @@ These requirements do not introduce a session table, `sid`, external session cac
 - Unexpected errors do not expose exception details to the client.
 - Every application error path must use explicit Problem Details, a meaningful HTTP status, and `traceId`, without internal details.
 - [API infrastructure](0010-api-infrastructure.md#errors-and-validation) owns the shared envelope and content-type contract.
-- Current framework and helper response paths do not yet meet this target.
+- Use standard `ProblemDetails` and `ValidationProblemDetails` types with `application/problem+json`.
+- Keep category titles separate from safe details. Use one field-to-message-array shape for validation errors.
 
 ### Security
 

@@ -20,6 +20,19 @@ internal static class HttpAssert
         Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("traceId").GetString()));
         Assert.False(root.TryGetProperty("stackTrace", out _));
         Assert.False(root.TryGetProperty("exception", out _));
-        Assert.False(root.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String);
+        var instance = root.GetProperty("instance").GetString();
+        Assert.StartsWith("/", instance, StringComparison.Ordinal);
+        Assert.DoesNotContain("?", instance, StringComparison.Ordinal);
+        if (root.TryGetProperty("detail", out var detail))
+            Assert.False(string.IsNullOrWhiteSpace(detail.GetString()));
+        if (root.TryGetProperty("errors", out var errors))
+        {
+            Assert.Equal(JsonValueKind.Object, errors.ValueKind);
+            Assert.All(errors.EnumerateObject(), error =>
+            {
+                Assert.Equal(JsonValueKind.Array, error.Value.ValueKind);
+                Assert.All(error.Value.EnumerateArray(), message => Assert.False(string.IsNullOrWhiteSpace(message.GetString())));
+            });
+        }
     }
 }
