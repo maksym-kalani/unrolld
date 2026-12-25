@@ -89,7 +89,8 @@ inside logging guards.
 ### PR descriptions
 
 - Write a short English body. Use one to three bullets to describe the technical changes.
-- Add a reason or migration note only when the reader needs it.
+- State breaking changes and migrations as facts. Do not include deployment steps,
+  rollout instructions, or client upgrade instructions unless the user asks for them.
 - Run the applicable checks before you open the PR.
 - Do not add routine Verification/Test Plan sections, test checklists, command logs, or repeated non-goals.
 - State substantive risks and blocked checks. Follow required repository contribution fields.
