@@ -39,7 +39,6 @@ public sealed class UserProfilesTests : IntegrationTestBase
         var links = profile.GetProperty("links").EnumerateArray().ToArray();
         Assert.Equal(["First", "Second"], links.Select(link => link.GetProperty("label").GetString()));
         Assert.All(links, link => Assert.Equal(["label", "url"], link.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)));
-        Assert.True(response.Headers.CacheControl?.Private);
         Assert.True(response.Headers.CacheControl?.NoStore);
     }
 
@@ -76,6 +75,7 @@ public sealed class UserProfilesTests : IntegrationTestBase
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var links = json.RootElement.EnumerateArray().ToArray();
         Assert.Equal(["Second", "First"], links.Select(link => link.GetProperty("label").GetString()));
@@ -88,6 +88,7 @@ public sealed class UserProfilesTests : IntegrationTestBase
 
         using var clear = await client.PutAsJsonAsync($"/api/users/{owner.Id}/links", new ReplaceUserProfileLinksRequest());
         Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
+        Assert.True(clear.Headers.CacheControl?.NoStore);
         await using var verify = Environment.CreateDbContext();
         Assert.Empty(await verify.UserProfileLinks.AsNoTracking().Where(link => link.UserId == owner.Id).ToListAsync());
     }

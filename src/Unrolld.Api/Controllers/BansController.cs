@@ -9,6 +9,7 @@ namespace Unrolld.Controllers;
 
 [ApiController]
 [Route("api/bans")]
+[ResponseCache(NoStore = true)]
 [Authorize(Policy = AppPolicies.RequireModerator)]
 public class BansController(IBansService service) : ControllerBase
 {

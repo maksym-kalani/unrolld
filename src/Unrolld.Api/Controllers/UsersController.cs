@@ -15,12 +15,12 @@ public class UsersController(IUsersService service) : ControllerBase
 {
     [HttpGet]
     [TypeFilter(typeof(OrdinaryUserQueryFilter))]
-    [PrivateNoStore]
+    [ResponseCache(NoStore = true)]
     public async Task<ActionResult<PagedResponse<UserResponse>>> Query([FromQuery] UserQueryRequest request, CancellationToken ct) =>
         await service.QueryAsync(request, ct);
 
     [HttpGet("{id}")]
-    [PrivateNoStore]
+    [ResponseCache(NoStore = true)]
     public async Task<ActionResult<UserProfileResponse>> GetProfile(string id, CancellationToken ct)
     {
         var profile = await service.GetProfileAsync(id, ct);
@@ -28,6 +28,7 @@ public class UsersController(IUsersService service) : ControllerBase
     }
 
     [HttpPut("{id}/links")]
+    [ResponseCache(NoStore = true)]
     public async Task<ActionResult<IReadOnlyList<UserProfileLinkResponse>>> ReplaceProfileLinks(string id,
         ReplaceUserProfileLinksRequest request, CancellationToken ct) =>
         Ok(await service.ReplaceProfileLinksAsync(id, request, ct));
@@ -47,6 +48,7 @@ public class UsersController(IUsersService service) : ControllerBase
     }
 
     [HttpGet("staff")]
+    [ResponseCache(NoStore = true)]
     [Authorize(Policy = AppPolicies.RequireModerator)]
     public async Task<ActionResult<PagedResponse<StaffUserResponse>>> QueryStaff(
         [FromQuery] StaffUserQueryRequest request, CancellationToken ct)

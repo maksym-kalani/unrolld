@@ -2,6 +2,8 @@
 
 - Feature: `file-uploads`
 - Status: Approved StoredFile API design with explicit parent-service write orchestration.
+- Download error header revision: The user approved draft Git blob `3ea91089bcf75be78b35c9c1afd5ad39a7e4d410`.
+- File ID and metadata header revision: The user directed use of `no-store` without `private`.
 - Approved redesign: Draft Git blob `a6114a10613e6ed181dbce99cf5a3788c3481714`, approved by the user.
 - Upload binding revision: The user directed removal of the upload filter and the custom 413 mapping.
 - Service revision: The user approved parent-owned transactions and callback-free byte staging through `IStoredFileService`.
@@ -176,7 +178,8 @@ Set `X-Content-Type-Options: nosniff` on downloads.
 For successful downloads of pictures and PDFs, set `Cache-Control: private, max-age=3600, must-revalidate` and `Vary: Authorization`.
 A private cache can reuse a fresh response only for the same `Authorization` header. It must contact the API before it reuses a stale response.
 The API checks access on each new request. A fresh cached response can still contain old bytes for up to one hour after a replacement, removal, or access change.
-Keep `Cache-Control: private, no-store` for responses with file IDs or metadata and for download requests that return 404.
+Set `Cache-Control: no-store` on successful responses with file IDs or metadata.
+Use the [shared API error policy](0023-http-response-caching.md#contracts-and-access-control) to set `no-store` on all failed downloads, including `404` responses.
 
 | Condition | HTTP status |
 |---|---:|
@@ -230,7 +233,7 @@ Verify the final build on a live API. Results from the parent-scoped implementat
 | US-0011-AC-14 | [Context and constraints](#context-and-constraints). | Deferred to the campaign and one-shot designs. |
 | US-0011-AC-15 | [Discovery responses](#discovery-responses). | Check ordinary discovery with and without a picture. Check that staff discovery omits the field. |
 | US-0011-AC-16–17 | [Discovery responses](#discovery-responses). | Check picture IDs in list and detail. Check that only detail has PDF metadata and that only staff see the current uploader ID. |
-| US-0011-AC-18 | [Transfer and errors](#transfer-and-errors). | Check private cache headers on picture and PDF downloads. Check that failed downloads and metadata responses do not get the download cache policy. |
+| US-0011-AC-18 | [Transfer and errors](#transfer-and-errors). | Check one-hour private caching and `Vary: Authorization` on picture and PDF downloads. Check `no-store` on file IDs, metadata, and failed downloads. |
 
 Also test that a failure before commit preserves the prior file and that a cleanup failure after commit does not undo success.
 Inject commit failures before and after database commit for profile pictures, catalog pictures, and PDF replacement.

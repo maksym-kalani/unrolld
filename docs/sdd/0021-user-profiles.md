@@ -65,8 +65,8 @@ Remove profile link rows in the existing account-deletion transaction after the 
 
 | Method and route | Request and result |
 |---|---|
-| `GET /api/users/{id}` | `RequireUser`. Return `200` with `id`, `userName`, `createdAt`, `roles`, `profilePictureId`, and `links`. Use `PrivateNoStore`. Return the same `404` for a missing, deleted, or currently banned account. |
-| `PUT /api/users/{id}/links` | `RequireUser` for the owner; `RequireAdmin` for a different account. Accept an object with `links`. Return `200` with the ordered saved links. Return `404` for a permitted write to a missing or deleted account. A target ban does not prevent an Admin write. |
+| `GET /api/users/{id}` | `RequireUser`. Return `200` with `id`, `userName`, `createdAt`, `roles`, `profilePictureId`, and `links`. Apply the shared [`no-store` policy](0023-http-response-caching.md#current-unrolld-route-policies). Return the same `404` for a missing, deleted, or currently banned account. |
+| `PUT /api/users/{id}/links` | `RequireUser` for the owner; `RequireAdmin` for a different account. Accept an object with `links`. Return `200` with the ordered saved links and `Cache-Control: no-store`. Return `404` for a permitted write to a missing or deleted account. A target ban does not prevent an Admin write. |
 | `GET /api/users` | Keep the existing action, authorization, and query behavior. Each item contains only `id`, `userName`, and `profilePictureId`. |
 | `GET /api/users/staff` | Keep `RequireModerator`, which permits Moderator and Admin. Add `links` for accounts that are not deleted, including currently banned accounts. Omit it for deleted accounts. |
 | `DELETE /api/users/{id}` | Keep the administrative deletion contract. Add removal of profile link rows to that operation. |

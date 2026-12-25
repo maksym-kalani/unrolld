@@ -34,7 +34,7 @@ Name the composite primary key `PK_UserFavoriteGameSystems`. Do not add a favori
 Register `SoftDelete` on the favorite entity with the predicate `GameSystem.DeletedAt == null`, as for reviews.
 
 Extend `UsersController`, `IUsersService`, and `UsersService`. Keep account and catalog persistence in the existing service and EF Core layers.
-Keep the `VisibleDirectoryUsers` query, its UTC ban-evaluation time, exact ID match, and `PrivateNoStore`. Extend the no-tracking projection to include favorites.
+Keep the `VisibleDirectoryUsers` query, its UTC ban-evaluation time, and exact ID match. Extend the no-tracking projection to include favorites.
 Use `AsSplitQuery()` for this projection only. Select the current game system ID, name, and logo reference. Do not load file contents or metadata.
 Sort by `AddedAt` descending and `GameSystemId` ascending. Do not expose the timestamp or add page controls.
 
@@ -62,7 +62,7 @@ Do not expose the unfiltered rows. Ban and game system deletion do not change fa
 
 | Method and route | Request and result |
 |---|---|
-| `GET /api/users/{id}` | Keep `RequireUser`, `PrivateNoStore`, and the existing profile fields. On `200`, add a `favorites` array. Keep the same `404` for a missing, deleted, or currently banned profile. |
+| `GET /api/users/{id}` | Keep `RequireUser` and the existing profile fields. Apply the shared [`no-store` policy](0023-http-response-caching.md#current-unrolld-route-policies). On `200`, add a `favorites` array. Keep the same `404` for a missing, deleted, or currently banned profile. |
 | `POST /api/users/me/favorites` | Require `RequireUser`. Accept JSON with `gameSystemId`. Return `201 Created` without a body. |
 | `DELETE /api/users/me/favorites/{gameSystemId:guid}` | Require `RequireUser`. Take the game system ID from the route. Return `204 No Content`. |
 
@@ -83,7 +83,7 @@ Use [SDD 0013](0013-unit-test-policy.md) and [SDD 0014](0014-integration-test-po
 
 | PRD criterion | Design section | Planned verification |
 |---|---|---|
-| US-0015-AC-01 | Storage and profile reads; Contracts and access control. | Compare owner and reader results. Check the item fields and current name and logo after catalog changes. Check `PrivateNoStore`. |
+| US-0015-AC-01 | Storage and profile reads; Contracts and access control. | Compare owner and reader results. Check the item fields and current name and logo after catalog changes. Check `CacheControl.NoStore`. |
 | US-0015-AC-02 | Contracts and access control. | Verify unauthenticated and unauthorized responses. Compare missing, deleted, and banned profile results, including staff reads. Check that neither directory adds favorites. |
 | US-0015-AC-03 | Validation and writes. | Add distinct game systems with the same name. Remove one. Verify that only the selected row changes and the caller is always the owner. |
 | US-0015-AC-04 | Validation and writes; Contracts and access control. | Check invalid input, access failures, duplicate addition, absent removal, and writes for unavailable games. Race identical adds and verify one row. Race a write with catalog deletion. |

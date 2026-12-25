@@ -23,10 +23,7 @@ public class StoredFileController(IStoredFileService files) : ControllerBase
     {
         var result = await files.OpenAsync(fileId, ct);
         if (result is null)
-        {
-            Response.Headers.CacheControl = "private, no-store";
             return NotFound();
-        }
 
         var (mediaType, downloadName, content) = result.Value;
         Response.Headers.CacheControl = "private, max-age=3600, must-revalidate";
@@ -35,7 +32,7 @@ public class StoredFileController(IStoredFileService files) : ControllerBase
     }
 
     [HttpPost("users/me/profile-picture")]
-    [PrivateNoStore]
+    [ResponseCache(NoStore = true)]
     [RequestSizeLimit(StoredFileLimits.ProfilePictureRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = StoredFileLimits.ProfilePictureRequestBytes, ValueCountLimit = 1)]
     public async Task<ActionResult<StoredFilePictureResponse>> SetProfilePicture([FromServices] IUsersService users,
@@ -55,7 +52,7 @@ public class StoredFileController(IStoredFileService files) : ControllerBase
 
     [HttpPost("game-systems/{id:guid}/logo")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
-    [PrivateNoStore]
+    [ResponseCache(NoStore = true)]
     [RequestSizeLimit(StoredFileLimits.CatalogPictureRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = StoredFileLimits.CatalogPictureRequestBytes, ValueCountLimit = 1)]
     public Task<ActionResult<StoredFilePictureResponse>> SetLogo([FromServices] IGameSystemService gameSystems,
@@ -69,7 +66,7 @@ public class StoredFileController(IStoredFileService files) : ControllerBase
 
     [HttpPost("game-systems/{id:guid}/artwork")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
-    [PrivateNoStore]
+    [ResponseCache(NoStore = true)]
     [RequestSizeLimit(StoredFileLimits.CatalogPictureRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = StoredFileLimits.CatalogPictureRequestBytes, ValueCountLimit = 1)]
     public Task<ActionResult<StoredFilePictureResponse>> SetArtwork([FromServices] IGameSystemService gameSystems,
@@ -83,7 +80,7 @@ public class StoredFileController(IStoredFileService files) : ControllerBase
 
     [HttpPost("game-systems/{id:guid}/attachments")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
-    [PrivateNoStore]
+    [ResponseCache(NoStore = true)]
     [RequestSizeLimit(StoredFileLimits.AttachmentRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = StoredFileLimits.AttachmentRequestBytes, ValueCountLimit = 1)]
     public Task<ActionResult<StoredFileAttachmentResponse>> AddAttachment([FromServices] IGameSystemService gameSystems,
@@ -92,7 +89,7 @@ public class StoredFileController(IStoredFileService files) : ControllerBase
 
     [HttpPut("game-systems/{id:guid}/attachments/{fileId:guid}")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
-    [PrivateNoStore]
+    [ResponseCache(NoStore = true)]
     [RequestSizeLimit(StoredFileLimits.AttachmentRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = StoredFileLimits.AttachmentRequestBytes, ValueCountLimit = 1)]
     public Task<ActionResult<StoredFileAttachmentResponse>> ReplaceAttachment(

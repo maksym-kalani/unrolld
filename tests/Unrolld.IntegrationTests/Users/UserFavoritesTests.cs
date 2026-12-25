@@ -63,7 +63,6 @@ public sealed class UserFavoritesTests : IntegrationTestBase
 
         Assert.Equal(HttpStatusCode.OK, ownerResponse.StatusCode);
         Assert.Equal(HttpStatusCode.OK, readerResponse.StatusCode);
-        Assert.True(readerResponse.Headers.CacheControl?.Private);
         Assert.True(readerResponse.Headers.CacheControl?.NoStore);
         using var ownJson = JsonDocument.Parse(await ownerResponse.Content.ReadAsStringAsync());
         using var readerJson = JsonDocument.Parse(await readerResponse.Content.ReadAsStringAsync());
