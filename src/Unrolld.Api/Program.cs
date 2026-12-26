@@ -3,6 +3,7 @@ using Unrolld.Business;
 using Unrolld.Data;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddRuntimeCredentials();
 builder.AddProductionConsoleLogging();
 
 builder.Services
@@ -20,6 +21,7 @@ var app = builder.Build();
 
 app.ValidateFileStorage();
 app.ApplyMigrations();
+app.UseTrustedForwardedHeaders();
 app.UseAppMiddleware();
 app.UseSwaggerInDevelopment();
 app.UseRateLimiter();
