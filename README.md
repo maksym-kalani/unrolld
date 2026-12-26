@@ -2,6 +2,8 @@
 
 RPG campaign management API built with ASP.NET Core and PostgreSQL.
 
+For NixOS deployment, see the [deployment guide](docs/nixos-deployment.md).
+
 ## Prerequisites
 
 - [Nix](https://nixos.org/download) with [devenv](https://devenv.sh/getting-started/)
