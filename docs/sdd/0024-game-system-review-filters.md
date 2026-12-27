@@ -79,7 +79,7 @@ POST requires `gameId`, `rating`, and `text`. Use `[Required]` on a nullable `Gu
 
 PUT still accepts only rating and text as editable fields. DELETE has no request body. An unknown review ID in either item route returns 404. Account and game system visibility rules are unchanged.
 
-Apply the shared [Problem Details contract](0010-api-infrastructure.md#errors-and-validation). Invalid query or body input returns 400. Missing or invalid authentication returns 401. A caller without a recognized role or permission receives 403. Duplicate and concurrent writes keep their existing 409 responses. Match duplicate failures by `IX_Reviews_GameId_AuthorId` after the [game rename](0025-game-naming.md).
+Apply the shared [Problem Details contract](0010-api-infrastructure.md#errors-and-validation). Invalid query or body input returns 400. Missing or invalid authentication returns 401. A caller without a recognized role or permission receives 403. Duplicate and concurrent writes keep their existing 409 responses. Match duplicate failures by `IX_Reviews_GameId_AuthorId`.
 
 ## Migration and rollout
 
@@ -87,7 +87,7 @@ This is an incompatible HTTP and database change. Add one EF Core migration with
 
 ### Database object names
 
-This table records the original review migration. [SDD 0025](0025-game-naming.md#database-identifiers) renames the game reference in a later migration.
+This table records the original review migration. [RenameGameSystemsToGames](../../src/Unrolld.Data/Migrations/20261225153907_RenameGameSystemsToGames.cs) later renames the game reference.
 
 | Name before the review rename | Name after the review rename |
 |---|---|
