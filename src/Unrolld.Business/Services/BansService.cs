@@ -135,11 +135,11 @@ public class BansService(
             .Include(b => b.BannedByUser)
             .Include(b => b.UnbannedByUser);
 
-        if (!string.IsNullOrWhiteSpace(request.TargetUserId))
-            query = query.Where(b => b.UserId == request.TargetUserId);
+        if (!string.IsNullOrWhiteSpace(request.UserId))
+            query = query.Where(b => b.UserId == request.UserId);
 
-        if (!string.IsNullOrWhiteSpace(request.IssuerUserId))
-            query = query.Where(b => b.BannedByUserId == request.IssuerUserId);
+        if (!string.IsNullOrWhiteSpace(request.BannedByUserId))
+            query = query.Where(b => b.BannedByUserId == request.BannedByUserId);
 
         if (request.ActiveOnly)
             query = query.Active(DateTime.UtcNow);

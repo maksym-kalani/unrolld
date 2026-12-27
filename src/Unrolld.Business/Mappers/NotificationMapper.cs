@@ -39,6 +39,6 @@ public static class NotificationMapper
             SessionId = notification.SessionId,
         },
         CreatedAt = notification.CreatedAt,
-        IsRead = notification.SeenAt.HasValue,
+        IsSeen = notification.SeenAt.HasValue,
     };
 }

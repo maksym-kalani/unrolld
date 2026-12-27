@@ -24,7 +24,7 @@ Do not change permissions, visibility, validation, or the meaning of the catalog
 ## Components and data
 
 - Rename `GameSystem` to `Game` in current C# names. Include controllers, services, interfaces, requests, responses, mappers, configurations, entity members, and tests.
-- Use `Game` for navigation properties, `GameId` for foreign keys, and `Games` for the catalog context set. Keep unrelated code names unchanged.
+- Use `Game` for navigation properties, `GameId` for foreign keys, and `Games` for the catalog context set. Use `game` in catalog locals, parameters, and lambdas, including test helpers and examples. Use `AttachmentsPerGame` for the PDF count limit. Keep unrelated code names unchanged.
 - Update log property names, route builders, the development UI, and documentation links that refer to current identifiers.
 - Keep stored IDs, game names, descriptions, links, tags, files, favorites, and reviews unchanged. Keep enum values and rules unrelated to the rename.
 - Keep old migrations and their IDs unchanged. Tests that target older schemas use the names from the schema under test.

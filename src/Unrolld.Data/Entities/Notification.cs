@@ -4,7 +4,7 @@ public class Notification
 {
     public const int TitleMaxLength = 200;
     public const int DescriptionMaxLength = 5000;
-    public const int KindMaxLength = 22;
+    public const int KindMaxLength = 26;
 
     public Guid Id { get; init; }
     public required string RecipientId { get; init; }

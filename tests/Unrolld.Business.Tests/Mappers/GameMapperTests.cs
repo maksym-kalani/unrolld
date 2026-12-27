@@ -46,7 +46,7 @@ public class GameMapperTests
     {
         var entity = new Game
         {
-            Name = "System",
+            Name = "Game",
             Links = [new() { Name = "Reference", Url = "https://example.test" }],
             Tags = [new() { Value = "Tabletop" }]
         };

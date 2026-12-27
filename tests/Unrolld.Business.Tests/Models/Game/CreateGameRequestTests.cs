@@ -10,7 +10,7 @@ public sealed class CreateGameRequestTests
     [InlineData(5001, false)]
     public void Validate_OnDescriptionBoundary_UsesUtf16Length(int length, bool expected)
     {
-        var sut = new CreateGameRequest { Name = "System", Description = new string('d', length - 2) + "😀" };
+        var sut = new CreateGameRequest { Name = "Game", Description = new string('d', length - 2) + "😀" };
 
         Assert.Equal(expected, Validator.TryValidateObject(sut, new ValidationContext(sut), [], true));
     }

@@ -73,10 +73,10 @@ public sealed class DiscoveryTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Get_OnAttachmentsForMultipleSystems_OrdersOnlyTheSelectedSystemsPdfs()
+    public async Task Get_OnAttachmentsForMultipleGames_OrdersOnlyTheSelectedGamesPdfs()
     {
         // Arrange
-        var systems = await SeedAsync(["selected", "other"]);
+        var games = await SeedAsync(["selected", "other"]);
         var actor = await Environment.CreateActorAsync("Moderator");
         var older = DateTime.UnixEpoch;
         var newer = older.AddDays(1);
@@ -89,26 +89,26 @@ public sealed class DiscoveryTests : IntegrationTestBase
         await using (var db = Environment.CreateDbContext())
         {
             db.StoredFiles.AddRange(
-                Attachment(expectedIds[2], systems[0].Id, older),
-                Attachment(expectedIds[1], systems[0].Id, newer),
-                Attachment(expectedIds[0], systems[0].Id, newer),
-                Attachment(Guid.NewGuid(), systems[1].Id, newer));
+                Attachment(expectedIds[2], games[0].Id, older),
+                Attachment(expectedIds[1], games[0].Id, newer),
+                Attachment(expectedIds[0], games[0].Id, newer),
+                Attachment(Guid.NewGuid(), games[1].Id, newer));
             await db.SaveChangesAsync();
         }
         using var client = await Environment.CreateAuthenticatedClientAsync("User");
 
         // Act
-        var detail = await client.GetFromJsonAsync<GameDetailResponse>($"/api/games/{systems[0].Id}");
+        var detail = await client.GetFromJsonAsync<GameDetailResponse>($"/api/games/{games[0].Id}");
 
         // Assert
         Assert.NotNull(detail);
         Assert.Equal(expectedIds, detail.Attachments.Select(x => x.Id));
 
-        StoredFile Attachment(Guid id, Guid systemId, DateTime createdAt) => new()
+        StoredFile Attachment(Guid id, Guid gameId, DateTime createdAt) => new()
         {
             Id = id,
             Kind = StoredFileKind.Attachment,
-            GameId = systemId,
+            GameId = gameId,
             UploaderId = actor.Id,
             BlobKey = Guid.NewGuid(),
             FileName = "sheet.pdf",

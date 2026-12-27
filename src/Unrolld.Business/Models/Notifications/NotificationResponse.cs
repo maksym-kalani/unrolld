@@ -8,5 +8,5 @@ public class NotificationResponse
     public required string Kind { get; init; }
     public required NotificationContext Context { get; init; }
     public DateTime CreatedAt { get; init; }
-    public bool IsRead { get; init; }
+    public bool IsSeen { get; init; }
 }

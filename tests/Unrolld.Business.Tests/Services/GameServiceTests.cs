@@ -73,7 +73,7 @@ public sealed class GameServiceTests
     [MemberData(nameof(InvalidLinks))]
     public async Task CreateAsync_OnInvalidLinks_RejectsBeforeStorage(GameLinkRequest?[] links)
     {
-        var request = new CreateGameRequest { Name = "System", Links = links };
+        var request = new CreateGameRequest { Name = "Game", Links = links };
 
         await Assert.ThrowsAsync<BusinessValidationException>(() => sut.CreateAsync(request));
         Assert.Empty(context.ReceivedCalls());

@@ -25,8 +25,8 @@ public sealed class ListValidationTests : IntegrationTestBase
             data.Add("users/staff", "Role=%00");
             data.Add("users/staff", "IsBanned=invalid");
             data.Add("users/staff", "IsDeleted=invalid");
-            data.Add("bans", "TargetUserId=%00");
-            data.Add("bans", "IssuerUserId=%00");
+            data.Add("bans", "UserId=%00");
+            data.Add("bans", "BannedByUserId=%00");
             data.Add("bans", "ActiveOnly=invalid");
             return data;
         }

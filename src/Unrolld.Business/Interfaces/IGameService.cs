@@ -47,14 +47,14 @@ public interface IGameService
     /// <param name="id">The game ID.</param>
     /// <param name="request">The tag to add.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
-    /// <exception cref="Exceptions.NotFoundException">The system is not active.</exception>
+    /// <exception cref="Exceptions.NotFoundException">The game is not active.</exception>
     Task AddTagAsync(Guid id, GameTagRequest request, CancellationToken ct = default);
 
-    /// <summary>Removes a tag by exact value. Does nothing if the system has no such tag.</summary>
+    /// <summary>Removes a tag by exact value. Does nothing if the game has no such tag.</summary>
     /// <param name="id">The game ID.</param>
     /// <param name="request">The tag to remove.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
-    /// <exception cref="Exceptions.NotFoundException">The system is not active.</exception>
+    /// <exception cref="Exceptions.NotFoundException">The game is not active.</exception>
     Task RemoveTagAsync(Guid id, GameTagRequest request, CancellationToken ct = default);
 
     /// <summary>

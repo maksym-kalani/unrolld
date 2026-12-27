@@ -5,6 +5,7 @@
 - Approved kind and context revision: The user approved draft Git blob `69b857e44944b9730efa0a4a9cb99cfac476c11a`.
 - Approved inbox baseline: The user approved draft Git blob `82f98be627d73343d65e6743f8e1dcbf5ea603b9` and authorized implementation.
 - Cleanup service revision: The user directed the job to reuse `NotificationsService`.
+- Naming revision: The user approved seen terminology, campaign kind names, and a new reversible data migration.
 - PRD: [Notifications](../prd/0018-notifications.md).
 - PRD source revision: Approved draft Git blob `dd5bd1f834fdf951048d5f4799145cf75bba3460`.
 - Codebase inspected at: `8a3c8aaab2a52cbc3f57a09625b1d2849e32f6be` and the current notification changes.
@@ -12,9 +13,9 @@
 
 ## Context and constraints
 
-The API lets a signed-in user query, acknowledge, and count their own notifications. It does not expose notification creation.
+The API lets a signed-in user query, mark as seen, and count their own notifications. It does not expose notification creation.
 The business layer provides an internal creation method. No trigger calls it in this feature. The new-follow trigger belongs to #58.
-The existing account-recovery `INotificationService` and its transport do not change.
+Account recovery uses the separate `IPasswordResetTokenSender` and `ConsolePasswordResetTokenSender`. Their delivery and logging behavior do not change.
 The in-app contract does not define a mobile push payload. A future push payload contains only `title` and `description`.
 This change does not add push delivery or select events for push.
 
@@ -22,9 +23,9 @@ This change does not add push delivery or select events for push.
 
 | Decision | Rationale and trade-offs | User-confirmed answer or explicitly adopted source |
 |---|---|---|
-| Reuse the shared page helper for both list modes. Use a separate count endpoint. | Clients can get the unread count without loading any items. The page total retains its current meaning. | The user selected shared pagination and requested a separate unread count. See [SDD 0009](0009-shared-list-queries.md). |
-| Use one nullable UTC `SeenAt` timestamp for read status and retention. | A null timestamp means unread. A non-null value records the first acknowledgement. No separate read flag needs synchronization. | The user selected retention from the first acknowledgement and no reset. |
-| Use a conditional EF Core update for the acknowledgement collection. | The database can check the full selection and update unread rows in one statement. It does not need to load tracked entities. | The user selected a conditional update and rejection of the whole request if any ID is unavailable. This is an exception to the tracked-write default in [SDD 0001](0001-project-standards.md#components-and-data). |
+| Reuse the shared page helper for both list modes. Use a separate count endpoint. | Clients can get the unseen count without loading any items. The page total retains its current meaning. | The user selected shared pagination and requested a separate unseen count. See [SDD 0009](0009-shared-list-queries.md). |
+| Use one nullable UTC `SeenAt` timestamp for seen status and retention. | A null timestamp means unseen. A non-null value records the first seen status change. No separate seen flag needs synchronization. | The user selected retention from the first seen status change and no reset. |
+| Use a conditional EF Core update for the selected collection. | The database can check the full selection and update unseen rows in one statement. It does not need to load tracked entities. | The user selected a conditional update and rejection of the whole request if any ID is unavailable. This is an exception to the tracked-write default in [SDD 0001](0001-project-standards.md#components-and-data). |
 | Keep internal creation and require a kind and context. | Workflows can create a valid notification later without a public create route. Length limits bound stored text and page size in bytes. | The user selected internal creation, text limits of 200 and 5,000 characters, and the kinds and context rules in PRD 0018. |
 | Store the kind as a string and context IDs in nullable columns. | The context columns use PostgreSQL scalar types. A `jsonb` column would add a new EF mapping pattern to this solution. | The user selected columns. `StoredFileConfiguration` is the precedent for enum-to-string conversion and scalar ID columns. |
 | Hide expired rows at query time and delete them with one scheduled statement. | Visibility does not wait for a successful cleanup attempt. The job does not load rows or use a batch loop. | The user selected startup and daily cleanup, a 30-second time limit, and one delete statement. [SDD 0028](0028-scheduled-jobs.md) defines failure handling. |
@@ -40,13 +41,13 @@ Use the current `Notification`, `NotificationConfiguration`, and `AppDbContext.N
 | `Id` | Service-generated GUID primary key. |
 | `RecipientId` | Required Identity user ID. Use a foreign key to `User` with `Restrict` on physical deletion. |
 | `Title`, `Description` | Required text, with limits of 200 and 5,000 characters respectively. |
-| `Kind` | Required `NotificationKind`. Store the stable name as a string with a maximum of 22 characters. |
+| `Kind` | Required `NotificationKind`. Store the stable name as a string with a maximum of 26 characters. |
 | `ActorUserId`, `ParticipantUserId`, `PreviousMasterUserId`, `NewMasterUserId` | Nullable `text` columns. User IDs are opaque Identity strings. |
 | `CampaignId`, `InvitationId`, `SessionId` | Nullable `uuid` columns. `CampaignId` identifies the future campaign record, not the catalog `Game` entity. |
 | `CreatedAt` | Required UTC timestamp. |
-| `SeenAt` | Nullable UTC timestamp. The first acknowledgement sets it. |
+| `SeenAt` | Nullable UTC timestamp. The first seen status change sets it. |
 
-Index the recipient and the page order (`CreatedAt` descending and `Id` ascending). Add partial indexes for unread counts by recipient and for cleanup by non-null `SeenAt`.
+Index the recipient and the page order (`CreatedAt` descending and `Id` ascending). Add partial indexes for unseen counts by recipient and for cleanup by non-null `SeenAt`.
 Use scoped `INotificationsService` and `NotificationsService` for user operations, internal creation, and cleanup. Register the service in `AddBusiness()`.
 Validate `CreateNotificationRequest` with DataAnnotations and `RequestValidationHelper.Validate` before database access or tracked changes.
 Require the recipient ID, both text fields, a defined kind, and a context. Reject blank required text, NUL characters, and text over the storage limits. Do not trim the input.
@@ -62,11 +63,11 @@ Use the tracked account write from [profile favorites](0022-profile-favorite-gam
 3. Insert the notification with a new ID, the current UTC time, and null `SeenAt`.
 4. Save the new row and commit the transaction. Use the existing safe conflict result for an account concurrency failure.
 
-Account deletion removes the recipient's notification rows in the existing deletion transaction, after the account write. Include unread, seen, and expired rows.
+Account deletion removes the recipient's notification rows in the existing deletion transaction, after the account write. Include unseen, seen, and expired rows.
 Use the recipient-scoped `ExecuteDeleteAsync` pattern from profile link cleanup in `UsersService.DeleteAsync`. Add notifications to the account deletion inventory in SDD 0007.
 Creation and deletion use the same account row for coordination. A completed deletion cannot leave a newly inserted notification for the account.
 
-### Reads and acknowledgement
+### Reads and seen status
 
 Resolve the recipient with `IAuthContext.GetUserIdOrThrow()`. Use that ID in each query and update predicate. Never use a recipient ID from the caller.
 Use `ReviewService.QueryAsync` as the precedent for DTO validation, no-tracking reads, explicit mapping, and `ToPagedResponseAsync`. Unlike reviews, notifications have fixed sorting.
@@ -74,14 +75,14 @@ The query DTO uses the shared page size values and accepts only the notification
 Use a sort map with `CreatedAt` descending and `Id` ascending. Do not expose caller-selected sorting.
 
 Use one UTC time per operation. A notification is visible if `SeenAt` is null or is greater than the evaluation time minus 30 days.
-For unseen mode and the unread count, use the same recipient and null `SeenAt` predicates. The count endpoint does not load items.
+For unseen mode and the unseen count, use the same recipient and null `SeenAt` predicates. The count endpoint does not load items.
 Use the existing separate count and page reads for lists. A concurrent write can change membership between reads, as in SDD 0009.
 
-Validate the acknowledgement body before database access. Require a collection of 1 to 100 GUIDs. Count entries before removing duplicates.
-Acknowledge the distinct IDs with a conditional `ExecuteUpdateAsync`. Set `SeenAt` to the operation's UTC time only on selected unread rows for the recipient.
+Validate the mark-as-seen body before database access. Require a collection of 1 to 100 GUIDs. Count entries before removing duplicates.
+Mark the distinct IDs as seen with a conditional `ExecuteUpdateAsync`. Set `SeenAt` to the operation's UTC time only on selected unseen rows for the recipient.
 The update statement uses a correlated count of the requested IDs available to the same recipient. It updates rows only if that count equals the distinct selection size.
 If the update changes no rows, succeed only if all selected IDs match available seen rows for the recipient. Otherwise use the same not-found result for the entire request.
-This preserves the original timestamp on retries and overlapping acknowledgements. Do not include individual IDs in rejection details.
+This preserves the original timestamp on retries and overlapping requests. Do not include individual IDs in rejection details.
 
 ### Scheduled cleanup
 
@@ -89,7 +90,7 @@ Run the cleanup under [SDD 0028](0028-scheduled-jobs.md). Add `NotificationClean
 Start the first attempt after API startup migrations. Delay 24 hours after the attempt ends. Request cancellation after 30 seconds and await the attempt.
 Do not retry a failed attempt. Log the failure and wait the regular interval. Host shutdown stops scheduling and does not count as an attempt failure.
 Resolve scoped `INotificationsService` and call `DeleteExpiredAsync`. The method does not use the HTTP request or actor. Capture the UTC cutoff at the start of the attempt.
-Use one `ExecuteDeleteAsync` statement for rows with non-null `SeenAt` at or before the cutoff. Do not delete unread rows.
+Use one `ExecuteDeleteAsync` statement for rows with non-null `SeenAt` at or before the cutoff. Do not delete unseen rows.
 Use .NET `TimeProvider` for the operation clock and job delay so tests do not wait for real expiry or the daily interval.
 
 ## Contracts and access control
@@ -99,26 +100,39 @@ All actions require `RequireUser`. Apply `no-store` on successful list and count
 | Method and route | Request and result |
 |---|---|
 | `GET /api/notifications` | Accept `page`, `pageSize`, and `filter`. Accept `unseen` (default) or `all`. Return `200` with `PagedResponse<NotificationResponse>`. `totalCount` counts all matches for the selected mode. |
-| `GET /api/notifications/unread-count` | Return `200` with `{ "count": 0 }` when there are no unread notifications, or the current unread total. Do not return notification items. |
-| `POST /api/notifications/acknowledge` | Accept `{ "notificationIds": ["<guid>"] }`. Return `204` on success, including an already-seen collection that is still available. |
+| `GET /api/notifications/unseen-count` | Return `200` with `{ "count": 0 }` when there are no unseen notifications, or the current unseen total. Do not return notification items. |
+| `POST /api/notifications/seen` | Accept `{ "notificationIds": ["<guid>"] }`. Return `204` on success, including an already-seen collection that is still available. |
 
-Each list item contains `id`, `title`, `description`, `createdAt`, `isRead`, `kind`, and `context`. Do not expose the recipient ID or `SeenAt`.
+Each list item contains `id`, `title`, `description`, `createdAt`, `isSeen`, `kind`, and `context`. Do not expose the recipient ID or `SeenAt`.
 `kind` is a string with the exact name in the PRD kind table. `context` is one `NotificationContext` object for all kinds.
 Use `string?` for user IDs and `Guid?` for `CampaignId`, `InvitationId`, and `SessionId` in that DTO.
 Use the existing camelCase JSON names. Omit null context fields with local `JsonIgnore` conditions, as in `StaffUserResponse`.
 Do not change global JSON settings. Do not add polymorphic context types, type metadata, or a custom context converter.
-Invalid filters, page controls, or acknowledgement bodies return `400`. Missing or invalid authentication returns `401`. The existing policy returns `403` for callers without a permitted role.
-For acknowledgement, an unknown, expired, or different recipient's ID returns the same `404` without changes. Staff have no exception.
+Invalid filters, page controls, or mark-as-seen bodies return `400`. Missing or invalid authentication returns `401`. The existing policy returns `403` for callers without a permitted role.
+For marking as seen, an unknown, expired, or different recipient's ID returns the same `404` without changes. Staff have no exception.
 
 ## Migration and rollout
 
-Update the unapplied `20261227140500_AddNotifications` migration. Use the local `dotnet-ef` tool to update the migration model and snapshot.
-The user confirmed that this migration was not applied to any database whose history must stay unchanged. A read-only query confirmed this for local `app`.
-Add `Kind` and the seven nullable context columns in the existing `CreateTable` operation. Keep the migration identity and indexes. No backfill is necessary.
-The existing startup process applies the migration before the job can run. No scheduled task or additional process is necessary in Docker, NixOS, or devenv.
-Add the `Unrolld.Jobs` project to the solution and API references. Include its project file in the Docker restore inputs. Verify the Nix package still builds.
-Keep the three notification routes. Only the inbox list gains the `kind` and `context` response fields.
-The down migration removes stored notifications. An application rollback can leave the table in place.
+Keep `20261227140500_AddNotifications` and all earlier migrations unchanged. Its earlier approved in-place revision is complete.
+Use the local `dotnet-ef` tool to add `RenameNotificationKindsToCampaign`, its designer, and the current model snapshot.
+Preserve enum order and numeric values. Values 1–6 keep their names. Map values 7–10 as follows:
+
+| Before Up | After Up |
+|---|---|
+| `GameCompleted` | `CampaignCompleted` |
+| `GameParticipantLeft` | `CampaignParticipantLeft` |
+| `GameParticipantRemoved` | `CampaignParticipantRemoved` |
+| `GameMasterChanged` | `CampaignMasterChanged` |
+
+Expand `Kind` from `character varying(22)` to `character varying(26)` before mapping.
+Use standard EF `UpdateData` operations keyed by the old `Kind` string, with explicit string `keyColumnTypes` and `columnTypes`. Do not use handwritten SQL or application LINQ for this migration.
+Map every matching row, including seen and expired rows, without application visibility or query filters. Preserve every row and all other fields, including IDs, context, text, `CreatedAt`, and `SeenAt`.
+In `Down`, reverse the four mappings before shrinking the column to 22. Keep names and widths literal in migration operations.
+Startup still applies migrations before jobs run. The new migration does not drop the notification table.
+Old application code needs the reverse mapping before it can read the renamed kinds. No mixed-version compatibility is provided.
+No new process, project, or scheduled task is necessary in Docker, NixOS, or devenv.
+Keep three notification routes. Use `UnseenNotificationCountResponse`, `MarkNotificationsAsSeenRequest`, `CountUnseenAsync`, and `MarkAsSeenAsync` for the renamed contracts.
+The former `isRead` field, `unread-count` and `acknowledge` routes, and four `Game*` kind names have no aliases.
 
 ## Requirements coverage and verification
 
@@ -129,29 +143,31 @@ Keep the public scenarios on real HTTP. Do not add a test endpoint.
 | PRD criterion | Design section | Planned verification |
 |---|---|---|
 | US-0018-AC-01 | Storage and internal creation. | Verify saved title, description, recipient, kind, context IDs, and null `SeenAt`. Check validation limits and rejection of missing or deleted recipients. |
-| US-0018-AC-02 | Reads and acknowledgement; Contracts and access control. | Check both list modes and the count with two users, including a staff caller. Check authentication and `no-store`. |
-| US-0018-AC-03 | Reads and acknowledgement. | Verify default and explicit unseen mode, all mode, stable ordering, page totals, and invalid filter and page inputs. |
-| US-0018-AC-04 | Reads and acknowledgement. | Acknowledge one unread item. Check both lists, count, and the unchanged `SeenAt` on repeat. |
-| US-0018-AC-05 | Reads and acknowledgement. | Check a mixed seen and unseen batch, duplicate IDs, and the 100-entry limit. Check that overlapping requests preserve first acknowledgement times. |
-| US-0018-AC-06 | Reads and acknowledgement; Contracts and access control. | Mix an owned unread ID with a foreign, missing, or expired ID. Verify matching `404` responses and unchanged rows. Check unauthenticated requests. |
+| US-0018-AC-02 | Reads and seen status; Contracts and access control. | Check both list modes and the count with two users, including a staff caller. Check authentication and `no-store`. |
+| US-0018-AC-03 | Reads and seen status. | Verify default and explicit unseen mode, all mode, stable ordering, page totals, and invalid filter and page inputs. |
+| US-0018-AC-04 | Reads and seen status. | Mark one unseen item as seen. Check both lists, count, and the unchanged `SeenAt` on repeat. |
+| US-0018-AC-05 | Reads and seen status. | Check a mixed seen and unseen batch, duplicate IDs, and the 100-entry limit. Check that overlapping requests preserve first-seen timestamps. |
+| US-0018-AC-06 | Reads and seen status; Contracts and access control. | Mix an owned unseen ID with a foreign, missing, or expired ID. Verify matching `404` responses and unchanged rows. Check unauthenticated requests. |
 | US-0018-AC-07 | Storage and internal creation. | Delete an account with notifications in each state. Check that other recipients' rows remain. Race creation with deletion and check that no notifications survive completed deletion. |
-| US-0018-AC-08 | Scheduled cleanup; Reads and acknowledgement. | Set the clock before and at the expiry boundary. Verify immediate omission and background deletion. Confirm no unread rows are deleted. |
-| US-0018-AC-09 | Reads and acknowledgement; Contracts and access control. | Request the count without loading a page. Verify recipient scope, acknowledgement changes, and zero when no unread rows remain. |
+| US-0018-AC-08 | Scheduled cleanup; Reads and seen status. | Set the clock before and at the expiry boundary. Verify immediate omission and background deletion. Confirm no unseen rows are deleted. |
+| US-0018-AC-09 | Reads and seen status; Contracts and access control. | Request the count without loading a page. Verify recipient scope, seen status changes, and zero when no unseen rows remain. |
 | US-0018-AC-10 | Contracts and access control. | Read a saved notification through HTTP. Check the exact kind string, camelCase context names, required values, and omitted null fields. |
 | US-0018-AC-11 | Storage and internal creation. | Check valid and invalid context combinations for all ten kinds. Check unknown kind, missing context, and invalid IDs before database access. |
 
+Upgrade and downgrade populated prior-schema notifications for all ten kinds in unseen, seen, and expired states. Compare every field and both column widths before startup cleanup can remove expired fixtures.
+Check exact `isSeen` JSON, new routes, and unavailable former routes.
 Verify PostgreSQL translation of the conditional batch update. Verify the scheduled-job controls in SDD 0028 without real-day waits.
 Run the required build, formatting, integration, and package checks. Verify the three routes against a separate local API instance with disposable data. These checks are planned.
 
 ## Open questions and risks
 
 - A large expired backlog can exceed the 30-second limit. A cancelled single delete can leave the backlog in storage. The list still excludes expired rows.
-- Separate page count and item reads do not share a snapshot. The unread count is current at its own read.
+- Separate page count and item reads do not share a snapshot. The unseen count is current at its own read.
 - The scheduler does not run while the API is stopped. Startup cleanup resumes physical deletion after migrations.
 
 ## Implementation sequence
 
-1. Extend the notification entity, EF configuration, and unapplied migration.
+1. Rename the campaign kinds, expand their length, and add the reversible data migration.
 2. Update the creation and response DTOs, shared validation, and mapper.
 3. Extend the existing notification tests. Keep the retention and account deletion checks.
 4. Run the required checks against the completed build.

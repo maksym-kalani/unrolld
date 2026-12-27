@@ -16,7 +16,7 @@ public sealed class GameRatingQueryEdgeTests : IntegrationTestBase
     protected override void ConfigureEnvironment() => Environment.Interceptors.Add(_probe);
 
     [Fact]
-    public async Task Query_OnMultipleRatedSystems_UsesOneItemReadAndASeparateCatalogCount()
+    public async Task Query_OnMultipleRatedGames_UsesOneItemReadAndASeparateCatalogCount()
     {
         await SeedAsync(3);
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
@@ -42,7 +42,7 @@ public sealed class GameRatingQueryEdgeTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Query_OnRatedSystemDeletedAfterCount_DoesNotReturnItsSummary()
+    public async Task Query_OnRatedGameDeletedAfterCount_DoesNotReturnItsSummary()
     {
         Guid target = await SeedAsync(1);
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
@@ -81,12 +81,12 @@ public sealed class GameRatingQueryEdgeTests : IntegrationTestBase
         var id = Guid.NewGuid();
         for (int index = 0; index < count; index++)
         {
-            var system = new Game { Id = index == 0 ? id : Guid.NewGuid(), Name = $"Rated {index}", CreatedAt = DateTime.UnixEpoch };
-            db.Games.Add(system);
+            var game = new Game { Id = index == 0 ? id : Guid.NewGuid(), Name = $"Rated {index}", CreatedAt = DateTime.UnixEpoch };
+            db.Games.Add(game);
             db.Reviews.Add(new Review
             {
                 Id = Guid.NewGuid(),
-                GameId = system.Id,
+                GameId = game.Id,
                 AuthorId = author.Id,
                 Rating = 4,
                 Text = "Retained review",

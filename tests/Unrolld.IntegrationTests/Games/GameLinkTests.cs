@@ -33,7 +33,7 @@ public sealed class GameLinkTests : IntegrationTestBase
         }.Take(count).ToArray();
         using var created = await staff.PostAsJsonAsync("/api/games", new CreateGameRequest
         {
-            Name = "Linked system",
+            Name = "Linked game",
             Links = links.Select(link => new GameLinkRequest { Name = link.Name, Url = link.Url }).ToArray()
         });
 
@@ -55,7 +55,7 @@ public sealed class GameLinkTests : IntegrationTestBase
             Assert.False(item.TryGetProperty("attachments", out _));
         }
         await using var db = Environment.CreateDbContext();
-        var stored = await db.Games.AsNoTracking().Include(system => system.Links).SingleAsync();
+        var stored = await db.Games.AsNoTracking().Include(game => game.Links).SingleAsync();
         Assert.Equal(links.Length, stored.Links.Count);
         Assert.Equal(stored.Links.Count, stored.Links.Select(link => link.Id).Distinct().Count());
         Assert.All(stored.Links, link =>
@@ -98,7 +98,7 @@ public sealed class GameLinkTests : IntegrationTestBase
         Assert.False(write.TryGetProperty("ratingSummary", out _));
         AssertLinks(await staff.GetFromJsonAsync<JsonElement>($"/api/games/{id}"), expected);
         await using var db = Environment.CreateDbContext();
-        var stored = await db.Games.AsNoTracking().Include(system => system.Links).SingleAsync();
+        var stored = await db.Games.AsNoTracking().Include(game => game.Links).SingleAsync();
         Assert.Equal(id, stored.Id);
         Assert.Equal(before.GetProperty("createdAt").GetDateTime(), stored.CreatedAt);
         Assert.Equal(expected.Length, stored.Links.Count);
@@ -171,7 +171,7 @@ public sealed class GameLinkTests : IntegrationTestBase
         Assert.NotNull(page);
         Assert.Equal(1, page.TotalCount);
         await using var db = Environment.CreateDbContext();
-        var stored = await db.Games.AsNoTracking().Include(system => system.Links).SingleAsync();
+        var stored = await db.Games.AsNoTracking().Include(game => game.Links).SingleAsync();
         Assert.Equal(id, stored.Id);
         Assert.Equal("Original", stored.Name);
         Assert.Equal("Keep", stored.Description);
@@ -194,7 +194,7 @@ public sealed class GameLinkTests : IntegrationTestBase
         var gate = new AsyncGate();
         var armed = 1;
         _save.BeforeSave = db => db.ChangeTracker.Entries<Unrolld.Data.Entities.Game>()
-            .Any(entry => entry.Property(system => system.DeletedAt).IsModified)
+            .Any(entry => entry.Property(game => game.DeletedAt).IsModified)
             && Interlocked.Exchange(ref armed, 0) == 1 ? gate.EnterAsync() : Task.CompletedTask;
         var update = staff.PutAsJsonAsync($"/api/games/{original.Id}", new UpdateGameRequest
         {
@@ -218,7 +218,7 @@ public sealed class GameLinkTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
         await using var db = Environment.CreateDbContext();
         var stored = await db.Games.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
-            .AsNoTracking().Include(system => system.Links).SingleAsync();
+            .AsNoTracking().Include(game => game.Links).SingleAsync();
         Assert.Equal(original.Id, stored.Id);
         Assert.Equal(original.Name, stored.Name);
         Assert.Equal(original.Description, stored.Description);
@@ -227,7 +227,7 @@ public sealed class GameLinkTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task DeleteAndRestore_OnLinkedSystem_RetainsRowsAndRestoresVisibility()
+    public async Task DeleteAndRestore_OnLinkedGame_RetainsRowsAndRestoresVisibility()
     {
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");

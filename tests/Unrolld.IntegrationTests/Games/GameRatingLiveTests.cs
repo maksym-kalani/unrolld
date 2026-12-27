@@ -21,7 +21,7 @@ public sealed class GameRatingLiveTests : IntegrationTestBase
         await AssertRankingAsync(reader, "AverageRating", [2, 1]);
         await AssertRankingAsync(reader, "RatingCount", [2, 1]);
 
-        using var posted = await author.PostAsJsonAsync(reviews, new CreateReviewRequest { GameId = SystemId(1), Rating = 5, Text = "Posted" });
+        using var posted = await author.PostAsJsonAsync(reviews, new CreateReviewRequest { GameId = GameId(1), Rating = 5, Text = "Posted" });
         Assert.Equal(HttpStatusCode.Created, posted.StatusCode);
         var review = await posted.Content.ReadFromJsonAsync<ReviewResponse>();
         Assert.NotNull(review);
@@ -46,7 +46,7 @@ public sealed class GameRatingLiveTests : IntegrationTestBase
         await using (var db = Environment.CreateDbContext())
         {
             for (int index = 1; index <= 101; index++)
-                db.Games.Add(NewSystem(index));
+                db.Games.Add(NewGame(index));
             db.Reviews.Add(NewReview(101, author.Id));
             await db.SaveChangesAsync();
         }
@@ -63,7 +63,7 @@ public sealed class GameRatingLiveTests : IntegrationTestBase
         Assert.False(last.HasNextPage);
         Assert.Equal(101, beyond.TotalCount);
         Assert.Empty(beyond.Items);
-        Assert.Equal(new[] { SystemId(101) }.Concat(Enumerable.Range(1, 100).Select(SystemId)),
+        Assert.Equal(new[] { GameId(101) }.Concat(Enumerable.Range(1, 100).Select(GameId)),
             first.Items.Concat(last.Items).Select(item => item.GetProperty("id").GetGuid()));
     }
 
@@ -76,7 +76,7 @@ public sealed class GameRatingLiveTests : IntegrationTestBase
         using var reader = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
 
         await AssertRankingAsync(reader, "AverageRating", [2, 1]);
-        var detail = await reader.GetFromJsonAsync<JsonElement>($"/api/games/{SystemId(2)}");
+        var detail = await reader.GetFromJsonAsync<JsonElement>($"/api/games/{GameId(2)}");
         var summary = detail.GetProperty("ratingSummary");
         Assert.Equal(1L, summary.GetProperty("ratingCount").GetInt64());
         Assert.Equal(3m, summary.GetProperty("averageRating").GetDecimal());
@@ -100,19 +100,19 @@ public sealed class GameRatingLiveTests : IntegrationTestBase
         Assert.True(response.HasPreviousPage);
     }
 
-    private static Guid SystemId(int number) => new(number, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    private static Guid GameId(int number) => new(number, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
-    private static Game NewSystem(int number) => new()
+    private static Game NewGame(int number) => new()
     {
-        Id = SystemId(number),
-        Name = $"Rating system {number}",
+        Id = GameId(number),
+        Name = $"Rating game {number}",
         CreatedAt = DateTime.UnixEpoch,
     };
 
     private static Review NewReview(int number, string authorId) => new()
     {
         Id = Guid.NewGuid(),
-        GameId = SystemId(number),
+        GameId = GameId(number),
         AuthorId = authorId,
         Rating = 3,
         Text = "Stored review",
@@ -123,13 +123,13 @@ public sealed class GameRatingLiveTests : IntegrationTestBase
     {
         var page = await client.GetFromJsonAsync<PagedResponse<JsonElement>>($"/api/games?SortBy={sortBy}&SortDirection=Desc");
         Assert.NotNull(page);
-        Assert.Equal(order.Select(SystemId), page.Items.Select(item => item.GetProperty("id").GetGuid()));
+        Assert.Equal(order.Select(GameId), page.Items.Select(item => item.GetProperty("id").GetGuid()));
     }
 
     private async Task SeedThresholdPairAsync(string authorId)
     {
         await using var db = Environment.CreateDbContext();
-        db.Games.AddRange(NewSystem(1), NewSystem(2));
+        db.Games.AddRange(NewGame(1), NewGame(2));
         db.Reviews.Add(NewReview(2, authorId));
         await db.SaveChangesAsync();
     }

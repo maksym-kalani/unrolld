@@ -45,23 +45,23 @@ public sealed class NotificationsService(AppDbContext context, IAuthContext auth
         RequestValidationHelper.Validate(request);
         var owned = ForRecipient();
         var query = request.Filter == NotificationQueryRequest.Unseen
-            ? Unread(owned)
+            ? Unseen(owned)
             : Available(owned, timeProvider.GetUtcNow().UtcDateTime);
         var page = new PagedRequest { Page = request.Page, PageSize = request.PageSize };
         return query.AsNoTracking().ToPagedResponseAsync(page, SortMap, item => item.ToResponse(), ct);
     }
 
     /// <inheritdoc />
-    public Task<int> CountUnreadAsync(CancellationToken ct = default) => Unread(ForRecipient()).CountAsync(ct);
+    public Task<int> CountUnseenAsync(CancellationToken ct = default) => Unseen(ForRecipient()).CountAsync(ct);
 
     /// <inheritdoc />
-    public async Task AcknowledgeAsync(AcknowledgeNotificationsRequest request, CancellationToken ct = default)
+    public async Task MarkAsSeenAsync(MarkNotificationsAsSeenRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
         var ids = request.NotificationIds.Distinct().ToArray();
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var selected = Available(ForRecipient(), now).Where(item => ids.Contains(item.Id));
-        var changed = await Unread(selected)
+        var changed = await Unseen(selected)
             .Where(item => selected.Count(candidate => candidate.RecipientId == item.RecipientId) == ids.Length)
             .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.SeenAt, now), ct);
         if (changed == 0 && await selected.CountAsync(item => item.SeenAt != null, ct) != ids.Length)
@@ -81,7 +81,7 @@ public sealed class NotificationsService(AppDbContext context, IAuthContext auth
         return context.Notifications.Where(item => item.RecipientId == recipientId);
     }
 
-    private static IQueryable<Notification> Unread(IQueryable<Notification> query) =>
+    private static IQueryable<Notification> Unseen(IQueryable<Notification> query) =>
         query.Where(item => item.SeenAt == null);
 
     private static IQueryable<Notification> Available(IQueryable<Notification> query, DateTime now)

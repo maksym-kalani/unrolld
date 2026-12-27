@@ -1,6 +1,6 @@
 namespace Unrolld.Business.Models.Notifications;
 
-public class UnreadNotificationCountResponse
+public class UnseenNotificationCountResponse
 {
     public int Count { get; init; }
 }

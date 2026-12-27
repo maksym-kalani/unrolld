@@ -266,8 +266,8 @@ namespace Unrolld.Data.Migrations
 
                     b.Property<string>("Kind")
                         .IsRequired()
-                        .HasMaxLength(22)
-                        .HasColumnType("character varying(22)");
+                        .HasMaxLength(26)
+                        .HasColumnType("character varying(26)");
 
                     b.Property<string>("NewMasterUserId")
                         .HasColumnType("text");

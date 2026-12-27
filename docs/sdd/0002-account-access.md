@@ -213,7 +213,7 @@ Ban and deletion remain independent checks even when Identity lockout fields ove
 Reset updates the password and stamp and revokes all active refresh credentials atomically.
 Recheck current account state during retries. Earlier token generation does not authorize a later restricted reset.
 
-Retain `INotificationService` and add a configurable SMTP adapter, configured sender, and trusted external HTTPS reset page.
+Use `IPasswordResetTokenSender` for password reset delivery. The current implementation is `ConsolePasswordResetTokenSender`; its delivery and logging behavior stay unchanged. A configurable SMTP adapter, configured sender, and trusted external HTTPS reset page remain separate work.
 Delivery remains synchronous. A successful request does not prove mailbox receipt.
 Do not trust arbitrary request `Host` values when constructing links.
 Do not leak tokens into infrastructure-recorded URLs or logs.
@@ -286,7 +286,7 @@ The following facts describe inspected source at the recorded revision, not the 
 | [Model snapshot](../../src/Unrolld.Data/Migrations/AppDbContextModelSnapshot.cs), `User` mapping. | Username is unique. Normalized email is not unique. Account `ConcurrencyStamp` is mapped, without complete coordinated-path evidence. |
 | [RefreshTokenConfiguration](../../src/Unrolld.Data/Configurations/RefreshTokenConfiguration.cs); [RefreshTokenOps](../../src/Unrolld.Business/Services/RefreshTokenOps.cs). | Hash index is unique. Bulk revocation updates active refresh rows only. No explicit shared concurrency protocol exists. |
 | [Bearer events](../../src/Unrolld.Api/Auth/ProblemDetailsJwtBearerEvents.cs), lines 13–30. | Compares account stamps, without independent ban/deletion checks. |
-| [ConsoleNotificationService](../../src/Unrolld.Business/Services/ConsoleNotificationService.cs); [business registration](../../src/Unrolld.Business/ServiceCollectionExtensions.cs). | The notifier writes structured email and token fields. The Production formatter masks them. The notifier does not deliver email. |
+| [ConsolePasswordResetTokenSender](../../src/Unrolld.Business/Services/ConsolePasswordResetTokenSender.cs); [business registration](../../src/Unrolld.Business/ServiceCollectionExtensions.cs). | The notifier writes structured email and token fields. The Production formatter masks them. The notifier does not deliver email. |
 | [Request logging](../../src/Unrolld.Api/Middleware/RequestLoggingMiddleware.cs), lines 14–94. | Logs raw queries and Debug bodies. Masking omits current/new password names. |
 | [Authentication setup](../../src/Unrolld.Api/Extensions/AuthenticationExtensions.cs), lines 19–48. | Uses explicit JWT validation and zero skew. The production key guard counts characters, not bytes or entropy. |
 | [Rate limiting](../../src/Unrolld.Api/Extensions/RateLimitingExtensions.cs); [Program](../../src/Unrolld.Api/Program.cs). | Registers ten-per-minute/IP limiting without a queue and startup migrations. Proxy correctness and deployment keys remain unverified. |

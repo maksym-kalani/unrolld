@@ -193,7 +193,7 @@ Retain the separate deployment checks in [Migration and rollout](#migration-and-
 - [Authentication](../../src/Unrolld.Api/Extensions/AuthenticationExtensions.cs) and [policies](../../src/Unrolld.Api/Extensions/AuthorizationExtensions.cs).
 - [Bearer events](../../src/Unrolld.Api/Auth/ProblemDetailsJwtBearerEvents.cs) and [rate limit](../../src/Unrolld.Api/Extensions/RateLimitingExtensions.cs).
 - [Exception middleware](../../src/Unrolld.Api/Middleware/ExceptionHandlingMiddleware.cs) and [error helper](../../src/Unrolld.Api/Errors/ProblemDetailsHelper.cs).
-- [Request logging](../../src/Unrolld.Api/Middleware/RequestLoggingMiddleware.cs) and [recovery notifier](../../src/Unrolld.Business/Services/ConsoleNotificationService.cs).
+- [Request logging](../../src/Unrolld.Api/Middleware/RequestLoggingMiddleware.cs) and [password reset sender](../../src/Unrolld.Business/Services/ConsolePasswordResetTokenSender.cs).
 - [Production console setup](../../src/Unrolld.Api/Extensions/ProductionLoggingExtensions.cs), [formatter](../../src/Unrolld.Api/Logging/RedactingConsoleFormatter.cs), and [formatter tests](../../tests/Unrolld.Api.Tests/Logging/RedactingConsoleFormatterTests.cs).
 - [Exception tests](../../tests/Unrolld.Api.Tests/Middleware/ExceptionHandlingMiddlewareTests.cs), [logging tests](../../tests/Unrolld.Api.Tests/Middleware/RequestLoggingMiddlewareTests.cs), and [auth-context tests](../../tests/Unrolld.Api.Tests/Auth/AuthContextTests.cs).
 
