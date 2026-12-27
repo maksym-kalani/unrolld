@@ -8,8 +8,8 @@ public enum NotificationKind
     InvitationDeclined,
     SessionDateChanged,
     SessionCancelled,
-    GameCompleted,
-    GameParticipantLeft,
-    GameParticipantRemoved,
-    GameMasterChanged,
+    CampaignCompleted,
+    CampaignParticipantLeft,
+    CampaignParticipantRemoved,
+    CampaignMasterChanged,
 }

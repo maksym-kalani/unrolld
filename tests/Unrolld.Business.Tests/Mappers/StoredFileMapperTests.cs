@@ -10,15 +10,15 @@ public sealed class StoredFileMapperTests
     public void ToEntity_OnStagedContent_MapsContentAndOwnership()
     {
         var content = Content();
-        var systemId = Guid.NewGuid();
+        var gameId = Guid.NewGuid();
         var before = DateTime.UtcNow;
 
-        var result = content.ToEntity(StoredFileKind.Attachment, "uploader", systemId);
+        var result = content.ToEntity(StoredFileKind.Attachment, "uploader", gameId);
 
         Assert.NotEqual(Guid.Empty, result.Id);
         Assert.InRange(result.CreatedAt, before, DateTime.UtcNow);
         Assert.Equal(StoredFileKind.Attachment, result.Kind);
-        Assert.Equal(systemId, result.GameId);
+        Assert.Equal(gameId, result.GameId);
         Assert.Equal("uploader", result.UploaderId);
         Assert.Equal(content.BlobKey, result.BlobKey);
         Assert.Equal(content.FileName, result.FileName);

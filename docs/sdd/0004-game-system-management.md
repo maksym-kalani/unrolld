@@ -48,7 +48,9 @@ The [Discovery SDD](0005-game-system-discovery.md) owns catalog reads and resour
 | `AppDbContext` | Expose `Games` and apply model configuration. | [Context](../../src/Unrolld.Data/AppDbContext.cs) |
 | `GameMapper.ToResponse` | Copy all five response fields. | [Mapper](../../src/Unrolld.Business/Mappers/GameMapper.cs) |
 
-The CLR entity is `Game`. The context set and database table are `Games`. See [Game naming](0025-game-naming.md) for the API and schema rename.
+The catalog entity is `Game`; each entry represents one game system or edition.
+Use `GameId` for foreign keys and `Games` for the context set and database table.
+Catalog HTTP routes use `/api/games`. Old route and field aliases are unavailable.
 
 ### Request fields
 

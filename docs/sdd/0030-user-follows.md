@@ -106,7 +106,7 @@ Use `UserFavoritesTests` for owner writes and deletion races, `DirectoryTests` f
 |---|---|---|
 | US-0020-AC-01 | Follow and unfollow writes; Contracts and access control. | Follow over HTTP. Check one directed row and no reverse row. Follow in the reverse direction separately. |
 | US-0020-AC-02 | Follow and unfollow writes; Contracts and access control. | Check authentication, permission, invalid IDs, self-follow, and identical unavailable results. Check that denied writes leave no rows or notifications. |
-| US-0020-AC-03 | Notification overload. | Read the recipient's inbox. Check kind, actor ID, unread status, and visibility to the recipient only. Acknowledge it through #9. Inject a follow-save failure after the notification save and verify both roll back. |
+| US-0020-AC-03 | Notification overload. | Read the recipient's inbox. Check kind, actor ID, unseen status, and visibility to the recipient only. Mark it as seen through `POST /api/notifications/seen`. Inject a follow-save failure after the notification save and verify both roll back. |
 | US-0020-AC-04 | Follow and unfollow writes. | Check `409` on a duplicate follow and `404` on an absent follow. Race two identical follow requests. Check one `201`, one `409`, and only one notification. |
 | US-0020-AC-05 | Follow and unfollow writes. | Unfollow an existing banned target. Retain the reverse follow and prior notification. Follow again after the ban ends and check one new notification. |
 | US-0020-AC-06 | Storage and reads. | Read the same profile as two viewers. Check the flag before follow, after follow, and after unfollow. |

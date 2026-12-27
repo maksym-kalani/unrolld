@@ -1,9 +1,9 @@
 namespace Unrolld.Business.Interfaces;
 
 /// <summary>
-/// Provides account-recovery notifications.
+/// Sends password-reset tokens to their destination.
 /// </summary>
-public interface INotificationService
+public interface IPasswordResetTokenSender
 {
     /// <summary>
     /// Sends a password-reset token to the notification destination.

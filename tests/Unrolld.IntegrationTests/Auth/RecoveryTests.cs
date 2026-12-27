@@ -27,7 +27,7 @@ public sealed class RecoveryTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.OK, missing.StatusCode);
         Assert.Empty(await eligible.Content.ReadAsByteArrayAsync());
         Assert.Empty(await missing.Content.ReadAsByteArrayAsync());
-        Assert.Single(Environment.Logs.Entries, x => x.Category.EndsWith("ConsoleNotificationService", StringComparison.Ordinal));
+        Assert.Single(Environment.Logs.Entries, x => x.Category.EndsWith("ConsolePasswordResetTokenSender", StringComparison.Ordinal));
         await using var db = Environment.CreateDbContext();
         Assert.Empty(await db.RefreshTokens.AsNoTracking().ToListAsync());
     }

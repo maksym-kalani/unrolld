@@ -3,7 +3,7 @@ using Unrolld.Business.Interfaces;
 
 namespace Unrolld.Business.Services;
 
-public class ConsoleNotificationService(ILogger<ConsoleNotificationService> logger) : INotificationService
+public class ConsolePasswordResetTokenSender(ILogger<ConsolePasswordResetTokenSender> logger) : IPasswordResetTokenSender
 {
     /// <inheritdoc />
     public Task SendPasswordResetTokenAsync(string email, string token)

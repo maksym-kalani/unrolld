@@ -16,19 +16,19 @@ public sealed class GameTagTests : IntegrationTestBase
         // Arrange
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
         using var create = await staff.PostAsJsonAsync("/api/games", new CreateGameRequest { Name = "Tag location" });
-        var system = await create.Content.ReadFromJsonAsync<GameResponse>();
-        Assert.NotNull(system);
+        var game = await create.Content.ReadFromJsonAsync<GameResponse>();
+        Assert.NotNull(game);
         const string Value = " Rules/Print +?#& Україна ";
 
         // Act
-        using var added = await staff.PostAsJsonAsync($"/api/games/{system.Id}/tags", new GameTagRequest { Value = Value });
+        using var added = await staff.PostAsJsonAsync($"/api/games/{game.Id}/tags", new GameTagRequest { Value = Value });
 
         // Assert
         Assert.Equal(HttpStatusCode.Created, added.StatusCode);
         Assert.Empty(await added.Content.ReadAsByteArrayAsync());
         Assert.NotNull(added.Headers.Location);
         var location = new Uri(staff.BaseAddress!, added.Headers.Location);
-        Assert.Equal($"/api/games/{system.Id}/tags", location.AbsolutePath);
+        Assert.Equal($"/api/games/{game.Id}/tags", location.AbsolutePath);
         Assert.Empty(location.Fragment);
         Assert.Equal(Value, Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(location.Query)["value"].ToString());
         await using (var before = Environment.CreateDbContext())
@@ -45,26 +45,26 @@ public sealed class GameTagTests : IntegrationTestBase
         // Arrange
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
-        using var create = await staff.PostAsJsonAsync("/api/games", new CreateGameRequest { Name = "Tag system" });
+        using var create = await staff.PostAsJsonAsync("/api/games", new CreateGameRequest { Name = "Tag game" });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
-        var system = await create.Content.ReadFromJsonAsync<GameResponse>();
-        Assert.NotNull(system);
+        var game = await create.Content.ReadFromJsonAsync<GameResponse>();
+        Assert.NotNull(game);
         var values = new[] { " Rules/Print ", "rules/print", "Horror" };
 
         // Act
         foreach (var value in values)
         {
-            using var added = await staff.PostAsJsonAsync($"/api/games/{system.Id}/tags", new GameTagRequest { Value = value });
+            using var added = await staff.PostAsJsonAsync($"/api/games/{game.Id}/tags", new GameTagRequest { Value = value });
             Assert.Equal(HttpStatusCode.Created, added.StatusCode);
             Assert.Empty(await added.Content.ReadAsByteArrayAsync());
         }
-        using var updated = await staff.PutAsJsonAsync($"/api/games/{system.Id}", new UpdateGameRequest { Name = "Edited system" });
+        using var updated = await staff.PutAsJsonAsync($"/api/games/{game.Id}", new UpdateGameRequest { Name = "Edited game" });
         var filtered = await reader.GetFromJsonAsync<PagedResponse<GameResponse>>(
             "/api/games?tags=%20Rules%2FPrint%20&tags=Horror&tags=Horror&SortBy=AverageRating&SortDirection=Desc");
         var wrongCase = await reader.GetFromJsonAsync<PagedResponse<GameResponse>>("/api/games?tags=RULES%2FPRINT&tags=Horror");
         var partial = await reader.GetFromJsonAsync<PagedResponse<GameResponse>>("/api/games?tags=Rule&tags=Horror");
-        using var removed = await staff.DeleteAsync($"/api/games/{system.Id}/tags?value=%20Rules%2FPrint%20");
-        using var repeatedRemoval = await staff.DeleteAsync($"/api/games/{system.Id}/tags?value=%20Rules%2FPrint%20");
+        using var removed = await staff.DeleteAsync($"/api/games/{game.Id}/tags?value=%20Rules%2FPrint%20");
+        using var repeatedRemoval = await staff.DeleteAsync($"/api/games/{game.Id}/tags?value=%20Rules%2FPrint%20");
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
@@ -73,20 +73,20 @@ public sealed class GameTagTests : IntegrationTestBase
         Assert.NotNull(partial);
         Assert.Empty(wrongCase.Items);
         Assert.Empty(partial.Items);
-        var filteredSystem = Assert.Single(filtered.Items);
+        var filteredGame = Assert.Single(filtered.Items);
         Assert.Equal(1, filtered.TotalCount);
-        Assert.Equal("Edited system", filteredSystem.Name);
-        Assert.Contains(" Rules/Print ", filteredSystem.Tags);
+        Assert.Equal("Edited game", filteredGame.Name);
+        Assert.Contains(" Rules/Print ", filteredGame.Tags);
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, repeatedRemoval.StatusCode);
-        using var detailResponse = await reader.GetAsync($"/api/games/{system.Id}");
+        using var detailResponse = await reader.GetAsync($"/api/games/{game.Id}");
         var detail = await detailResponse.Content.ReadFromJsonAsync<GameResponse>();
         Assert.NotNull(detail);
         Assert.Equal(2, detail.Tags.Count);
         Assert.Contains("rules/print", detail.Tags);
         Assert.Contains("Horror", detail.Tags);
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(2, await db.GameTags.AsNoTracking().CountAsync(tag => tag.GameId == system.Id));
+        Assert.Equal(2, await db.GameTags.AsNoTracking().CountAsync(tag => tag.GameId == game.Id));
     }
 
     [Fact]
@@ -96,18 +96,18 @@ public sealed class GameTagTests : IntegrationTestBase
         using var staff = await Environment.CreateAuthenticatedClientAsync("Admin");
         using var user = await Environment.CreateAuthenticatedClientAsync("User");
         using var create = await staff.PostAsJsonAsync("/api/games", new CreateGameRequest { Name = "Tag access" });
-        var system = await create.Content.ReadFromJsonAsync<GameResponse>();
-        Assert.NotNull(system);
-        using var unauthorized = await user.PostAsJsonAsync($"/api/games/{system.Id}/tags", new GameTagRequest { Value = "Denied" });
-        using var invalid = await staff.PostAsJsonAsync($"/api/games/{system.Id}/tags", new GameTagRequest { Value = new string('x', 65) });
-        using var blank = await staff.PostAsJsonAsync($"/api/games/{system.Id}/tags", new GameTagRequest { Value = "   " });
-        using var first = await staff.PostAsJsonAsync($"/api/games/{system.Id}/tags", new GameTagRequest { Value = new string('x', 64) });
+        var game = await create.Content.ReadFromJsonAsync<GameResponse>();
+        Assert.NotNull(game);
+        using var unauthorized = await user.PostAsJsonAsync($"/api/games/{game.Id}/tags", new GameTagRequest { Value = "Denied" });
+        using var invalid = await staff.PostAsJsonAsync($"/api/games/{game.Id}/tags", new GameTagRequest { Value = new string('x', 65) });
+        using var blank = await staff.PostAsJsonAsync($"/api/games/{game.Id}/tags", new GameTagRequest { Value = "   " });
+        using var first = await staff.PostAsJsonAsync($"/api/games/{game.Id}/tags", new GameTagRequest { Value = new string('x', 64) });
         var duplicateTasks = Enumerable.Range(0, 2).Select(_ => staff.PostAsJsonAsync(
-            $"/api/games/{system.Id}/tags", new GameTagRequest { Value = "same" }));
+            $"/api/games/{game.Id}/tags", new GameTagRequest { Value = "same" }));
         var duplicateResponses = await Task.WhenAll(duplicateTasks);
 
         // Act
-        using var upper = await staff.PostAsJsonAsync($"/api/games/{system.Id}/tags", new GameTagRequest { Value = "Same" });
+        using var upper = await staff.PostAsJsonAsync($"/api/games/{game.Id}/tags", new GameTagRequest { Value = "Same" });
 
         // Assert
         Assert.Equal(HttpStatusCode.Forbidden, unauthorized.StatusCode);
@@ -120,7 +120,7 @@ public sealed class GameTagTests : IntegrationTestBase
         foreach (var response in duplicateResponses)
             response.Dispose();
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(3, await db.GameTags.AsNoTracking().CountAsync(tag => tag.GameId == system.Id));
+        Assert.Equal(3, await db.GameTags.AsNoTracking().CountAsync(tag => tag.GameId == game.Id));
     }
 
     [Fact]
@@ -130,25 +130,25 @@ public sealed class GameTagTests : IntegrationTestBase
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
         using var create = await staff.PostAsJsonAsync("/api/games", new CreateGameRequest { Name = "Recover tags" });
-        var system = await create.Content.ReadFromJsonAsync<GameResponse>();
-        Assert.NotNull(system);
-        using var add = await staff.PostAsJsonAsync($"/api/games/{system.Id}/tags", new GameTagRequest { Value = "Keep Me" });
+        var game = await create.Content.ReadFromJsonAsync<GameResponse>();
+        Assert.NotNull(game);
+        using var add = await staff.PostAsJsonAsync($"/api/games/{game.Id}/tags", new GameTagRequest { Value = "Keep Me" });
         Assert.Equal(HttpStatusCode.Created, add.StatusCode);
 
         // Act
-        using var deleted = await staff.DeleteAsync($"/api/games/{system.Id}");
-        using var deniedAdd = await staff.PostAsJsonAsync($"/api/games/{system.Id}/tags", new GameTagRequest { Value = "No" });
+        using var deleted = await staff.DeleteAsync($"/api/games/{game.Id}");
+        using var deniedAdd = await staff.PostAsJsonAsync($"/api/games/{game.Id}/tags", new GameTagRequest { Value = "No" });
         var recovery = await staff.GetFromJsonAsync<PagedResponse<GameResponse>>("/api/games?State=Deleted");
-        using var restored = await staff.PostAsync($"/api/games/{system.Id}/restore", null);
+        using var restored = await staff.PostAsync($"/api/games/{game.Id}/restore", null);
         var filtered = await reader.GetFromJsonAsync<PagedResponse<GameResponse>>("/api/games?tags=Keep%20Me");
 
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, deniedAdd.StatusCode);
         Assert.NotNull(recovery);
-        Assert.Contains(recovery.Items, item => item.Id == system.Id && item.Tags.Contains("Keep Me"));
+        Assert.Contains(recovery.Items, item => item.Id == game.Id && item.Tags.Contains("Keep Me"));
         Assert.Equal(HttpStatusCode.NoContent, restored.StatusCode);
         Assert.NotNull(filtered);
-        Assert.Contains(filtered.Items, item => item.Id == system.Id && item.Tags.Contains("Keep Me"));
+        Assert.Contains(filtered.Items, item => item.Id == game.Id && item.Tags.Contains("Keep Me"));
     }
 }

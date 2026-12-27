@@ -73,8 +73,8 @@ internal static class RequestValidationHelper
         var needsInvitation = kind is NotificationKind.InvitationReceived or NotificationKind.InvitationAccepted
             or NotificationKind.InvitationDeclined;
         var needsSession = kind is NotificationKind.SessionDateChanged or NotificationKind.SessionCancelled;
-        var needsParticipant = kind == NotificationKind.GameParticipantRemoved;
-        var needsMasters = kind == NotificationKind.GameMasterChanged;
+        var needsParticipant = kind == NotificationKind.CampaignParticipantRemoved;
+        var needsMasters = kind == NotificationKind.CampaignMasterChanged;
 
         if (context.CampaignId.HasValue != needsCampaign
             || context.InvitationId.HasValue != needsInvitation

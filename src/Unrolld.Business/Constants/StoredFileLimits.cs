@@ -9,5 +9,5 @@ public static class StoredFileLimits
     public const long ProfilePictureRequestBytes = ProfilePictureBytes + MultipartOverheadBytes;
     public const long CatalogPictureRequestBytes = CatalogPictureBytes + MultipartOverheadBytes;
     public const long AttachmentRequestBytes = AttachmentBytes + MultipartOverheadBytes;
-    public const int AttachmentsPerSystem = 10;
+    public const int AttachmentsPerGame = 10;
 }

@@ -18,17 +18,17 @@ public sealed class GameRatingSummaryTests : IntegrationTestBase
     public async Task Get_OnPagedReviews_ReturnsRoundedSummaryOfAllRatings(int count, double expected)
     {
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
-        var system = await SeedSystemAsync("Rated", count);
-        await SeedSystemAsync("Unrelated", 1);
-        var firstReviewPage = await reader.GetFromJsonAsync<PagedResponse<ReviewResponse>>($"/api/reviews?gameId={system.Id}&PageSize=1");
+        var game = await SeedGameAsync("Rated", count);
+        await SeedGameAsync("Unrelated", 1);
+        var firstReviewPage = await reader.GetFromJsonAsync<PagedResponse<ReviewResponse>>($"/api/reviews?gameId={game.Id}&PageSize=1");
         Assert.NotNull(firstReviewPage);
         Assert.Single(firstReviewPage.Items);
-        await AssertBothSummariesAsync(reader, system.Id, (decimal)expected, count);
+        await AssertBothSummariesAsync(reader, game.Id, (decimal)expected, count);
 
-        var emptyReviewPage = await reader.GetFromJsonAsync<PagedResponse<ReviewResponse>>($"/api/reviews?gameId={system.Id}&PageSize=1&Page=10");
+        var emptyReviewPage = await reader.GetFromJsonAsync<PagedResponse<ReviewResponse>>($"/api/reviews?gameId={game.Id}&PageSize=1&Page=10");
         Assert.NotNull(emptyReviewPage);
         Assert.Empty(emptyReviewPage.Items);
-        await AssertBothSummariesAsync(reader, system.Id, (decimal)expected, count);
+        await AssertBothSummariesAsync(reader, game.Id, (decimal)expected, count);
     }
 
     [Fact]
@@ -38,9 +38,9 @@ public sealed class GameRatingSummaryTests : IntegrationTestBase
         using var author = await Environment.CreateAuthenticatedClientAsync("User");
         using var creation = await staff.PostAsJsonAsync("/api/games", new CreateGameRequest { Name = "Lifecycle" });
         Assert.Equal(HttpStatusCode.Created, creation.StatusCode);
-        var system = await creation.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.False(system.TryGetProperty("ratingSummary", out _));
-        Guid id = system.GetProperty("id").GetGuid();
+        var game = await creation.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(game.TryGetProperty("ratingSummary", out _));
+        Guid id = game.GetProperty("id").GetGuid();
         const string reviewPath = "/api/reviews";
         await AssertBothSummariesAsync(author, id, null, 0);
 
@@ -68,34 +68,34 @@ public sealed class GameRatingSummaryTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Get_OnDeletedAuthorOrSystem_PreservesReviewsAndHidesOnlyTheDeletedSystemSummary()
+    public async Task Get_OnDeletedAuthorOrGame_PreservesReviewsAndHidesOnlyTheDeletedGameSummary()
     {
         using var staff = await Environment.CreateAuthenticatedClientAsync("Admin");
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
         var author = await Environment.CreateActorAsync("User");
-        var system = await SeedSystemAsync("Retained", 1, author);
-        var visible = await SeedSystemAsync("Visible", 0);
-        await AssertBothSummariesAsync(reader, system.Id, 5m, 1);
+        var game = await SeedGameAsync("Retained", 1, author);
+        var visible = await SeedGameAsync("Visible", 0);
+        await AssertBothSummariesAsync(reader, game.Id, 5m, 1);
 
         using var deletedAuthor = await staff.DeleteAsync($"/api/users/{author.Id}");
         Assert.Equal(HttpStatusCode.NoContent, deletedAuthor.StatusCode);
-        await AssertBothSummariesAsync(reader, system.Id, 5m, 1);
+        await AssertBothSummariesAsync(reader, game.Id, 5m, 1);
 
-        using var deletedSystem = await staff.DeleteAsync(PathFor(system.Id));
-        Assert.Equal(HttpStatusCode.NoContent, deletedSystem.StatusCode);
-        using var hiddenDetail = await staff.GetAsync(PathFor(system.Id));
+        using var deletedGame = await staff.DeleteAsync(PathFor(game.Id));
+        Assert.Equal(HttpStatusCode.NoContent, deletedGame.StatusCode);
+        using var hiddenDetail = await staff.GetAsync(PathFor(game.Id));
         await HttpAssert.ProblemAsync(hiddenDetail, HttpStatusCode.NotFound);
         var active = await GetListAsync(reader);
         Assert.Equal(visible.Id, Assert.Single(active.Items).GetProperty("id").GetGuid());
         var deleted = await GetListAsync(staff, "?State=Deleted");
         Assert.False(Assert.Single(deleted.Items).TryGetProperty("ratingSummary", out _));
         var all = await GetListAsync(staff, "?State=All");
-        Assert.False(FindItem(all, system.Id).TryGetProperty("ratingSummary", out _));
+        Assert.False(FindItem(all, game.Id).TryGetProperty("ratingSummary", out _));
         AssertSummary(FindItem(all, visible.Id), null, 0);
 
-        using var restored = await staff.PostAsync($"{PathFor(system.Id)}/restore", null);
+        using var restored = await staff.PostAsync($"{PathFor(game.Id)}/restore", null);
         Assert.Equal(HttpStatusCode.NoContent, restored.StatusCode);
-        await AssertBothSummariesAsync(reader, system.Id, 5m, 1);
+        await AssertBothSummariesAsync(reader, game.Id, 5m, 1);
     }
 
     private static string PathFor(Guid id) => $"/api/games/{id}";
@@ -123,18 +123,18 @@ public sealed class GameRatingSummaryTests : IntegrationTestBase
             Assert.Equal(JsonValueKind.Null, average.ValueKind);
     }
 
-    private async Task<Game> SeedSystemAsync(string name, int reviewCount, TestActor? firstAuthor = null)
+    private async Task<Game> SeedGameAsync(string name, int reviewCount, TestActor? firstAuthor = null)
     {
-        var system = new Game { Id = Guid.NewGuid(), Name = name, CreatedAt = DateTime.UnixEpoch };
+        var game = new Game { Id = Guid.NewGuid(), Name = name, CreatedAt = DateTime.UnixEpoch };
         await using var db = Environment.CreateDbContext();
-        db.Games.Add(system);
+        db.Games.Add(game);
         for (int index = 0; index < reviewCount; index++)
         {
             var author = index == 0 && firstAuthor is not null ? firstAuthor : await Environment.CreateActorAsync("User");
             db.Reviews.Add(new Review
             {
                 Id = Guid.NewGuid(),
-                GameId = system.Id,
+                GameId = game.Id,
                 AuthorId = author.Id,
                 Text = "Review",
                 Rating = index == 0 ? 5 : 4,
@@ -143,6 +143,6 @@ public sealed class GameRatingSummaryTests : IntegrationTestBase
         }
 
         await db.SaveChangesAsync();
-        return system;
+        return game;
     }
 }

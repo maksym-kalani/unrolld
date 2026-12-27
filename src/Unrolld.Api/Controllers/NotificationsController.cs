@@ -17,15 +17,15 @@ public class NotificationsController(INotificationsService service) : Controller
     public async Task<ActionResult<PagedResponse<NotificationResponse>>> Query(
         [FromQuery] NotificationQueryRequest request, CancellationToken ct) => await service.QueryAsync(request, ct);
 
-    [HttpGet("unread-count")]
+    [HttpGet("unseen-count")]
     [ResponseCache(NoStore = true)]
-    public async Task<ActionResult<UnreadNotificationCountResponse>> CountUnread(CancellationToken ct) =>
-        new UnreadNotificationCountResponse { Count = await service.CountUnreadAsync(ct) };
+    public async Task<ActionResult<UnseenNotificationCountResponse>> CountUnseen(CancellationToken ct) =>
+        new UnseenNotificationCountResponse { Count = await service.CountUnseenAsync(ct) };
 
-    [HttpPost("acknowledge")]
-    public async Task<IActionResult> Acknowledge(AcknowledgeNotificationsRequest request, CancellationToken ct)
+    [HttpPost("seen")]
+    public async Task<IActionResult> MarkAsSeen(MarkNotificationsAsSeenRequest request, CancellationToken ct)
     {
-        await service.AcknowledgeAsync(request, ct);
+        await service.MarkAsSeenAsync(request, ct);
         return NoContent();
     }
 }

@@ -49,7 +49,7 @@ public class BansControllerTests
     public async Task Query_OnSuccess_ReturnsServiceEnvelope()
     {
         // Arrange
-        var request = new BanQueryRequest { TargetUserId = "user-1", ActiveOnly = true };
+        var request = new BanQueryRequest { UserId = "user-1", ActiveOnly = true };
         var expected = new PagedResponse<UserBanResponse>
         {
             Items = [new() { Id = Guid.NewGuid(), UserId = "user-1", UserEmail = "user@example.com", Reason = "bad" }],

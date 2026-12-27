@@ -222,7 +222,7 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
             return null;
         }
 
-        context.Entry(existing).Property(system => system.DeletedAt).IsModified = true;
+        context.Entry(existing).Property(game => game.DeletedAt).IsModified = true;
         existing.Name = request.Name;
         existing.Description = request.Description;
         existing.Links.Clear();
@@ -262,14 +262,14 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
     public async Task RemoveTagAsync(Guid id, GameTagRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
-        var system = await context.Games.Include(g => g.Tags.Where(tag => tag.Value == request.Value))
+        var game = await context.Games.Include(g => g.Tags.Where(tag => tag.Value == request.Value))
             .SingleOrDefaultAsync(g => g.Id == id, ct)
             ?? throw new NotFoundException(StringConstants.GameNotFound);
-        var tag = system.Tags.SingleOrDefault(tag => tag.Value == request.Value);
+        var tag = game.Tags.SingleOrDefault(tag => tag.Value == request.Value);
         if (tag is null)
             return;
 
-        context.Entry(system).Property(g => g.DeletedAt).IsModified = true;
+        context.Entry(game).Property(g => g.DeletedAt).IsModified = true;
         context.GameTags.Remove(tag);
         await context.SaveChangesAsync(ct);
     }
@@ -320,12 +320,12 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
         try
         {
             transaction = await context.Database.BeginTransactionAsync(ct);
-            var system = await LockPictureSlotAsync(gameId, slot, ct);
-            var previousId = slot == StoredFileCatalogPictureSlot.Logo ? system.LogoId : system.ArtworkId;
+            var game = await LockPictureSlotAsync(gameId, slot, ct);
+            var previousId = slot == StoredFileCatalogPictureSlot.Logo ? game.LogoId : game.ArtworkId;
             var previous = previousId is { } id ? await FindPictureAsync(id, ct) : null;
             var picture = staged.ToEntity(StoredFileKind.Picture, uploaderId);
             context.StoredFiles.Add(picture);
-            SetPictureId(system, slot, picture.Id);
+            SetPictureId(game, slot, picture.Id);
             if (previous is not null)
                 context.StoredFiles.Remove(previous);
             await context.SaveChangesAsync(ct);
@@ -355,12 +355,12 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
         CancellationToken ct = default)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(ct);
-        var system = await LockPictureSlotAsync(gameId, slot, ct);
-        var pictureId = slot == StoredFileCatalogPictureSlot.Logo ? system.LogoId : system.ArtworkId;
+        var game = await LockPictureSlotAsync(gameId, slot, ct);
+        var pictureId = slot == StoredFileCatalogPictureSlot.Logo ? game.LogoId : game.ArtworkId;
         if (pictureId is not { } id)
             throw new NotFoundException(StringConstants.StoredFileNotFound);
         var picture = await FindPictureAsync(id, ct);
-        SetPictureId(system, slot, null);
+        SetPictureId(game, slot, null);
         context.StoredFiles.Remove(picture);
         await context.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -386,7 +386,7 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
             transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             await GameTrackingHelper.TrackForWriteAsync(context, gameId, ct);
             if (await context.StoredFiles.CountAsync(file => file.GameId == gameId, ct)
-                >= StoredFileLimits.AttachmentsPerSystem)
+                >= StoredFileLimits.AttachmentsPerGame)
                 throw new ConflictException(StringConstants.StoredFileAttachmentCapReached);
             var file = staged.ToEntity(StoredFileKind.Attachment, uploaderId, gameId);
             context.StoredFiles.Add(file);
@@ -461,22 +461,22 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
     private async Task<Game> LockPictureSlotAsync(Guid gameId, StoredFileCatalogPictureSlot slot,
         CancellationToken ct)
     {
-        var system = await GameTrackingHelper.TrackForWriteAsync(context, gameId, ct);
+        var game = await GameTrackingHelper.TrackForWriteAsync(context, gameId, ct);
         var propertyName = slot == StoredFileCatalogPictureSlot.Logo ? nameof(Game.LogoId) : nameof(Game.ArtworkId);
-        var pictureId = slot == StoredFileCatalogPictureSlot.Logo ? system.LogoId : system.ArtworkId;
+        var pictureId = slot == StoredFileCatalogPictureSlot.Logo ? game.LogoId : game.ArtworkId;
         await context.SaveChangesAsync(ct);
-        var current = await context.Entry(system).GetDatabaseValuesAsync(ct);
+        var current = await context.Entry(game).GetDatabaseValuesAsync(ct);
         if (current is null || current.GetValue<Guid?>(propertyName) != pictureId)
             throw new ConflictException(StringConstants.StoredFileChangedConcurrently);
-        return system;
+        return game;
     }
 
-    private static void SetPictureId(Game system, StoredFileCatalogPictureSlot slot, Guid? pictureId)
+    private static void SetPictureId(Game game, StoredFileCatalogPictureSlot slot, Guid? pictureId)
     {
         if (slot == StoredFileCatalogPictureSlot.Logo)
-            system.LogoId = pictureId;
+            game.LogoId = pictureId;
         else
-            system.ArtworkId = pictureId;
+            game.ArtworkId = pictureId;
     }
 
     private Task<StoredFile> FindPictureAsync(Guid pictureId, CancellationToken ct) =>

@@ -123,7 +123,7 @@ public sealed class RequestValidationHelperTests
         // Arrange
         object request = new CreateGameRequest
         {
-            Name = "System",
+            Name = "Game",
             Links =
             [
                 new() { Name = "Valid", Url = "https://example.test" },
@@ -141,7 +141,7 @@ public sealed class RequestValidationHelperTests
         // Arrange
         object request = new UpdateGameRequest
         {
-            Name = "System",
+            Name = "Game",
             Links =
             [
                 new() { Name = "Valid", Url = "https://example.test" },

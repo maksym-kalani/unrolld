@@ -27,7 +27,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IBansService, BansService>();
         services.AddScoped<IUsersService, UsersService>();
         services.AddScoped<INotificationsService, NotificationsService>();
-        services.AddScoped<INotificationService, ConsoleNotificationService>();
+        services.AddScoped<IPasswordResetTokenSender, ConsolePasswordResetTokenSender>();
         return services;
     }
 

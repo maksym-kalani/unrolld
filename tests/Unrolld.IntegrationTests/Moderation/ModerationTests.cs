@@ -50,7 +50,7 @@ public sealed class ModerationTests : IntegrationTestBase
         // Act
         using var ban = await actor.PostAsJsonAsync("/api/bans", new BanUserRequest { UserId = target.Id, Reason = "reason" });
         using var lift = await actor.PostAsJsonAsync("/api/bans/unban", new UnbanUserRequest { UserId = target.Id, UnbanReason = "lift" });
-        using var history = await actor.GetAsync("/api/bans?TargetUserId=" + target.Id);
+        using var history = await actor.GetAsync("/api/bans?UserId=" + target.Id);
 
         // Assert
         Assert.Equal(expected, ban.StatusCode);
@@ -437,7 +437,7 @@ public sealed class ModerationTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(refresh, HttpStatusCode.Unauthorized);
         using var lift = await staff.PostAsJsonAsync("/api/bans/unban", new UnbanUserRequest { UserId = target.Id });
         await HttpAssert.ProblemAsync(lift, HttpStatusCode.BadRequest);
-        var history = await staff.GetFromJsonAsync<PagedResponse<UserBanResponse>>("/api/bans?TargetUserId=" + target.Id);
+        var history = await staff.GetFromJsonAsync<PagedResponse<UserBanResponse>>("/api/bans?UserId=" + target.Id);
         Assert.NotNull(history);
         var item = Assert.Single(history.Items);
         Assert.False(item.IsActive);

@@ -61,7 +61,7 @@ public sealed class ExpiryBoundaryTests : IntegrationTestBase
         }
         else
         {
-            var page = await client.GetFromJsonAsync<PagedResponse<UserBanResponse>>($"/api/bans?TargetUserId={target.Id}&ActiveOnly=true");
+            var page = await client.GetFromJsonAsync<PagedResponse<UserBanResponse>>($"/api/bans?UserId={target.Id}&ActiveOnly=true");
             Assert.NotNull(page);
             count = page.TotalCount;
         }

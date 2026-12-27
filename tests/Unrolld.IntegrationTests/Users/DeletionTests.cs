@@ -79,9 +79,9 @@ public sealed class DeletionTests : IntegrationTestBase
                 Assert.Equal(RevokeReason.SecurityRevocation, token.RevokeReason);
             });
             Assert.Null((await db.RefreshTokens.AsNoTracking().SingleAsync(x => x.UserId == other.Id)).RevokedAt);
-            var system = await db.Games.AsNoTracking().SingleAsync();
-            Assert.Equal("retained", system.Name);
-            Assert.Equal("unchanged resource content", system.Description);
+            var game = await db.Games.AsNoTracking().SingleAsync();
+            Assert.Equal("retained", game.Name);
+            Assert.Equal("unchanged resource content", game.Description);
             Assert.Equal("unchanged moderation text", (await db.UserBans.AsNoTracking().SingleAsync()).Reason);
         }
         using var anonymous = Environment.CreateClient();

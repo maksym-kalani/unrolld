@@ -18,7 +18,7 @@ public partial class AddNotifications : Migration
                 RecipientId = table.Column<string>(type: "text", nullable: false),
                 Title = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
                 Description = table.Column<string>(type: "character varying(5000)", maxLength: 5000, nullable: false),
-                Kind = table.Column<string>(type: "character varying(22)", maxLength: 22, nullable: false),
+                Kind = table.Column<string>(type: "character varying(26)", maxLength: 26, nullable: false),
                 ActorUserId = table.Column<string>(type: "text", nullable: true),
                 ParticipantUserId = table.Column<string>(type: "text", nullable: true),
                 PreviousMasterUserId = table.Column<string>(type: "text", nullable: true),

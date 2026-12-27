@@ -120,7 +120,7 @@ public sealed class LoggingTests : IntegrationTestBase
         var lines = capture.Lines.Select(line => JsonDocument.Parse(line)).ToList();
         try
         {
-            var notification = Assert.Single(lines, line => line.RootElement.GetProperty("Category").GetString()!.EndsWith("ConsoleNotificationService", StringComparison.Ordinal));
+            var notification = Assert.Single(lines, line => line.RootElement.GetProperty("Category").GetString()!.EndsWith("ConsolePasswordResetTokenSender", StringComparison.Ordinal));
             Assert.True(notification.RootElement.GetProperty("State").GetProperty("Token").GetString() == "[REDACTED]");
             Assert.False(notification.RootElement.GetProperty("Message").GetString()!.Contains(actor.Email, StringComparison.Ordinal));
         }

@@ -231,11 +231,12 @@ TECH-09 requires consistent validation at the appropriate boundary without chang
 
 | Input | Target behavior |
 |---|---|
-| `TargetUserId` | Exact target ID match, including deleted targets. Whitespace-only input does not filter. |
-| `IssuerUserId` | Exact issuer ID match, including deleted issuers, not lift actors. Whitespace-only input does not filter. |
+| `UserId` | Exact target ID match, including deleted targets. Whitespace-only input does not filter. |
+| `BannedByUserId` | Exact issuer ID match, including deleted issuers, not lift actors. Whitespace-only input does not filter. |
 | `ActiveOnly` | Defaults to false. True applies the captured evaluation time; false includes every ban state. |
 
-Filters combine with AND. No reason search, date range, lift-actor filter, or new deleted-account filter is added.
+Filters combine with AND. The former `TargetUserId` and `IssuerUserId` query keys have no aliases. Normal binding ignores them as unknown keys.
+No reason search, date range, lift-actor filter, or new deleted-account filter is added.
 Sort fields remain `BannedAt` and `BannedUntil`, in either direction.
 Default order uses `BannedAt` descending and stable `Id` ascending as tie-breaker.
 Without `SortBy`, direction alone does not replace the default.

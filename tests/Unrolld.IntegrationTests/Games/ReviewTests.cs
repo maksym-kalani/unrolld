@@ -63,11 +63,11 @@ public sealed class ReviewTests(ITestOutputHelper output) : IntegrationTestBase
         var actor = await Environment.CreateActorAsync(role);
         using var author = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
-        using var systemResponse = await staff.PostAsJsonAsync("/api/games", new CreateGameRequest { Name = "Review system" });
-        Assert.Equal(HttpStatusCode.Created, systemResponse.StatusCode);
-        var system = await systemResponse.Content.ReadFromJsonAsync<GameResponse>();
-        Assert.NotNull(system);
-        var request = new CreateReviewRequest { GameId = system.Id, Rating = 1, Text = " " + new string('x', 1996) + "😀 " };
+        using var gameResponse = await staff.PostAsJsonAsync("/api/games", new CreateGameRequest { Name = "Review game" });
+        Assert.Equal(HttpStatusCode.Created, gameResponse.StatusCode);
+        var game = await gameResponse.Content.ReadFromJsonAsync<GameResponse>();
+        Assert.NotNull(game);
+        var request = new CreateReviewRequest { GameId = game.Id, Rating = 1, Text = " " + new string('x', 1996) + "😀 " };
 
         // Act
         using var createdResponse = await author.PostAsJsonAsync("/api/reviews", request);
@@ -103,19 +103,19 @@ public sealed class ReviewTests(ITestOutputHelper output) : IntegrationTestBase
         using var staff = await Environment.CreateAuthenticatedClientAsync(staffRole);
         using var author = await Environment.CreateAuthenticatedClientAsync("User");
         using var other = await Environment.CreateAuthenticatedClientAsync("User");
-        using var systemResponse = await staff.PostAsJsonAsync("/api/games",
+        using var gameResponse = await staff.PostAsJsonAsync("/api/games",
             new CreateGameRequest { Name = "Review lifecycle" });
-        var system = await systemResponse.Content.ReadFromJsonAsync<GameResponse>();
-        Assert.NotNull(system);
+        var game = await gameResponse.Content.ReadFromJsonAsync<GameResponse>();
+        Assert.NotNull(game);
         using var initialResponse = await author.PostAsJsonAsync("/api/reviews",
-            new CreateReviewRequest { GameId = system.Id, Rating = 2, Text = "Initial." });
+            new CreateReviewRequest { GameId = game.Id, Rating = 2, Text = "Initial." });
         Assert.Equal(HttpStatusCode.Created, initialResponse.StatusCode);
         var initial = await initialResponse.Content.ReadFromJsonAsync<ReviewResponse>();
         Assert.NotNull(initial);
 
         // Act
         using var duplicate = await author.PostAsJsonAsync("/api/reviews",
-            new CreateReviewRequest { GameId = system.Id, Rating = 5, Text = "Replacement post." });
+            new CreateReviewRequest { GameId = game.Id, Rating = 5, Text = "Replacement post." });
         using var deniedUpdate = await other.PutAsJsonAsync(
             $"/api/reviews/{initial.Id}",
             new UpdateReviewRequest { Rating = 5, Text = "Not the author." });
@@ -147,14 +147,14 @@ public sealed class ReviewTests(ITestOutputHelper output) : IntegrationTestBase
         using var removed = await staff.DeleteAsync($"/api/reviews/{initial.Id}");
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
         using var repost = await author.PostAsJsonAsync("/api/reviews",
-            new CreateReviewRequest { GameId = system.Id, Rating = 3, Text = "Posted again." });
+            new CreateReviewRequest { GameId = game.Id, Rating = 3, Text = "Posted again." });
         Assert.Equal(HttpStatusCode.Created, repost.StatusCode);
         var replacement = await repost.Content.ReadFromJsonAsync<ReviewResponse>();
         Assert.NotNull(replacement);
         Assert.NotEqual(initial.Id, replacement.Id);
         await using var db = Environment.CreateDbContext();
         Assert.False(await db.Reviews.AnyAsync(review => review.Id == initial.Id));
-        Assert.Equal(1, await db.Reviews.CountAsync(review => review.GameId == system.Id));
+        Assert.Equal(1, await db.Reviews.CountAsync(review => review.GameId == game.Id));
     }
 
     [Theory]
@@ -213,17 +213,17 @@ public sealed class ReviewTests(ITestOutputHelper output) : IntegrationTestBase
         // Arrange
         var firstAuthor = await Environment.CreateActorAsync("User");
         var secondAuthor = await Environment.CreateActorAsync("User");
-        var firstSystem = new Game { Id = Guid.NewGuid(), Name = "First filter system", CreatedAt = DateTime.UnixEpoch };
-        var secondSystem = new Game { Id = Guid.NewGuid(), Name = "Second filter system", CreatedAt = DateTime.UnixEpoch };
+        var firstGame = new Game { Id = Guid.NewGuid(), Name = "First filter game", CreatedAt = DateTime.UnixEpoch };
+        var secondGame = new Game { Id = Guid.NewGuid(), Name = "Second filter game", CreatedAt = DateTime.UnixEpoch };
         Review[] reviews =
         [
-            new() { Id = Guid.NewGuid(), GameId = firstSystem.Id, AuthorId = firstAuthor.Id, CreatedAt = DateTime.UnixEpoch.AddDays(1), Rating = 2, Text = "First author one" },
-            new() { Id = Guid.NewGuid(), GameId = secondSystem.Id, AuthorId = firstAuthor.Id, CreatedAt = DateTime.UnixEpoch.AddDays(3), Rating = 5, Text = "First author two" },
-            new() { Id = Guid.NewGuid(), GameId = firstSystem.Id, AuthorId = secondAuthor.Id, CreatedAt = DateTime.UnixEpoch.AddDays(2), Rating = 4, Text = "Second author" },
+            new() { Id = Guid.NewGuid(), GameId = firstGame.Id, AuthorId = firstAuthor.Id, CreatedAt = DateTime.UnixEpoch.AddDays(1), Rating = 2, Text = "First author one" },
+            new() { Id = Guid.NewGuid(), GameId = secondGame.Id, AuthorId = firstAuthor.Id, CreatedAt = DateTime.UnixEpoch.AddDays(3), Rating = 5, Text = "First author two" },
+            new() { Id = Guid.NewGuid(), GameId = firstGame.Id, AuthorId = secondAuthor.Id, CreatedAt = DateTime.UnixEpoch.AddDays(2), Rating = 4, Text = "Second author" },
         ];
         await using (var db = Environment.CreateDbContext())
         {
-            db.Games.AddRange(firstSystem, secondSystem);
+            db.Games.AddRange(firstGame, secondGame);
             db.Reviews.AddRange(reviews);
             await db.SaveChangesAsync();
         }
@@ -240,13 +240,13 @@ public sealed class ReviewTests(ITestOutputHelper output) : IntegrationTestBase
         Assert.NotNull(byAuthor);
         Assert.Equal(2, byAuthor.TotalCount);
         Assert.All(byAuthor.Items, item => Assert.Equal(firstAuthor.Id, item.AuthorId));
-        var bySystem = await reader.GetFromJsonAsync<PagedResponse<ReviewResponse>>(
-            $"{route}?gameId={firstSystem.Id}");
-        Assert.NotNull(bySystem);
-        Assert.Equal(2, bySystem.TotalCount);
-        Assert.All(bySystem.Items, item => Assert.Equal(firstSystem.Id, reviews.Single(review => review.Id == item.Id).GameId));
+        var byGame = await reader.GetFromJsonAsync<PagedResponse<ReviewResponse>>(
+            $"{route}?gameId={firstGame.Id}");
+        Assert.NotNull(byGame);
+        Assert.Equal(2, byGame.TotalCount);
+        Assert.All(byGame.Items, item => Assert.Equal(firstGame.Id, reviews.Single(review => review.Id == item.Id).GameId));
         var combined = await reader.GetFromJsonAsync<PagedResponse<ReviewResponse>>(
-            $"{route}?authorId={Uri.EscapeDataString(firstAuthor.Id)}&gameId={firstSystem.Id}");
+            $"{route}?authorId={Uri.EscapeDataString(firstAuthor.Id)}&gameId={firstGame.Id}");
         Assert.NotNull(combined);
         Assert.Equal(reviews[0].Id, Assert.Single(combined.Items).Id);
         Assert.Equal(1, combined.TotalCount);
@@ -411,9 +411,9 @@ public sealed class ReviewTests(ITestOutputHelper output) : IntegrationTestBase
         }
         foreach (string json in new[]
         {
-            "{\"rating\":4,\"text\":\"Missing system\"}",
-            "{\"gameId\":null,\"rating\":4,\"text\":\"Null system\"}",
-            "{\"gameId\":\"not-a-guid\",\"rating\":4,\"text\":\"Invalid system\"}",
+            "{\"rating\":4,\"text\":\"Missing game\"}",
+            "{\"gameId\":null,\"rating\":4,\"text\":\"Null game\"}",
+            "{\"gameId\":\"not-a-guid\",\"rating\":4,\"text\":\"Invalid game\"}",
         })
         {
             using var body = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
@@ -425,16 +425,16 @@ public sealed class ReviewTests(ITestOutputHelper output) : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Query_OnSortAndPaging_OrdersOnlyTheSelectedSystemAndBreaksTiesById()
+    public async Task Query_OnSortAndPaging_OrdersOnlyTheSelectedGameAndBreaksTiesById()
     {
         // Arrange
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
-        var system = new Game { Id = Guid.NewGuid(), Name = "Paged", CreatedAt = DateTime.UnixEpoch };
-        string route = $"/api/reviews?gameId={system.Id}";
+        var game = new Game { Id = Guid.NewGuid(), Name = "Paged", CreatedAt = DateTime.UnixEpoch };
+        string route = $"/api/reviews?gameId={game.Id}";
         await SeedReviewAsync();
         await using (var db = Environment.CreateDbContext())
         {
-            db.Games.Add(system);
+            db.Games.Add(game);
             for (int i = 1; i <= 3; i++)
             {
                 var actor = await Environment.CreateActorAsync("User");
@@ -442,7 +442,7 @@ public sealed class ReviewTests(ITestOutputHelper output) : IntegrationTestBase
                 {
                     Id = new Guid(i, 0, 0, new byte[8]),
                     AuthorId = actor.Id,
-                    GameId = system.Id,
+                    GameId = game.Id,
                     CreatedAt = DateTime.UnixEpoch.AddDays(i == 1 ? 0 : 1),
                     Rating = i == 2 ? 1 : 5,
                     Text = $"R{i}",

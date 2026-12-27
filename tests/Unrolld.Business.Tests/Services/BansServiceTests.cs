@@ -139,10 +139,10 @@ public sealed class BansServiceTests
     [Theory]
     [InlineData("target\0", null)]
     [InlineData(null, "issuer\0")]
-    public async Task QueryAsync_OnInvalidHistoryFilter_RejectsBeforeStorage(string? targetUserId, string? issuerUserId)
+    public async Task QueryAsync_OnInvalidHistoryFilter_RejectsBeforeStorage(string? userId, string? bannedByUserId)
     {
         // Arrange
-        var request = new BanQueryRequest { TargetUserId = targetUserId, IssuerUserId = issuerUserId };
+        var request = new BanQueryRequest { UserId = userId, BannedByUserId = bannedByUserId };
 
         // Act & Assert
         await Assert.ThrowsAsync<BusinessValidationException>(() => sut.QueryAsync(request));

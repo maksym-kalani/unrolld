@@ -39,14 +39,14 @@ public sealed class StoredFileTests : IntegrationTestBase
         // Arrange
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
         using var created = await staff.PostAsJsonAsync("/api/games", new CreateGameRequest { Name = "upload target" });
-        var system = await created.Content.ReadFromJsonAsync<GameResponse>();
-        Assert.NotNull(system);
-        var otherSystem = await CreateSystemAsync(staff);
+        var game = await created.Content.ReadFromJsonAsync<GameResponse>();
+        Assert.NotNull(game);
+        var otherGame = await CreateGameAsync(staff);
         var firstBytes = Pdf("first");
         using var firstForm = Form(firstBytes, "rules.PDF", "application/pdf");
 
         // Act
-        using var first = await staff.PostAsync($"/api/games/{system.Id}/attachments", firstForm);
+        using var first = await staff.PostAsync($"/api/games/{game.Id}/attachments", firstForm);
 
         // Assert
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
@@ -69,7 +69,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         Assert.Equal("rules.PDF", download.Content.Headers.ContentDisposition?.FileNameStar);
         Assert.Contains("nosniff", download.Headers.GetValues("X-Content-Type-Options"));
         AssertDownloadCache(download);
-        var wrongParent = $"/api/games/{otherSystem.Id}/attachments/{metadata.Id}";
+        var wrongParent = $"/api/games/{otherGame.Id}/attachments/{metadata.Id}";
         using var wrongForm = Form(firstBytes, "wrong.pdf", "application/pdf");
         using var wrongReplace = await staff.PutAsync(wrongParent, wrongForm);
         using var wrongDelete = await staff.DeleteAsync(wrongParent);
@@ -77,7 +77,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(wrongDelete, HttpStatusCode.NotFound);
 
         using var invalidForm = Form([0x01, 0x02, 0x03], "bad.pdf", "application/pdf");
-        using var rejected = await staff.PutAsync($"/api/games/{system.Id}/attachments/{metadata.Id}", invalidForm);
+        using var rejected = await staff.PutAsync($"/api/games/{game.Id}/attachments/{metadata.Id}", invalidForm);
         await HttpAssert.ProblemAsync(rejected, HttpStatusCode.BadRequest);
         using var unchanged = await staff.GetAsync(path);
         Assert.Equal(firstBytes, await unchanged.Content.ReadAsByteArrayAsync());
@@ -86,7 +86,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         var editor = await Environment.CreateActorAsync("Admin");
         using var admin = Environment.CreateBearerClient(await Environment.LoginAsync(editor));
         using var secondForm = Form(secondBytes, "replacement.pdf", "application/pdf");
-        using var replace = await admin.PutAsync($"/api/games/{system.Id}/attachments/{metadata.Id}", secondForm);
+        using var replace = await admin.PutAsync($"/api/games/{game.Id}/attachments/{metadata.Id}", secondForm);
         Assert.Equal(HttpStatusCode.OK, replace.StatusCode);
         var replacement = await replace.Content.ReadFromJsonAsync<StoredFileAttachmentResponse>();
         Assert.NotNull(replacement);
@@ -100,13 +100,13 @@ public sealed class StoredFileTests : IntegrationTestBase
         using var current = await staff.GetAsync(path);
         Assert.Equal(secondBytes, await current.Content.ReadAsByteArrayAsync());
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
-        using var oldList = await reader.GetAsync($"/api/games/{system.Id}/attachments");
+        using var oldList = await reader.GetAsync($"/api/games/{game.Id}/attachments");
         await HttpAssert.ProblemAsync(oldList, HttpStatusCode.MethodNotAllowed);
-        using var oldDownload = await reader.GetAsync($"/api/games/{system.Id}/attachments/{metadata.Id}");
+        using var oldDownload = await reader.GetAsync($"/api/games/{game.Id}/attachments/{metadata.Id}");
         await HttpAssert.ProblemAsync(oldDownload, HttpStatusCode.MethodNotAllowed);
         foreach (var (client, staffCaller) in new[] { (reader, false), (staff, true), (admin, true) })
         {
-            using var detail = await client.GetAsync($"/api/games/{system.Id}");
+            using var detail = await client.GetAsync($"/api/games/{game.Id}");
             Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
             Assert.True(detail.Headers.CacheControl?.NoStore);
             using var json = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
@@ -131,8 +131,8 @@ public sealed class StoredFileTests : IntegrationTestBase
     {
         // Arrange
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
-        var system = await CreateSystemAsync(staff);
-        var collection = $"/api/games/{system.Id}/attachments";
+        var game = await CreateGameAsync(staff);
+        var collection = $"/api/games/{game.Id}/attachments";
         for (var index = 0; index < 9; index++)
         {
             using var form = Form(Pdf(index.ToString(CultureInfo.InvariantCulture)), $"doc-{index}.pdf", "application/pdf");
@@ -179,7 +179,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         using var added = await staff.PostAsync(collection, addForm);
         Assert.Equal(HttpStatusCode.Created, added.StatusCode);
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(10, await db.StoredFiles.CountAsync(x => x.GameId == system.Id));
+        Assert.Equal(10, await db.StoredFiles.CountAsync(x => x.GameId == game.Id));
         Assert.Equal(10, Directory.GetFiles(FileRoot).Length);
     }
 
@@ -238,14 +238,14 @@ public sealed class StoredFileTests : IntegrationTestBase
         var ownerActor = await Environment.CreateActorAsync("Moderator");
         using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(ownerActor));
         using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
-        var system = await CreateSystemAsync(owner);
+        var game = await CreateGameAsync(owner);
         var pictureBytes = Jpeg();
         using var pictureForm = Form(pictureBytes, "picture.jpg", "image/jpeg");
         using var pictureUpload = await owner.PostAsync("/api/users/me/profile-picture", pictureForm);
         Assert.Equal(HttpStatusCode.Created, pictureUpload.StatusCode);
         var pdfBytes = Pdf("catalog survives");
         using var pdfForm = Form(pdfBytes, "guide.pdf", "application/pdf");
-        using var pdfUpload = await owner.PostAsync($"/api/games/{system.Id}/attachments", pdfForm);
+        using var pdfUpload = await owner.PostAsync($"/api/games/{game.Id}/attachments", pdfForm);
         var pdf = await pdfUpload.Content.ReadFromJsonAsync<StoredFileAttachmentResponse>();
         Assert.NotNull(pdf);
         await using var before = Environment.CreateDbContext();
@@ -262,7 +262,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.NotFound, hiddenProfilePicture.StatusCode);
         using var retainedPdf = await admin.GetAsync(DownloadPath(pdf.Id));
         Assert.Equal(pdfBytes, await retainedPdf.Content.ReadAsByteArrayAsync());
-        var detail = await admin.GetFromJsonAsync<GameDetailResponse>($"/api/games/{system.Id}");
+        var detail = await admin.GetFromJsonAsync<GameDetailResponse>($"/api/games/{game.Id}");
         Assert.NotNull(detail);
         Assert.Equal(ownerActor.Id, Assert.Single(detail.Attachments).UploaderId);
         await using var db = Environment.CreateDbContext();
@@ -278,9 +278,9 @@ public sealed class StoredFileTests : IntegrationTestBase
     {
         // Arrange
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
-        var system = await CreateSystemAsync(staff);
-        var collection = $"/api/games/{system.Id}/attachments";
-        var route = document ? collection : $"/api/games/{system.Id}/logo";
+        var game = await CreateGameAsync(staff);
+        var collection = $"/api/games/{game.Id}/attachments";
+        var route = document ? collection : $"/api/games/{game.Id}/logo";
         var name = document ? "sheet.pdf" : "logo.jpg";
         var mediaType = document ? "application/pdf" : "image/jpeg";
         var bytes = document ? Pdf("boundary", limit) : Jpeg(limit);
@@ -310,8 +310,8 @@ public sealed class StoredFileTests : IntegrationTestBase
     {
         // Arrange
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
-        var system = await CreateSystemAsync(staff);
-        var route = $"/api/games/{system.Id}/attachments";
+        var game = await CreateGameAsync(staff);
+        var route = $"/api/games/{game.Id}/attachments";
         using var wrongType = new StringContent("file=example", Encoding.UTF8, "application/x-www-form-urlencoded");
         using var incomplete = new StringContent("--cut\r\nContent-Disposition: form-data; name=\"file\"; filename=\"file.pdf\"\r\n\r\n%PDF-1.4\n",
             MediaTypeHeaderValue.Parse("multipart/form-data; boundary=cut"));
@@ -364,8 +364,8 @@ public sealed class StoredFileTests : IntegrationTestBase
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
         using var anonymous = Environment.CreateClient();
-        var system = await CreateSystemAsync(staff);
-        var resource = $"/api/games/{system.Id}";
+        var game = await CreateGameAsync(staff);
+        var resource = $"/api/games/{game.Id}";
         var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAAA1BMVEX/AAAZ4gk3AAAACklEQVQI12NgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==");
         var webp = Convert.FromBase64String("UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoBAAEAAgA0JaACdLoB+AADsAD+8MQL/yC5YXXI1/8gP+QH/ID/+PIAAAA=");
         using var logo = Form(png, "logo.png", "image/png");
@@ -561,8 +561,8 @@ public sealed class StoredFileTests : IntegrationTestBase
     {
         // Arrange
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
-        var system = await CreateSystemAsync(staff);
-        var resource = $"/api/games/{system.Id}";
+        var game = await CreateGameAsync(staff);
+        var resource = $"/api/games/{game.Id}";
         var gate = new AsyncGate(2);
         _save.BeforeSave = db => db.ChangeTracker.Entries<Game>().Any(entry => entry.Property(x => x.DeletedAt).IsModified)
             ? gate.EnterAsync() : Task.CompletedTask;
@@ -600,8 +600,8 @@ public sealed class StoredFileTests : IntegrationTestBase
     {
         // Arrange
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
-        var system = await CreateSystemAsync(staff);
-        var collection = $"/api/games/{system.Id}/attachments";
+        var game = await CreateGameAsync(staff);
+        var collection = $"/api/games/{game.Id}/attachments";
         using var original = Form(Pdf("original"), "original.pdf", "application/pdf");
         using var first = await staff.PostAsync(collection, original);
         var pdf = await first.Content.ReadFromJsonAsync<StoredFileAttachmentResponse>();
@@ -640,8 +640,8 @@ public sealed class StoredFileTests : IntegrationTestBase
     {
         // Arrange
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
-        var system = await CreateSystemAsync(staff);
-        var collection = $"/api/games/{system.Id}/attachments";
+        var game = await CreateGameAsync(staff);
+        var collection = $"/api/games/{game.Id}/attachments";
         using var original = Form(Pdf("original"), "original.pdf", "application/pdf");
         using var first = await staff.PostAsync(collection, original);
         var pdf = await first.Content.ReadFromJsonAsync<StoredFileAttachmentResponse>();
@@ -685,8 +685,8 @@ public sealed class StoredFileTests : IntegrationTestBase
     {
         // Arrange
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
-        var system = await CreateSystemAsync(staff);
-        var collection = $"/api/games/{system.Id}/attachments";
+        var game = await CreateGameAsync(staff);
+        var collection = $"/api/games/{game.Id}/attachments";
         var oldBytes = Pdf("prior");
         using var firstForm = Form(oldBytes, "prior.pdf", "application/pdf");
         using var first = await staff.PostAsync(collection, firstForm);
@@ -726,9 +726,9 @@ public sealed class StoredFileTests : IntegrationTestBase
     {
         // Arrange
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
-        var system = await CreateSystemAsync(staff);
+        var game = await CreateGameAsync(staff);
         var marker = Guid.NewGuid().ToString();
-        var collection = $"/api/games/{system.Id}/attachments";
+        var collection = $"/api/games/{game.Id}/attachments";
         using var form = Form(Pdf(marker), "file.pdf", "application/pdf");
         using var unmatched = Form(Pdf(marker), "file.pdf", "application/pdf");
         unmatched.Headers.ContentType!.MediaType = "multipart/mixed";
@@ -766,10 +766,10 @@ public sealed class StoredFileTests : IntegrationTestBase
     {
         var actor = await Environment.CreateActorAsync("Moderator");
         using var staff = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
-        var system = await CreateSystemAsync(staff);
+        var game = await CreateGameAsync(staff);
         var pdf = target == "attachment";
         var slot = pdf ? "attachments" : target;
-        var route = target == "profile" ? "/api/users/me/profile-picture" : $"/api/games/{system.Id}/{slot}";
+        var route = target == "profile" ? "/api/users/me/profile-picture" : $"/api/games/{game.Id}/{slot}";
         var name = pdf ? "file.pdf" : "picture.jpg";
         var mediaType = pdf ? "application/pdf" : "image/jpeg";
         var previousBytes = pdf ? Pdf("previous") : Jpeg();
@@ -819,10 +819,10 @@ public sealed class StoredFileTests : IntegrationTestBase
     public async Task Remove_OnCommitFailure_PreservesMetadataAndBytes(string target)
     {
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
-        var system = await CreateSystemAsync(staff);
+        var game = await CreateGameAsync(staff);
         var pdf = target == "attachment";
         var slot = pdf ? "attachments" : target;
-        var route = target == "profile" ? "/api/users/me/profile-picture" : $"/api/games/{system.Id}/{slot}";
+        var route = target == "profile" ? "/api/users/me/profile-picture" : $"/api/games/{game.Id}/{slot}";
         var bytes = pdf ? Pdf("retained") : Jpeg();
         using var form = Form(bytes, pdf ? "file.pdf" : "picture.jpg", pdf ? "application/pdf" : "image/jpeg");
         using var initial = await staff.PostAsync(route, form);
@@ -930,13 +930,13 @@ public sealed class StoredFileTests : IntegrationTestBase
         return bytes;
     }
 
-    private static async Task<GameResponse> CreateSystemAsync(HttpClient staff)
+    private static async Task<GameResponse> CreateGameAsync(HttpClient staff)
     {
         using var created = await staff.PostAsJsonAsync("/api/games",
             new CreateGameRequest { Name = Guid.NewGuid().ToString() });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var system = await created.Content.ReadFromJsonAsync<GameResponse>();
-        Assert.NotNull(system);
-        return system;
+        var game = await created.Content.ReadFromJsonAsync<GameResponse>();
+        Assert.NotNull(game);
+        return game;
     }
 }

@@ -14,7 +14,7 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
 {
     private readonly SaveProbe _save = new();
     private readonly QueryProbe _query = new();
-    private readonly Game _system = new() { Id = Guid.NewGuid(), Name = "Original", CreatedAt = DateTime.UnixEpoch };
+    private readonly Game _game = new() { Id = Guid.NewGuid(), Name = "Original", CreatedAt = DateTime.UnixEpoch };
     private readonly Guid _reviewId = Guid.NewGuid();
     private const string Collection = "/api/reviews";
 
@@ -36,7 +36,7 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         try
         {
             await gate.Arrived;
-            using var deletion = await staff.DeleteAsync($"/api/games/{_system.Id}");
+            using var deletion = await staff.DeleteAsync($"/api/games/{_game.Id}");
             Assert.Equal(HttpStatusCode.NoContent, deletion.StatusCode);
         }
         finally
@@ -62,8 +62,8 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         _save.BeforeSave = db => db.ChangeTracker.Entries<Review>().Any() ? gate.EnterAsync() : Task.CompletedTask;
 
         // Act
-        var first = author.PostAsJsonAsync(Collection, new CreateReviewRequest { GameId = _system.Id, Rating = 1, Text = "First" });
-        var second = author.PostAsJsonAsync(Collection, new CreateReviewRequest { GameId = _system.Id, Rating = 5, Text = "Second" });
+        var first = author.PostAsJsonAsync(Collection, new CreateReviewRequest { GameId = _game.Id, Rating = 1, Text = "First" });
+        var second = author.PostAsJsonAsync(Collection, new CreateReviewRequest { GameId = _game.Id, Rating = 5, Text = "Second" });
         try
         {
             await gate.Arrived;
@@ -141,14 +141,14 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         // Act
         var write = method switch
         {
-            "POST" => author.PostAsJsonAsync(Collection, new CreateReviewRequest { GameId = _system.Id, Rating = 3, Text = "New" }),
+            "POST" => author.PostAsJsonAsync(Collection, new CreateReviewRequest { GameId = _game.Id, Rating = 3, Text = "New" }),
             "PUT" => author.PutAsJsonAsync($"{Collection}/{_reviewId}", new UpdateReviewRequest { Rating = 5, Text = "New" }),
             _ => author.DeleteAsync($"{Collection}/{_reviewId}"),
         };
         try
         {
             await gate.Arrived;
-            using var deletion = await staff.DeleteAsync($"/api/games/{_system.Id}");
+            using var deletion = await staff.DeleteAsync($"/api/games/{_game.Id}");
             Assert.Equal(HttpStatusCode.NoContent, deletion.StatusCode);
         }
         finally
@@ -181,11 +181,11 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         var gate = PauseFirstReviewWrite();
 
         // Act
-        var write = author.PostAsJsonAsync(Collection, new CreateReviewRequest { GameId = _system.Id, Rating = 4, Text = "Review" });
+        var write = author.PostAsJsonAsync(Collection, new CreateReviewRequest { GameId = _game.Id, Rating = 4, Text = "Review" });
         try
         {
             await gate.Arrived;
-            using var update = await staff.PutAsJsonAsync($"/api/games/{_system.Id}",
+            using var update = await staff.PutAsJsonAsync($"/api/games/{_game.Id}",
                 new UpdateGameRequest { Name = "New", Description = "Revised" });
             Assert.Equal(HttpStatusCode.OK, update.StatusCode);
         }
@@ -216,12 +216,12 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
     {
         var author = await Environment.CreateActorAsync("User");
         await using var db = Environment.CreateDbContext();
-        db.Games.Add(_system);
+        db.Games.Add(_game);
         if (withReview)
             db.Reviews.Add(new Review
             {
                 Id = _reviewId,
-                GameId = _system.Id,
+                GameId = _game.Id,
                 AuthorId = author.Id,
                 Rating = 1,
                 Text = "Original",

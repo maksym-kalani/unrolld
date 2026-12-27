@@ -3,7 +3,7 @@ using Unrolld.Business.Models.Common;
 
 namespace Unrolld.Business.Models.Notifications;
 
-public class AcknowledgeNotificationsRequest
+public class MarkNotificationsAsSeenRequest
 {
     [Required, MinLength(1), MaxLength(PagedRequest.MaxPageSize)]
     public IReadOnlyList<Guid> NotificationIds { get; set; } = default!;

@@ -5,10 +5,10 @@ namespace Unrolld.Business.Models.Bans;
 public class BanQueryRequest : PagedRequest
 {
     [NoNullByte]
-    public string? TargetUserId { get; set; }
+    public string? UserId { get; set; }
 
     [NoNullByte]
-    public string? IssuerUserId { get; set; }
+    public string? BannedByUserId { get; set; }
 
     public bool ActiveOnly { get; set; }
 }

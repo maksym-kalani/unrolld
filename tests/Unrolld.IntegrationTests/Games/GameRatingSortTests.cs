@@ -14,9 +14,9 @@ public sealed class GameRatingSortTests : IntegrationTestBase
     [InlineData("RatingCount", "Desc", "2,1,3,4,5")]
     [InlineData("AVERAGERATING", "Asc", "1,2,3,4,5")]
     [InlineData("AverageRating", "Desc", "3,1,2,4,5")]
-    public async Task Query_OnRatingSort_OrdersFilteredSystemsBeforePaging(string field, string direction, string order)
+    public async Task Query_OnRatingSort_OrdersFilteredGamesBeforePaging(string field, string direction, string order)
     {
-        await SeedSystemsAsync();
+        await SeedGamesAsync();
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
         var directionQuery = direction.Length == 0 ? "" : $"&SortDirection={direction}";
         var query = $"/api/games?Name=Match&SortBy={field}{directionQuery}&PageSize=1";
@@ -31,7 +31,7 @@ public sealed class GameRatingSortTests : IntegrationTestBase
             Assert.Equal(5, page.TotalCount);
             var item = Assert.Single(page.Items);
             int expectedId = expectedOrder[number - 1][0] - '0';
-            Assert.Equal(SystemId(expectedId), item.GetProperty("id").GetGuid());
+            Assert.Equal(GameId(expectedId), item.GetProperty("id").GetGuid());
             var summary = item.GetProperty("ratingSummary");
             Assert.Equal(counts[expectedId - 1], summary.GetProperty("ratingCount").GetInt64());
             var average = summary.GetProperty("averageRating");
@@ -60,27 +60,27 @@ public sealed class GameRatingSortTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(forbidden, HttpStatusCode.Forbidden);
     }
 
-    private static Guid SystemId(int number) => new(number, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    private static Guid GameId(int number) => new(number, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
-    private async Task SeedSystemsAsync()
+    private async Task SeedGamesAsync()
     {
         var authors = new string[4];
         for (int index = 0; index < authors.Length; index++)
             authors[index] = (await Environment.CreateActorAsync("User")).Id;
 
         await using var db = Environment.CreateDbContext();
-        AddSystem(1, "Match fifth", [4, 4, 5]);
-        AddSystem(2, "Match first", [4, 4, 4, 5]);
-        AddSystem(3, "Match third", [5, 5, 5]);
-        AddSystem(4, "Match fourth", []);
-        AddSystem(5, "Match second", []);
-        AddSystem(6, "Match deleted", [5], DateTime.UnixEpoch);
-        AddSystem(7, "Unrelated", [5]);
+        AddGame(1, "Match fifth", [4, 4, 5]);
+        AddGame(2, "Match first", [4, 4, 4, 5]);
+        AddGame(3, "Match third", [5, 5, 5]);
+        AddGame(4, "Match fourth", []);
+        AddGame(5, "Match second", []);
+        AddGame(6, "Match deleted", [5], DateTime.UnixEpoch);
+        AddGame(7, "Unrelated", [5]);
         await db.SaveChangesAsync();
 
-        void AddSystem(int number, string name, int[] ratings, DateTime? deletedAt = null)
+        void AddGame(int number, string name, int[] ratings, DateTime? deletedAt = null)
         {
-            Guid id = SystemId(number);
+            Guid id = GameId(number);
             db.Games.Add(new Game { Id = id, Name = name, CreatedAt = DateTime.UnixEpoch, DeletedAt = deletedAt });
             for (int index = 0; index < ratings.Length; index++)
             {

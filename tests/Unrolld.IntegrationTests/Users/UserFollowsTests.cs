@@ -47,7 +47,7 @@ public sealed class UserFollowsTests : IntegrationTestBase
         using var inbox = JsonDocument.Parse(await targetClient.GetStringAsync("/api/notifications"));
         var notification = Assert.Single(inbox.RootElement.GetProperty("items").EnumerateArray());
         Assert.Equal("NewFollower", notification.GetProperty("kind").GetString());
-        Assert.False(notification.GetProperty("isRead").GetBoolean());
+        Assert.False(notification.GetProperty("isSeen").GetBoolean());
         var context = Assert.Single(notification.GetProperty("context").EnumerateObject());
         Assert.Equal("actorUserId", context.Name);
         Assert.Equal(follower.Id, context.Value.GetString());
@@ -55,9 +55,9 @@ public sealed class UserFollowsTests : IntegrationTestBase
         Assert.Empty((await staff.GetFromJsonAsync<PagedResponse<NotificationResponse>>("/api/notifications"))!.Items);
 
         var id = notification.GetProperty("id").GetGuid();
-        using var acknowledged = await targetClient.PostAsJsonAsync("/api/notifications/acknowledge",
-            new AcknowledgeNotificationsRequest { NotificationIds = [id] });
-        Assert.Equal(HttpStatusCode.NoContent, acknowledged.StatusCode);
+        using var seen = await targetClient.PostAsJsonAsync("/api/notifications/seen",
+            new MarkNotificationsAsSeenRequest { NotificationIds = [id] });
+        Assert.Equal(HttpStatusCode.NoContent, seen.StatusCode);
         Assert.Empty((await targetClient.GetFromJsonAsync<PagedResponse<NotificationResponse>>("/api/notifications"))!.Items);
 
         using var reverse = await FollowAsync(targetClient, follower.Id);

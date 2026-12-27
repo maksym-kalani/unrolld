@@ -22,7 +22,7 @@ public class AuthService(
     SignInManager<User> signInManager,
     AppDbContext dbContext,
     IOptions<JwtSettings> jwtSettings,
-    INotificationService notificationService,
+    IPasswordResetTokenSender passwordResetTokenSender,
     IAuthContext authContext) : IAuthService
 {
     private readonly JwtSettings _jwtSettings = jwtSettings.Value;
@@ -188,7 +188,7 @@ public class AuthService(
             return;
 
         var token = await userManager.GeneratePasswordResetTokenAsync(user);
-        await notificationService.SendPasswordResetTokenAsync(request.Email, token);
+        await passwordResetTokenSender.SendPasswordResetTokenAsync(request.Email, token);
     }
 
     /// <inheritdoc />

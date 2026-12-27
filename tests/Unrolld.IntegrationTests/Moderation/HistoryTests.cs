@@ -29,12 +29,12 @@ public sealed class HistoryTests : IntegrationTestBase
         using var client = Environment.CreateBearerClient(await Environment.LoginAsync(data.Staff));
         string query = category switch
         {
-            "target" => "TargetUserId=" + data.Target.Id,
-            "issuer" => "IssuerUserId=" + data.Staff.Id,
+            "target" => "UserId=" + data.Target.Id,
+            "issuer" => "BannedByUserId=" + data.Staff.Id,
             "active" => "ActiveOnly=true",
-            "combined" => $"TargetUserId={data.Target.Id}&IssuerUserId={data.Staff.Id}&ActiveOnly=true",
-            "absent" => "TargetUserId=" + Guid.NewGuid(),
-            _ => "TargetUserId=%20%20&IssuerUserId=%20%20"
+            "combined" => $"UserId={data.Target.Id}&BannedByUserId={data.Staff.Id}&ActiveOnly=true",
+            "absent" => "UserId=" + Guid.NewGuid(),
+            _ => "UserId=%20%20&BannedByUserId=%20%20"
         };
 
         // Act
@@ -50,6 +50,54 @@ public sealed class HistoryTests : IntegrationTestBase
             Assert.All(page.Items, item => Assert.True(item.IsActive));
         await using var db = Environment.CreateDbContext();
         Assert.Equal(4, await db.UserBans.AsNoTracking().CountAsync());
+    }
+
+    [Fact]
+    public async Task Query_OnUserAndBannedByUserIds_FiltersExactStoredParticipants()
+    {
+        // Arrange
+        var data = await SeedAsync();
+        using var client = Environment.CreateBearerClient(await Environment.LoginAsync(data.Staff));
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            arrange.UserBans.Add(new UserBan
+            {
+                Id = Guid.NewGuid(),
+                UserId = data.Target.Id,
+                BannedByUserId = data.Rows[3].BannedByUserId,
+                BannedAt = DateTime.UnixEpoch,
+                Reason = "Crossed participants",
+            });
+            await arrange.SaveChangesAsync();
+        }
+
+        // Act
+        var page = await client.GetFromJsonAsync<PagedResponse<UserBanResponse>>(
+            $"/api/bans?UserId={data.Target.Id}&BannedByUserId={data.Staff.Id}");
+
+        // Assert
+        Assert.NotNull(page);
+        Assert.Equal(2, page.TotalCount);
+        Assert.Equal(data.Rows.Take(2).Select(row => row.Id).Order(), page.Items.Select(row => row.Id).Order());
+    }
+
+    [Theory]
+    [InlineData("TargetUserId")]
+    [InlineData("IssuerUserId")]
+    public async Task Query_OnFormerParticipantKeys_IgnoresThemAsUnknownInputs(string key)
+    {
+        // Arrange
+        var data = await SeedAsync();
+        using var client = Environment.CreateBearerClient(await Environment.LoginAsync(data.Staff));
+
+        // Act
+        var page = await client.GetFromJsonAsync<PagedResponse<UserBanResponse>>(
+            $"/api/bans?{key}=not-a-participant");
+
+        // Assert
+        Assert.NotNull(page);
+        Assert.Equal(data.Rows.Count, page.TotalCount);
+        Assert.Equal(data.Rows.Select(row => row.Id).Order(), page.Items.Select(row => row.Id).Order());
     }
 
     [Theory]
@@ -108,7 +156,7 @@ public sealed class HistoryTests : IntegrationTestBase
         using var client = Environment.CreateBearerClient(await Environment.LoginAsync(data.Staff));
 
         // Act
-        var page = await client.GetFromJsonAsync<PagedResponse<UserBanResponse>>("/api/bans?TargetUserId=" + data.Target.Id);
+        var page = await client.GetFromJsonAsync<PagedResponse<UserBanResponse>>("/api/bans?UserId=" + data.Target.Id);
 
         // Assert
         Assert.NotNull(page);

@@ -26,7 +26,81 @@ public sealed class NotificationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Query_OnTwoRecipients_PagesOnlyCurrentNotificationsAndCountsUnread()
+    public async Task Query_OnSeenAndUnseenRows_ReturnsOnlyIsSeenStatus()
+    {
+        // Arrange
+        var recipient = await Environment.CreateActorAsync("User");
+        using var client = Environment.CreateBearerClient(await Environment.LoginAsync(recipient));
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var seen = NewNotification(recipient.Id, now, now);
+        var unseen = NewNotification(recipient.Id, now.AddMinutes(-1));
+        await SeedAsync(seen, unseen);
+
+        // Act
+        using var response = await client.GetAsync(Route + "?filter=all");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var items = json.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(2, items.Length);
+        foreach (var item in items)
+        {
+            Assert.True(item.TryGetProperty("isSeen", out var status));
+            Assert.Equal(item.GetProperty("id").GetGuid() == seen.Id, status.GetBoolean());
+            Assert.False(item.TryGetProperty("isRead", out _));
+            Assert.False(item.TryGetProperty("seenAt", out _));
+            Assert.False(item.TryGetProperty("recipientId", out _));
+        }
+    }
+
+    [Fact]
+    public async Task MarkAsSeen_OnNewRoute_UpdatesSelectionAndUnseenCount()
+    {
+        // Arrange
+        var recipient = await Environment.CreateActorAsync("User");
+        using var client = Environment.CreateBearerClient(await Environment.LoginAsync(recipient));
+        var notification = NewNotification(recipient.Id, _clock.GetUtcNow().UtcDateTime);
+        await SeedAsync(notification);
+
+        // Act
+        using var before = await client.GetAsync(Route + "/unseen-count");
+        using var changed = await client.PostAsJsonAsync(Route + "/seen", new { notificationIds = new[] { notification.Id } });
+        using var after = await client.GetAsync(Route + "/unseen-count");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+        Assert.True(before.Headers.CacheControl?.NoStore);
+        Assert.Equal(1, (await before.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("count").GetInt32());
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, after.StatusCode);
+        Assert.Equal(0, (await after.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("count").GetInt32());
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(_clock.GetUtcNow().UtcDateTime, (await db.Notifications.AsNoTracking().SingleAsync()).SeenAt);
+    }
+
+    [Fact]
+    public async Task Endpoints_OnFormerRoutes_ReturnNotFoundWithoutChanges()
+    {
+        // Arrange
+        var recipient = await Environment.CreateActorAsync("User");
+        using var client = Environment.CreateBearerClient(await Environment.LoginAsync(recipient));
+        var notification = NewNotification(recipient.Id, _clock.GetUtcNow().UtcDateTime);
+        await SeedAsync(notification);
+
+        // Act
+        using var count = await client.GetAsync(Route + "/unread-count");
+        using var change = await client.PostAsJsonAsync(Route + "/acknowledge", new { notificationIds = new[] { notification.Id } });
+
+        // Assert
+        await HttpAssert.ProblemAsync(count, HttpStatusCode.NotFound);
+        await HttpAssert.ProblemAsync(change, HttpStatusCode.NotFound);
+        await using var db = Environment.CreateDbContext();
+        Assert.Null((await db.Notifications.AsNoTracking().SingleAsync()).SeenAt);
+    }
+
+    [Fact]
+    public async Task Query_OnTwoRecipients_PagesOnlyCurrentNotificationsAndCountsUnseen()
     {
         // Arrange
         using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
@@ -58,14 +132,14 @@ public sealed class NotificationTests : IntegrationTestBase
         var all = await ReadPageAsync(allResponse);
         Assert.Equal(3, all.TotalCount);
         Assert.Equal(new[] { seen.Id, first.Id, second.Id }, all.Items.Select(item => item.Id));
-        Assert.True(all.Items[0].IsRead);
+        Assert.True(all.Items[0].IsSeen);
         Assert.Equal(2, count);
         Assert.Equal(0, adminCount);
         Assert.Empty((await ReadPageAsync(adminResponse)).Items);
     }
 
     [Fact]
-    public async Task Acknowledge_OnAvailableBatch_SavesOnlySelectedUnreadRowsAndKeepsFirstTime()
+    public async Task MarkAsSeen_OnAvailableBatch_SavesOnlySelectedUnseenRowsAndKeepsFirstTime()
     {
         // Arrange
         var recipient = await Environment.CreateActorAsync("User");
@@ -79,9 +153,9 @@ public sealed class NotificationTests : IntegrationTestBase
         Guid[] ids = [first.Id, second.Id, alreadySeen.Id, .. Enumerable.Repeat(first.Id, 97)];
 
         // Act
-        var responses = await Task.WhenAll(AcknowledgeAsync(client, ids), AcknowledgeAsync(client, [second.Id]));
+        var responses = await Task.WhenAll(MarkAsSeenAsync(client, ids), MarkAsSeenAsync(client, [second.Id]));
         _clock.Advance(TimeSpan.FromMinutes(1));
-        using var repeat = await AcknowledgeAsync(client, ids);
+        using var repeat = await MarkAsSeenAsync(client, ids);
         using var unseenResponse = await client.GetAsync(Route);
         using var allResponse = await client.GetAsync(Route + "?filter=all");
 
@@ -93,7 +167,7 @@ public sealed class NotificationTests : IntegrationTestBase
         }
         Assert.Equal(HttpStatusCode.NoContent, repeat.StatusCode);
         Assert.Equal(unselected.Id, Assert.Single((await ReadPageAsync(unseenResponse)).Items).Id);
-        Assert.Equal(3, (await ReadPageAsync(allResponse)).Items.Count(item => item.IsRead));
+        Assert.Equal(3, (await ReadPageAsync(allResponse)).Items.Count(item => item.IsSeen));
         Assert.Equal(1, await ReadCountAsync(client));
         await using var db = Environment.CreateDbContext();
         var rows = await db.Notifications.AsNoTracking().ToDictionaryAsync(item => item.Id);
@@ -104,7 +178,7 @@ public sealed class NotificationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Acknowledge_OnUnavailableOrInvalidSelection_DoesNotChangeAnyRows()
+    public async Task MarkAsSeen_OnUnavailableOrInvalidSelection_DoesNotChangeAnyRows()
     {
         // Arrange
         var owner = await Environment.CreateActorAsync("Admin");
@@ -119,13 +193,13 @@ public sealed class NotificationTests : IntegrationTestBase
         // Act & Assert
         foreach (var unavailable in new[] { foreign.Id, expired.Id, Guid.NewGuid() })
         {
-            using var response = await AcknowledgeAsync(client, [owned.Id, unavailable]);
+            using var response = await MarkAsSeenAsync(client, [owned.Id, unavailable]);
             await HttpAssert.ProblemAsync(response, HttpStatusCode.NotFound);
             Assert.DoesNotContain(unavailable.ToString(), await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         }
         foreach (var invalid in new[] { Array.Empty<Guid>(), Enumerable.Repeat(owned.Id, 101).ToArray() })
         {
-            using var response = await AcknowledgeAsync(client, invalid);
+            using var response = await MarkAsSeenAsync(client, invalid);
             await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
         }
         using var filter = await client.GetAsync(Route + "?filter=read");
@@ -147,17 +221,17 @@ public sealed class NotificationTests : IntegrationTestBase
 
         // Act
         using var list = await client.GetAsync(Route);
-        using var count = await client.GetAsync(Route + "/unread-count");
-        using var acknowledge = await AcknowledgeAsync(client, [Guid.NewGuid()]);
+        using var count = await client.GetAsync(Route + "/unseen-count");
+        using var seen = await MarkAsSeenAsync(client, [Guid.NewGuid()]);
 
         // Assert
         await HttpAssert.ProblemAsync(list, status);
         await HttpAssert.ProblemAsync(count, status);
-        await HttpAssert.ProblemAsync(acknowledge, status);
+        await HttpAssert.ProblemAsync(seen, status);
     }
 
     [Fact]
-    public async Task Create_OnValidText_PersistsSeparateTextAndUnreadStatus()
+    public async Task Create_OnValidText_PersistsSeparateTextAndUnseenStatus()
     {
         // Arrange
         var recipient = await Environment.CreateActorAsync("User");
@@ -169,7 +243,7 @@ public sealed class NotificationTests : IntegrationTestBase
         var result = await service.CreateAsync(request);
 
         // Assert
-        Assert.False(result.IsRead);
+        Assert.False(result.IsSeen);
         await using var db = Environment.CreateDbContext();
         var row = await db.Notifications.AsNoTracking().SingleAsync(item => item.Id == result.Id);
         Assert.Equal(recipient.Id, row.RecipientId);
@@ -185,18 +259,18 @@ public sealed class NotificationTests : IntegrationTestBase
     }
 
     [Theory]
-    [InlineData("NewFollower", "actorUserId")]
-    [InlineData("InvitationReceived", "actorUserId", "campaignId", "invitationId")]
-    [InlineData("InvitationAccepted", "actorUserId", "campaignId", "invitationId")]
-    [InlineData("InvitationDeclined", "actorUserId", "campaignId", "invitationId")]
-    [InlineData("SessionDateChanged", "actorUserId", "campaignId", "sessionId")]
-    [InlineData("SessionCancelled", "actorUserId", "campaignId", "sessionId")]
-    [InlineData("GameCompleted", "actorUserId", "campaignId")]
-    [InlineData("GameParticipantLeft", "actorUserId", "campaignId")]
-    [InlineData("GameParticipantRemoved", "actorUserId", "campaignId", "participantUserId")]
-    [InlineData("GameMasterChanged", "actorUserId", "campaignId", "previousMasterUserId", "newMasterUserId")]
+    [InlineData(1, "NewFollower", "actorUserId")]
+    [InlineData(2, "InvitationReceived", "actorUserId", "campaignId", "invitationId")]
+    [InlineData(3, "InvitationAccepted", "actorUserId", "campaignId", "invitationId")]
+    [InlineData(4, "InvitationDeclined", "actorUserId", "campaignId", "invitationId")]
+    [InlineData(5, "SessionDateChanged", "actorUserId", "campaignId", "sessionId")]
+    [InlineData(6, "SessionCancelled", "actorUserId", "campaignId", "sessionId")]
+    [InlineData(7, "CampaignCompleted", "actorUserId", "campaignId")]
+    [InlineData(8, "CampaignParticipantLeft", "actorUserId", "campaignId")]
+    [InlineData(9, "CampaignParticipantRemoved", "actorUserId", "campaignId", "participantUserId")]
+    [InlineData(10, "CampaignMasterChanged", "actorUserId", "campaignId", "previousMasterUserId", "newMasterUserId")]
     public async Task Create_OnKindSpecificContext_RequiresExactFieldsAndReturnsThemOverHttp(
-        string kind, params string[] fields)
+        int value, string kind, params string[] fields)
     {
         // Arrange
         var recipient = await Environment.CreateActorAsync("User");
@@ -204,7 +278,7 @@ public sealed class NotificationTests : IntegrationTestBase
         await using var scope = Environment.Services.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<INotificationsService>();
         var request = CreateRequest(recipient.Id);
-        request.Kind = Enum.Parse<NotificationKind>(kind);
+        request.Kind = (NotificationKind)value;
         var ids = new Dictionary<string, string>
         {
             ["actorUserId"] = "actor-id",
@@ -283,7 +357,7 @@ public sealed class NotificationTests : IntegrationTestBase
         await Assert.ThrowsAsync<BusinessValidationException>(() => service.CreateAsync(request, cancellation));
         request.Context = new NotificationContext { ActorUserId = "actor\0id" };
         await Assert.ThrowsAsync<BusinessValidationException>(() => service.CreateAsync(request, cancellation));
-        request.Kind = NotificationKind.GameCompleted;
+        request.Kind = NotificationKind.CampaignCompleted;
         request.Context = new NotificationContext { ActorUserId = "actor-id", CampaignId = Guid.Empty };
         await Assert.ThrowsAsync<BusinessValidationException>(() => service.CreateAsync(request, cancellation));
     }
@@ -355,15 +429,15 @@ public sealed class NotificationTests : IntegrationTestBase
         await db.SaveChangesAsync();
     }
 
-    private static Task<HttpResponseMessage> AcknowledgeAsync(HttpClient client, IReadOnlyList<Guid> ids) =>
-        client.PostAsJsonAsync(Route + "/acknowledge", new AcknowledgeNotificationsRequest { NotificationIds = ids });
+    private static Task<HttpResponseMessage> MarkAsSeenAsync(HttpClient client, IReadOnlyList<Guid> ids) =>
+        client.PostAsJsonAsync(Route + "/seen", new MarkNotificationsAsSeenRequest { NotificationIds = ids });
 
     private static async Task<int> ReadCountAsync(HttpClient client)
     {
-        using var response = await client.GetAsync(Route + "/unread-count");
+        using var response = await client.GetAsync(Route + "/unseen-count");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl?.NoStore);
-        return (await response.Content.ReadFromJsonAsync<UnreadNotificationCountResponse>())!.Count;
+        return (await response.Content.ReadFromJsonAsync<UnseenNotificationCountResponse>())!.Count;
     }
 
     private static async Task<PagedResponse<NotificationResponse>> ReadPageAsync(HttpResponseMessage response)

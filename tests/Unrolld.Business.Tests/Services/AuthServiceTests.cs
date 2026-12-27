@@ -23,7 +23,7 @@ public sealed class AuthServiceTests
 
     private readonly UserManager<User> userManager = Substitute.For<UserManager<User>>(
         Substitute.For<IUserStore<User>>(), null, null, null, null, null, null, null, null);
-    private readonly INotificationService notifications = Substitute.For<INotificationService>();
+    private readonly IPasswordResetTokenSender passwordResetTokenSender = Substitute.For<IPasswordResetTokenSender>();
     private readonly IAuthContext authContext = Substitute.For<IAuthContext>();
     private readonly SignInManager<User> signInManager;
     private readonly AuthService sut;
@@ -33,7 +33,7 @@ public sealed class AuthServiceTests
         signInManager = Substitute.For<SignInManager<User>>(userManager, Substitute.For<IHttpContextAccessor>(),
             Substitute.For<IUserClaimsPrincipalFactory<User>>(), null, null, null, null);
         var context = Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>());
-        sut = new AuthService(userManager, signInManager, context, Options.Create(new JwtSettings()), notifications, authContext);
+        sut = new AuthService(userManager, signInManager, context, Options.Create(new JwtSettings()), passwordResetTokenSender, authContext);
     }
 
     public static TheoryData<string?, string?, string?> InvalidRegistration => new()
@@ -335,7 +335,7 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
-    public async Task ForgotPasswordAsync_OnExistingAccount_SendsNotification()
+    public async Task ForgotPasswordAsync_OnExistingAccount_SendsPasswordResetToken()
     {
         // Arrange
         var user = new User { Id = UserId, Email = Email };
@@ -347,11 +347,11 @@ public sealed class AuthServiceTests
         await sut.ForgotPasswordAsync(request);
 
         // Assert
-        await notifications.Received(1).SendPasswordResetTokenAsync(Email, "reset-token");
+        await passwordResetTokenSender.Received(1).SendPasswordResetTokenAsync(Email, "reset-token");
     }
 
     [Fact]
-    public async Task ForgotPasswordAsync_OnMissingAccount_DoesNotNotify()
+    public async Task ForgotPasswordAsync_OnMissingAccount_DoesNotSendPasswordResetToken()
     {
         // Arrange
         userManager.FindByEmailAsync(Email).Returns((User?)null);
@@ -361,7 +361,7 @@ public sealed class AuthServiceTests
         await sut.ForgotPasswordAsync(request);
 
         // Assert
-        Assert.Empty(notifications.ReceivedCalls());
+        Assert.Empty(passwordResetTokenSender.ReceivedCalls());
     }
 
     [Fact]

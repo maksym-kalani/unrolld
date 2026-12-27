@@ -184,6 +184,8 @@ These requirements do not introduce a session table, `sid`, external session cac
 - Namespaces follow their project and feature folders. Existing controllers and middleware use `Unrolld.Controllers` and `Unrolld.Middleware`.
 - Use file-scoped namespaces. Put `using` directives before the namespace.
 - Interfaces start with `I`. Async method names end with `Async`.
+- Reuse established entity and relationship terms in identifiers, parameters, DTOs, API contracts, persistence, and documentation. Do not add aliases or synonyms for the same concept.
+- Use contextual role names, such as author, recipient, uploader, actor, target, and owner, when they clarify participation. These roles do not need a generic user name or a uniform suffix.
 - Existing boolean and nullable service results distinguish normal absence from business failures.
 
 ## Migration and rollout
