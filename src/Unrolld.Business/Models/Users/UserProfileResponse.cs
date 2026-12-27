@@ -9,4 +9,5 @@ public sealed class UserProfileResponse
     public Guid? ProfilePictureId { get; set; }
     public IReadOnlyList<UserProfileLinkResponse> Links { get; set; } = [];
     public IReadOnlyList<UserFavoriteGameResponse> Favorites { get; set; } = [];
+    public bool IsFollowing { get; set; }
 }

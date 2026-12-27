@@ -9,6 +9,7 @@ using Unrolld.Business.Interfaces;
 using Unrolld.Business.Mappers;
 using Unrolld.Business.Models.Auth;
 using Unrolld.Business.Models.Common;
+using Unrolld.Business.Models.Notifications;
 using Unrolld.Business.Models.StoredFiles;
 using Unrolld.Business.Models.Users;
 using Unrolld.Data;
@@ -22,6 +23,7 @@ public class UsersService(
     UserManager<User> userManager,
     IAuthContext authContext,
     IStoredFileService files,
+    INotificationsService notifications,
     ILogger<UsersService> logger) : IUsersService
 {
     private static readonly SortMap<User> DirectorySortMap =
@@ -48,10 +50,21 @@ public class UsersService(
 
         var now = DateTime.UtcNow;
         var query = dbContext.VisibleDirectoryUsers(now).AsNoTracking();
-        if (request.Id is { } accountId)
-            query = query.Where(u => u.Id == accountId);
+        if (request.Id is { } userId)
+            query = query.Where(u => u.Id == userId);
         if (PostgresLikePattern.ForLiteralSubstring(request.Search) is { } pattern)
             query = query.Where(u => EF.Functions.ILike(u.UserName!, pattern, PostgresLikePattern.EscapeCharacter));
+
+        if (request.Following is not null || request.Followers is not null)
+        {
+            var actorId = authContext.GetUserIdOrThrow();
+            if (request.Following is { } following)
+                query = query.Where(user => dbContext.UserFollows.Any(follow => follow.FollowerId == actorId
+                    && follow.FollowedId == user.Id) == following);
+            if (request.Followers is { } followers)
+                query = query.Where(user => dbContext.UserFollows.Any(follow => follow.FollowedId == actorId
+                    && follow.FollowerId == user.Id) == followers);
+        }
 
         return await query.ToPagedResponseAsync(request, DirectorySortMap,
             u => new UserDirectoryProjection
@@ -75,8 +88,8 @@ public class UsersService(
         var now = DateTime.UtcNow;
         var query = dbContext.Users.AsNoTracking()
             .Include(u => u.UserRoles).ThenInclude(ur => ur.Role).AsQueryable();
-        if (request.Id is { } accountId)
-            query = query.Where(u => u.Id == accountId);
+        if (request.Id is { } userId)
+            query = query.Where(u => u.Id == userId);
         if (PostgresLikePattern.ForLiteralSubstring(request.Search) is { } pattern)
             query = query.Where(u => (u.DeletedAt == null && EF.Functions.ILike(u.Email!, pattern, PostgresLikePattern.EscapeCharacter))
                 || EF.Functions.ILike(u.UserName!, pattern, PostgresLikePattern.EscapeCharacter));
@@ -107,8 +120,8 @@ public class UsersService(
         {
             var links = await dbContext.UserProfileLinks.AsNoTracking().Where(link => userIds.Contains(link.UserId))
                 .OrderBy(link => link.Position).ToListAsync(ct);
-            foreach (var account in page.Items)
-                account.ProfileLinks = links.Where(link => link.UserId == account.Id).ToList();
+            foreach (var user in page.Items)
+                user.ProfileLinks = links.Where(link => link.UserId == user.Id).ToList();
         }
         var bannedUserIds = request.IsBanned switch
         {
@@ -132,29 +145,35 @@ public class UsersService(
         if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireUser))
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
         RequestValidationHelper.ValidateId(id);
+        var viewerId = authContext.GetUserIdOrThrow();
         var now = DateTime.UtcNow;
-        var user = await dbContext.VisibleDirectoryUsers(now).AsNoTracking().AsSplitQuery()
-            .Where(account => account.Id == id)
-            .Select(account => new User
+        var profile = await dbContext.VisibleDirectoryUsers(now).AsNoTracking().AsSplitQuery()
+            .Where(user => user.Id == id)
+            .Select(user => new
             {
-                Id = account.Id,
-                UserName = account.UserName,
-                CreatedAt = account.CreatedAt,
-                ProfilePictureId = account.ProfilePictureId,
-                UserRoles = account.UserRoles.Select(role => new AppUserRole
+                User = new User
                 {
-                    Role = new IdentityRole { Name = role.Role.Name },
-                }).ToList(),
-                ProfileLinks = account.ProfileLinks,
-                FavoriteGames = account.FavoriteGames
-                    .OrderByDescending(favorite => favorite.AddedAt).ThenBy(favorite => favorite.GameId)
-                    .Select(favorite => new UserFavoriteGame
+                    Id = user.Id,
+                    UserName = user.UserName,
+                    CreatedAt = user.CreatedAt,
+                    ProfilePictureId = user.ProfilePictureId,
+                    UserRoles = user.UserRoles.Select(role => new AppUserRole
                     {
-                        GameId = favorite.GameId,
-                        Game = new Game { Name = favorite.Game.Name, LogoId = favorite.Game.LogoId },
+                        Role = new IdentityRole { Name = role.Role.Name },
                     }).ToList(),
+                    ProfileLinks = user.ProfileLinks,
+                    FavoriteGames = user.FavoriteGames
+                        .OrderByDescending(favorite => favorite.AddedAt).ThenBy(favorite => favorite.GameId)
+                        .Select(favorite => new UserFavoriteGame
+                        {
+                            GameId = favorite.GameId,
+                            Game = new Game { Name = favorite.Game.Name, LogoId = favorite.Game.LogoId },
+                        }).ToList(),
+                },
+                IsFollowing = dbContext.UserFollows.Any(follow => follow.FollowerId == viewerId
+                    && follow.FollowedId == user.Id),
             }).SingleOrDefaultAsync(ct);
-        return user?.ToProfileResponse();
+        return profile?.User.ToProfileResponse(profile.IsFollowing);
     }
 
     /// <inheritdoc />
@@ -250,18 +269,11 @@ public class UsersService(
         {
             dbContext.ChangeTracker.Clear();
             await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
-            var owner = await dbContext.Users.Include(user => user.UserRoles).ThenInclude(role => role.Role)
-                .SingleOrDefaultAsync(user => user.Id == userId && user.DeletedAt == null, ct);
-            if (owner is null || owner.SecurityStamp != securityStamp)
-                throw new AuthenticationException(StringConstants.AuthenticationRequired);
-            if (!owner.UserRoles.Any(role => role.Role.Name is AppRoles.User or AppRoles.Moderator or AppRoles.Admin)
-                || await dbContext.UserBans.Active(DateTime.UtcNow).AnyAsync(ban => ban.UserId == userId, ct))
-                throw new AuthorizationException(StringConstants.InsufficientPermissions);
+            var owner = await LoadEligibleOwnerAsync(userId, securityStamp, DateTime.UtcNow, ct);
 
-            owner.ConcurrencyStamp = Guid.NewGuid().ToString();
             try
             {
-                await dbContext.SaveChangesAsync(ct);
+                await UserTrackingHelper.TrackForWriteAsync(dbContext, owner, ct);
             }
             catch (DbUpdateConcurrencyException)
             {
@@ -295,6 +307,92 @@ public class UsersService(
         throw new ConflictException(StringConstants.AccountChangedConcurrently);
     }
 
+    private async Task<User> LoadEligibleOwnerAsync(string userId, string securityStamp, DateTime now, CancellationToken ct)
+    {
+        var owner = await dbContext.Users.Include(user => user.UserRoles).ThenInclude(role => role.Role)
+            .SingleOrDefaultAsync(user => user.Id == userId && user.DeletedAt == null, ct);
+        if (owner is null || owner.SecurityStamp != securityStamp)
+            throw new AuthenticationException(StringConstants.AuthenticationRequired);
+        if (!owner.UserRoles.Any(role => role.Role.Name is AppRoles.User or AppRoles.Moderator or AppRoles.Admin)
+            || await dbContext.UserBans.Active(now).AnyAsync(ban => ban.UserId == userId, ct))
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
+
+        return owner;
+    }
+
+    /// <inheritdoc />
+    public Task FollowAsync(FollowUserRequest request, CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        return ChangeFollowAsync(request.UserId, add: true, ct);
+    }
+
+    /// <inheritdoc />
+    public Task UnfollowAsync(string userId, CancellationToken ct = default)
+    {
+        RequestValidationHelper.ValidateId(userId);
+        return ChangeFollowAsync(userId, add: false, ct);
+    }
+
+    private async Task ChangeFollowAsync(string targetId, bool add, CancellationToken ct)
+    {
+        if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireUser))
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
+        var actorId = authContext.GetUserIdOrThrow();
+        if (add && actorId == targetId)
+            throw new BusinessValidationException(StringConstants.CannotFollowSelf);
+        var stamp = authContext.SecurityStamp ?? throw new AuthenticationException(StringConstants.AuthenticationRequired);
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            dbContext.ChangeTracker.Clear();
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+            try
+            {
+                var now = DateTime.UtcNow;
+                var actor = await LoadEligibleOwnerAsync(actorId, stamp, now, ct);
+                var pair = dbContext.UserFollows.Where(follow => follow.FollowerId == actorId && follow.FollowedId == targetId);
+                if (add)
+                {
+                    var target = await dbContext.VisibleDirectoryUsers(now).SingleOrDefaultAsync(user => user.Id == targetId, ct)
+                        ?? throw new NotFoundException(StringConstants.AccountNotFound);
+                    var actorFirst = string.CompareOrdinal(actorId, targetId) < 0;
+                    await UserTrackingHelper.TrackForWriteAsync(dbContext, actorFirst ? actor : target, ct);
+                    await UserTrackingHelper.TrackForWriteAsync(dbContext, actorFirst ? target : actor, ct);
+                    if (await pair.AnyAsync(ct))
+                        throw new ConflictException(StringConstants.UserAlreadyFollowed);
+
+                    await notifications.CreateAsync(new CreateNotificationRequest
+                    {
+                        RecipientId = targetId,
+                        Title = StringConstants.NewFollowerTitle,
+                        Description = StringConstants.NewFollowerDescription,
+                        Kind = NotificationKind.NewFollower,
+                        Context = new NotificationContext { ActorUserId = actorId },
+                    }, transaction, ct);
+                    dbContext.UserFollows.Add(new UserFollow { FollowerId = actorId, FollowedId = targetId });
+                }
+                else
+                {
+                    await UserTrackingHelper.TrackForWriteAsync(dbContext, actor, ct);
+                    var follow = await pair.SingleOrDefaultAsync(ct)
+                        ?? throw new NotFoundException(StringConstants.UserFollowNotFound);
+                    dbContext.UserFollows.Remove(follow);
+                }
+
+                await dbContext.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+                return;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+        }
+
+        throw new ConflictException(StringConstants.AccountChangedConcurrently);
+    }
+
     private static bool IsProtectedSort(string? sortBy) =>
         string.Equals(sortBy, nameof(User.Email), StringComparison.OrdinalIgnoreCase)
         || string.Equals(sortBy, "Role", StringComparison.OrdinalIgnoreCase)
@@ -306,7 +404,7 @@ public class UsersService(
     public async Task<(StoredFilePictureResponse Picture, bool Created)> SetProfilePictureAsync(string fileName,
         string mediaType, Stream content, CancellationToken ct = default)
     {
-        var accountId = authContext.GetUserIdOrThrow();
+        var userId = authContext.GetUserIdOrThrow();
         var staged = await files.StageAsync(StoredFileKind.Picture, StoredFileLimits.ProfilePictureBytes,
             fileName, mediaType, content, ct);
         IDbContextTransaction? transaction = null;
@@ -314,11 +412,11 @@ public class UsersService(
         try
         {
             transaction = await dbContext.Database.BeginTransactionAsync(ct);
-            var account = await AccountTrackingHelper.TrackForWriteAsync(dbContext, accountId, ct);
-            var previous = await RetireProfilePictureAsync(account, ct);
-            var picture = staged.ToEntity(StoredFileKind.Picture, accountId);
+            var user = await UserTrackingHelper.TrackForWriteAsync(dbContext, userId, ct);
+            var previous = await RetireProfilePictureAsync(user, ct);
+            var picture = staged.ToEntity(StoredFileKind.Picture, userId);
             dbContext.StoredFiles.Add(picture);
-            account.ProfilePictureId = picture.Id;
+            user.ProfilePictureId = picture.Id;
             await dbContext.SaveChangesAsync(ct);
             commitAttempted = true;
             await transaction.CommitAsync(ct);
@@ -344,23 +442,23 @@ public class UsersService(
     /// <inheritdoc />
     public async Task RemoveProfilePictureAsync(CancellationToken ct = default)
     {
-        var accountId = authContext.GetUserIdOrThrow();
+        var userId = authContext.GetUserIdOrThrow();
         await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
-        var account = await AccountTrackingHelper.TrackForWriteAsync(dbContext, accountId, ct);
-        var picture = await RetireProfilePictureAsync(account, ct)
+        var user = await UserTrackingHelper.TrackForWriteAsync(dbContext, userId, ct);
+        var picture = await RetireProfilePictureAsync(user, ct)
             ?? throw new NotFoundException(StringConstants.StoredFileNotFound);
         await dbContext.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         files.CleanUpBlob(picture.BlobKey, picture.Id);
     }
 
-    private async Task<StoredFile?> RetireProfilePictureAsync(User account, CancellationToken ct)
+    private async Task<StoredFile?> RetireProfilePictureAsync(User user, CancellationToken ct)
     {
-        if (account.ProfilePictureId is not { } pictureId)
+        if (user.ProfilePictureId is not { } pictureId)
             return null;
         var picture = await dbContext.StoredFiles.SingleAsync(file => file.Id == pictureId
             && file.Kind == StoredFileKind.Picture, ct);
-        account.ProfilePictureId = null;
+        user.ProfilePictureId = null;
         dbContext.StoredFiles.Remove(picture);
         return picture;
     }
@@ -402,6 +500,8 @@ public class UsersService(
 
         await dbContext.UserProfileLinks.Where(link => link.UserId == user.Id).ExecuteDeleteAsync(ct);
         await dbContext.Notifications.Where(item => item.RecipientId == user.Id).ExecuteDeleteAsync(ct);
+        await dbContext.UserFollows.Where(follow => follow.FollowerId == user.Id || follow.FollowedId == user.Id)
+            .ExecuteDeleteAsync(ct);
         await dbContext.UserFavoriteGames.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
             .Where(favorite => favorite.UserId == user.Id).ExecuteDeleteAsync(ct);
         await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id, ct);

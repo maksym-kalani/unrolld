@@ -27,7 +27,9 @@ public sealed class NotificationCleanupTests : IntegrationTestBase
         Environment.PrepareDatabase = async db =>
         {
             await db.GetService<IMigrator>().MigrateAsync("20261225153907_RenameGameSystemsToGames");
-            Assert.EndsWith("_AddNotifications", Assert.Single(await db.Database.GetPendingMigrationsAsync()), StringComparison.Ordinal);
+            Assert.Collection(await db.Database.GetPendingMigrationsAsync(),
+                name => Assert.EndsWith("_AddNotifications", name, StringComparison.Ordinal),
+                name => Assert.EndsWith("_AddUserFollows", name, StringComparison.Ordinal));
         };
         Environment.ConfigureServices = services => services.AddSingleton<TimeProvider>(_clock);
         Environment.Interceptors.Add(_probe);

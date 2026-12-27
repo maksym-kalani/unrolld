@@ -52,7 +52,7 @@ TECH-04 account-security coordination remains binding; non-snapshot lists do not
 | Resource | Target accepted sort fields | Default sort | Authorized resource filters |
 |---|---|---|---|
 | Game systems | `Name`, `CreatedAt`. | `Name Asc`. | Name substring. |
-| Ordinary user directory | `UserName`, `CreatedAt`. | `UserName Asc`. | Username substring and page controls only. |
+| Ordinary user directory | `UserName`, `CreatedAt`. | `UserName Asc`. | Username substring, exact account ID, and [follow filters](0030-user-follows.md#storage-and-reads). |
 | Moderator/Admin directory | `UserName`, `Email`, `CreatedAt`. | `UserName Asc`. | Username/email search, role, ban state, deletion state. |
 | Bans | `BannedAt`, `BannedUntil`. | `BannedAt Desc`. | Target account, issuer account, active state. |
 

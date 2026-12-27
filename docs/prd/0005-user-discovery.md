@@ -49,7 +49,7 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 2. Ordinary results contain only account ID, username, and the current profile picture ID if present. They retain creation-time sorting.
 3. Ordinary search matches username substrings only. It does not match email.
 4. Ordinary callers cannot use email, role, account-status, service, or deleted-account filters.
-5. Ordinary sorting uses username and creation time only. Ordinary page controls are not service filters.
+5. Ordinary sorting uses username and creation time only. Ordinary page controls are not service filters. [PRD 0020](0020-user-follows.md#business-rules) adds follow filters to ordinary discovery.
 6. The ordinary list returns HTTP 403 for protected filters or sorts from any caller who can use that list.
 7. The denial takes priority over input validation. It applies to blank, false, repeated, malformed, or otherwise ignored protected inputs. Those inputs cannot change ordinary results or totals.
 8. Staff use a separate contract for email, account statuses, service filters, and deleted-account discovery. That contract also includes role names.
