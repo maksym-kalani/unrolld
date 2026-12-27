@@ -5,7 +5,7 @@
 - Approved kind and context revision: The user approved draft Git blob `69b857e44944b9730efa0a4a9cb99cfac476c11a`.
 - Approved inbox baseline: The user approved draft Git blob `82f98be627d73343d65e6743f8e1dcbf5ea603b9` and authorized implementation.
 - Cleanup service revision: The user directed the job to reuse `NotificationsService`.
-- Naming revision: The user approved seen terminology, campaign kind names, and a new reversible data migration.
+- Naming revision: The user approved seen terminology, campaign kind names, and empty-database creation with a 26-character string kind.
 - PRD: [Notifications](../prd/0018-notifications.md).
 - PRD source revision: Approved draft Git blob `dd5bd1f834fdf951048d5f4799145cf75bba3460`.
 - Codebase inspected at: `8a3c8aaab2a52cbc3f57a09625b1d2849e32f6be` and the current notification changes.
@@ -115,23 +115,9 @@ For marking as seen, an unknown, expired, or different recipient's ID returns th
 
 ## Migration and rollout
 
-Keep `20261227140500_AddNotifications` and all earlier migrations unchanged. Its earlier approved in-place revision is complete.
-Use the local `dotnet-ef` tool to add `RenameNotificationKindsToCampaign`, its designer, and the current model snapshot.
-Preserve enum order and numeric values. Values 1–6 keep their names. Map values 7–10 as follows:
-
-| Before Up | After Up |
-|---|---|
-| `GameCompleted` | `CampaignCompleted` |
-| `GameParticipantLeft` | `CampaignParticipantLeft` |
-| `GameParticipantRemoved` | `CampaignParticipantRemoved` |
-| `GameMasterChanged` | `CampaignMasterChanged` |
-
-Expand `Kind` from `character varying(22)` to `character varying(26)` before mapping.
-Use standard EF `UpdateData` operations keyed by the old `Kind` string, with explicit string `keyColumnTypes` and `columnTypes`. Do not use handwritten SQL or application LINQ for this migration.
-Map every matching row, including seen and expired rows, without application visibility or query filters. Preserve every row and all other fields, including IDs, context, text, `CreatedAt`, and `SeenAt`.
-In `Down`, reverse the four mappings before shrinking the column to 22. Keep names and widths literal in migration operations.
-Startup still applies migrations before jobs run. The new migration does not drop the notification table.
-Old application code needs the reverse mapping before it can read the renamed kinds. No mixed-version compatibility is provided.
+For an empty database, `20261227140500_AddNotifications` creates `Kind` as `character varying(26)` with a maximum length of 26. Its designer and the retained `AddUserFollows` target model use the same limit.
+Keep string persistence and the current `Campaign*` kind names. Preserve enum order and numeric values. No historical-data migration or legacy kind aliases are needed.
+Startup still applies migrations before jobs run.
 No new process, project, or scheduled task is necessary in Docker, NixOS, or devenv.
 Keep three notification routes. Use `UnseenNotificationCountResponse`, `MarkNotificationsAsSeenRequest`, `CountUnseenAsync`, and `MarkAsSeenAsync` for the renamed contracts.
 The former `isRead` field, `unread-count` and `acknowledge` routes, and four `Game*` kind names have no aliases.
@@ -156,7 +142,7 @@ Keep the public scenarios on real HTTP. Do not add a test endpoint.
 | US-0018-AC-10 | Contracts and access control. | Read a saved notification through HTTP. Check the exact kind string, camelCase context names, required values, and omitted null fields. |
 | US-0018-AC-11 | Storage and internal creation. | Check valid and invalid context combinations for all ten kinds. Check unknown kind, missing context, and invalid IDs before database access. |
 
-Upgrade and downgrade populated prior-schema notifications for all ten kinds in unseen, seen, and expired states. Compare every field and both column widths before startup cleanup can remove expired fixtures.
+Verify all ten kind strings against the fresh schema, including `CampaignParticipantRemoved`.
 Check exact `isSeen` JSON, new routes, and unavailable former routes.
 Verify PostgreSQL translation of the conditional batch update. Verify the scheduled-job controls in SDD 0028 without real-day waits.
 Run the required build, formatting, integration, and package checks. Verify the three routes against a separate local API instance with disposable data. These checks are planned.
@@ -169,7 +155,7 @@ Run the required build, formatting, integration, and package checks. Verify the 
 
 ## Implementation sequence
 
-1. Rename the campaign kinds, expand their length, and add the reversible data migration.
+1. Create the notification schema with string kinds and the 26-character limit.
 2. Update the creation and response DTOs, shared validation, and mapper.
 3. Extend the existing notification tests. Keep the retention and account deletion checks.
 4. Run the required checks against the completed build.
