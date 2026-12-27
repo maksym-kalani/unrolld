@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore.Storage;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Notifications;
 
@@ -13,6 +14,14 @@ public interface INotificationsService
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The saved notification.</returns>
     Task<NotificationResponse> CreateAsync(CreateNotificationRequest request, CancellationToken ct = default);
+
+    /// <summary>Saves an unread notification without committing the supplied transaction.</summary>
+    /// <param name="request">The notification for a recipient already coordinated by the caller.</param>
+    /// <param name="transaction">The current transaction on the shared database context.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The notification saved in the transaction.</returns>
+    Task<NotificationResponse> CreateAsync(CreateNotificationRequest request, IDbContextTransaction transaction,
+        CancellationToken ct);
 
     /// <summary>Lists the current recipient's notifications in newest-first order.</summary>
     /// <param name="request">The page controls and notification filter.</param>

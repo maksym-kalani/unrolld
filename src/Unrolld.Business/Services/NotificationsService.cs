@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Helpers;
@@ -26,17 +27,34 @@ public sealed class NotificationsService(AppDbContext context, IAuthContext auth
         await using var transaction = await context.Database.BeginTransactionAsync(ct);
         try
         {
-            await AccountTrackingHelper.TrackForWriteAsync(context, request.RecipientId, ct);
-            var notification = request.ToEntity(timeProvider.GetUtcNow().UtcDateTime);
-            context.Notifications.Add(notification);
-            await context.SaveChangesAsync(ct);
+            await UserTrackingHelper.TrackForWriteAsync(context, request.RecipientId, ct);
+            var response = await SaveNotificationAsync(request, ct);
             await transaction.CommitAsync(ct);
-            return notification.ToResponse();
+            return response;
         }
         catch (DbUpdateConcurrencyException)
         {
             throw new ConflictException(StringConstants.AccountChangedConcurrently);
         }
+    }
+
+    /// <inheritdoc />
+    public Task<NotificationResponse> CreateAsync(CreateNotificationRequest request, IDbContextTransaction transaction,
+        CancellationToken ct)
+    {
+        RequestValidationHelper.Validate(request);
+        if (context.Database.CurrentTransaction is not { } active || !ReferenceEquals(active, transaction))
+            throw new InvalidOperationException("Notification creation requires the current database transaction.");
+
+        return SaveNotificationAsync(request, ct);
+    }
+
+    private async Task<NotificationResponse> SaveNotificationAsync(CreateNotificationRequest request, CancellationToken ct)
+    {
+        var notification = request.ToEntity(timeProvider.GetUtcNow().UtcDateTime);
+        context.Notifications.Add(notification);
+        await context.SaveChangesAsync(ct);
+        return notification.ToResponse();
     }
 
     /// <inheritdoc />

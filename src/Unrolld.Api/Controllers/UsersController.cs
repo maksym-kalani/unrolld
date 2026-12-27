@@ -47,6 +47,20 @@ public class UsersController(IUsersService service) : ControllerBase
         return NoContent();
     }
 
+    [HttpPost("me/following")]
+    public async Task<IActionResult> Follow(FollowUserRequest request, CancellationToken ct)
+    {
+        await service.FollowAsync(request, ct);
+        return StatusCode(StatusCodes.Status201Created);
+    }
+
+    [HttpDelete("me/following/{userId}")]
+    public async Task<IActionResult> Unfollow(string userId, CancellationToken ct)
+    {
+        await service.UnfollowAsync(userId, ct);
+        return NoContent();
+    }
+
     [HttpGet("staff")]
     [ResponseCache(NoStore = true)]
     [Authorize(Policy = AppPolicies.RequireModerator)]

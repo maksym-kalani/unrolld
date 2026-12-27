@@ -67,6 +67,14 @@ public static class StringConstants
     public const string FavoriteGameAlreadyAdded = "The game is already a favorite.";
     public const string FavoriteGameNotFound = "Favorite game not found.";
 
+    // User follows
+    public const string CannotFollowSelf = "You cannot follow yourself.";
+    public const string InvalidFollowFilter = "Specify true or false. Repeated values must agree.";
+    public const string UserAlreadyFollowed = "You already follow this account.";
+    public const string UserFollowNotFound = "Follow not found.";
+    public const string NewFollowerTitle = "New follower";
+    public const string NewFollowerDescription = "A user followed you.";
+
     // Notifications
     public const string InvalidNotificationContext = "The context fields must match the notification kind.";
     public const string NotificationSelectionNotFound = "One or more notifications are not available.";
