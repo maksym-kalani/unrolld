@@ -14,6 +14,7 @@ public static class ServiceCollectionExtensions
     {
         services.Configure<JwtSettings>(configuration.GetSection(JwtSettings.SectionName));
         services.Configure<StoredFileSettings>(configuration.GetSection(StoredFileSettings.SectionName));
+        services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IFileSystem, FileSystemHelper>();
         services.AddScoped<IStoredFileService, StoredFileService>();
         services.AddScoped<IGameService, GameService>();
@@ -21,6 +22,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IBansService, BansService>();
         services.AddScoped<IUsersService, UsersService>();
+        services.AddScoped<INotificationsService, NotificationsService>();
         services.AddScoped<INotificationService, ConsoleNotificationService>();
         return services;
     }

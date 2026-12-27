@@ -19,6 +19,7 @@ public class AppDbContext : IdentityDbContext<User, IdentityRole, string, Identi
     public DbSet<UserFavoriteGame> UserFavoriteGames => Set<UserFavoriteGame>();
     public DbSet<Review> Reviews => Set<Review>();
     public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
+    public DbSet<Notification> Notifications => Set<Notification>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder builder)

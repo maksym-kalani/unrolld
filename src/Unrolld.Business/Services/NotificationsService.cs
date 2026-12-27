@@ -1,0 +1,92 @@
+using Microsoft.EntityFrameworkCore;
+using Unrolld.Business.Constants;
+using Unrolld.Business.Exceptions;
+using Unrolld.Business.Helpers;
+using Unrolld.Business.Interfaces;
+using Unrolld.Business.Mappers;
+using Unrolld.Business.Models.Common;
+using Unrolld.Business.Models.Notifications;
+using Unrolld.Data;
+using Unrolld.Data.Entities;
+
+namespace Unrolld.Business.Services;
+
+public sealed class NotificationsService(AppDbContext context, IAuthContext authContext, TimeProvider timeProvider)
+    : INotificationsService
+{
+    private static readonly TimeSpan SeenRetention = TimeSpan.FromDays(30);
+    private static readonly SortMap<Notification> SortMap =
+        new SortMap<Notification>(nameof(Notification.CreatedAt), SortDirection.Desc, item => item.Id)
+            .Add(nameof(Notification.CreatedAt), item => item.CreatedAt);
+
+    /// <inheritdoc />
+    public async Task<NotificationResponse> CreateAsync(CreateNotificationRequest request, CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        await using var transaction = await context.Database.BeginTransactionAsync(ct);
+        try
+        {
+            await AccountTrackingHelper.TrackForWriteAsync(context, request.RecipientId, ct);
+            var notification = request.ToEntity(timeProvider.GetUtcNow().UtcDateTime);
+            context.Notifications.Add(notification);
+            await context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return notification.ToResponse();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConflictException(StringConstants.AccountChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<PagedResponse<NotificationResponse>> QueryAsync(NotificationQueryRequest request, CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        var owned = ForRecipient();
+        var query = request.Filter == NotificationQueryRequest.Unseen
+            ? Unread(owned)
+            : Available(owned, timeProvider.GetUtcNow().UtcDateTime);
+        var page = new PagedRequest { Page = request.Page, PageSize = request.PageSize };
+        return query.AsNoTracking().ToPagedResponseAsync(page, SortMap, item => item.ToResponse(), ct);
+    }
+
+    /// <inheritdoc />
+    public Task<int> CountUnreadAsync(CancellationToken ct = default) => Unread(ForRecipient()).CountAsync(ct);
+
+    /// <inheritdoc />
+    public async Task AcknowledgeAsync(AcknowledgeNotificationsRequest request, CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        var ids = request.NotificationIds.Distinct().ToArray();
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var selected = Available(ForRecipient(), now).Where(item => ids.Contains(item.Id));
+        var changed = await Unread(selected)
+            .Where(item => selected.Count(candidate => candidate.RecipientId == item.RecipientId) == ids.Length)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.SeenAt, now), ct);
+        if (changed == 0 && await selected.CountAsync(item => item.SeenAt != null, ct) != ids.Length)
+            throw new NotFoundException(StringConstants.NotificationSelectionNotFound);
+    }
+
+    /// <inheritdoc />
+    public Task DeleteExpiredAsync(CancellationToken ct = default)
+    {
+        var cutoff = timeProvider.GetUtcNow().UtcDateTime - SeenRetention;
+        return context.Notifications.Where(item => item.SeenAt <= cutoff).ExecuteDeleteAsync(ct);
+    }
+
+    private IQueryable<Notification> ForRecipient()
+    {
+        var recipientId = authContext.GetUserIdOrThrow();
+        return context.Notifications.Where(item => item.RecipientId == recipientId);
+    }
+
+    private static IQueryable<Notification> Unread(IQueryable<Notification> query) =>
+        query.Where(item => item.SeenAt == null);
+
+    private static IQueryable<Notification> Available(IQueryable<Notification> query, DateTime now)
+    {
+        var cutoff = now - SeenRetention;
+        return query.Where(item => item.SeenAt == null || item.SeenAt > cutoff);
+    }
+}

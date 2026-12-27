@@ -6,6 +6,7 @@ COPY Unrolld.sln Directory.Build.props ./
 COPY src/Unrolld.Api/Unrolld.Api.csproj src/Unrolld.Api/
 COPY src/Unrolld.Business/Unrolld.Business.csproj src/Unrolld.Business/
 COPY src/Unrolld.Data/Unrolld.Data.csproj src/Unrolld.Data/
+COPY src/Unrolld.Jobs/Unrolld.Jobs.csproj src/Unrolld.Jobs/
 COPY tests/Unrolld.Business.Tests/Unrolld.Business.Tests.csproj tests/Unrolld.Business.Tests/
 RUN dotnet restore src/Unrolld.Api/Unrolld.Api.csproj
 

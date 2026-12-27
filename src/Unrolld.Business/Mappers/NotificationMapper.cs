@@ -1,0 +1,44 @@
+using Unrolld.Business.Models.Notifications;
+using Unrolld.Data.Entities;
+
+namespace Unrolld.Business.Mappers;
+
+public static class NotificationMapper
+{
+    public static Notification ToEntity(this CreateNotificationRequest request, DateTime createdAt) => new()
+    {
+        Id = Guid.NewGuid(),
+        RecipientId = request.RecipientId,
+        Title = request.Title,
+        Description = request.Description,
+        Kind = request.Kind,
+        ActorUserId = request.Context.ActorUserId,
+        ParticipantUserId = request.Context.ParticipantUserId,
+        PreviousMasterUserId = request.Context.PreviousMasterUserId,
+        NewMasterUserId = request.Context.NewMasterUserId,
+        CampaignId = request.Context.CampaignId,
+        InvitationId = request.Context.InvitationId,
+        SessionId = request.Context.SessionId,
+        CreatedAt = createdAt,
+    };
+
+    public static NotificationResponse ToResponse(this Notification notification) => new()
+    {
+        Id = notification.Id,
+        Title = notification.Title,
+        Description = notification.Description,
+        Kind = notification.Kind.ToString(),
+        Context = new NotificationContext
+        {
+            ActorUserId = notification.ActorUserId,
+            ParticipantUserId = notification.ParticipantUserId,
+            PreviousMasterUserId = notification.PreviousMasterUserId,
+            NewMasterUserId = notification.NewMasterUserId,
+            CampaignId = notification.CampaignId,
+            InvitationId = notification.InvitationId,
+            SessionId = notification.SessionId,
+        },
+        CreatedAt = notification.CreatedAt,
+        IsRead = notification.SeenAt.HasValue,
+    };
+}

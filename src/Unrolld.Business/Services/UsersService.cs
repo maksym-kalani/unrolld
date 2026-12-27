@@ -314,7 +314,7 @@ public class UsersService(
         try
         {
             transaction = await dbContext.Database.BeginTransactionAsync(ct);
-            var account = await LockProfilePictureAsync(accountId, ct);
+            var account = await AccountTrackingHelper.TrackForWriteAsync(dbContext, accountId, ct);
             var previous = await RetireProfilePictureAsync(account, ct);
             var picture = staged.ToEntity(StoredFileKind.Picture, accountId);
             dbContext.StoredFiles.Add(picture);
@@ -346,21 +346,12 @@ public class UsersService(
     {
         var accountId = authContext.GetUserIdOrThrow();
         await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
-        var account = await LockProfilePictureAsync(accountId, ct);
+        var account = await AccountTrackingHelper.TrackForWriteAsync(dbContext, accountId, ct);
         var picture = await RetireProfilePictureAsync(account, ct)
             ?? throw new NotFoundException(StringConstants.StoredFileNotFound);
         await dbContext.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         files.CleanUpBlob(picture.BlobKey, picture.Id);
-    }
-
-    private async Task<User> LockProfilePictureAsync(string accountId, CancellationToken ct)
-    {
-        var account = await dbContext.Users.SingleOrDefaultAsync(x => x.Id == accountId && x.DeletedAt == null, ct)
-            ?? throw new NotFoundException(StringConstants.AccountNotFound);
-        account.ConcurrencyStamp = Guid.NewGuid().ToString();
-        await dbContext.SaveChangesAsync(ct);
-        return account;
     }
 
     private async Task<StoredFile?> RetireProfilePictureAsync(User account, CancellationToken ct)
@@ -410,6 +401,7 @@ public class UsersService(
         await EnsureSucceededAsync(await userManager.UpdateAsync(user));
 
         await dbContext.UserProfileLinks.Where(link => link.UserId == user.Id).ExecuteDeleteAsync(ct);
+        await dbContext.Notifications.Where(item => item.RecipientId == user.Id).ExecuteDeleteAsync(ct);
         await dbContext.UserFavoriteGames.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
             .Where(favorite => favorite.UserId == user.Id).ExecuteDeleteAsync(ct);
         await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id, ct);
