@@ -34,7 +34,7 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
                 BusinessValidationException => WriteExceptionAsync(context, StatusCodes.Status400BadRequest, ex.Message,
                     new Dictionary<string, string[]> { ["request"] = [ex.Message] }),
                 DbUpdateConcurrencyException => WriteExceptionAsync(context, StatusCodes.Status409Conflict),
-                DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "UserNameIndex" or "EmailIndex" or "IX_Reviews_GameId_AuthorId" or "IX_GameTags_GameId_Value" or "PK_UserFavoriteGames" } provider }
+                DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "UserNameIndex" or "EmailIndex" or "IX_Reviews_GameId_AuthorId" or "IX_GameTags_GameId_Value" or "PK_UserFavoriteGames" or "PK_UserFollows" } provider }
                     => WriteExceptionAsync(context, StatusCodes.Status409Conflict,
                         provider.ConstraintName switch
                         {
@@ -42,6 +42,7 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
                             "EmailIndex" => StringConstants.EmailAlreadyInUse,
                             "IX_GameTags_GameId_Value" => StringConstants.GameTagAlreadyAssigned,
                             "PK_UserFavoriteGames" => StringConstants.FavoriteGameAlreadyAdded,
+                            "PK_UserFollows" => StringConstants.UserAlreadyFollowed,
                             _ => StringConstants.EditExistingReview,
                         }),
                 _ => WriteExceptionAsync(context, StatusCodes.Status500InternalServerError, StringConstants.InternalError)

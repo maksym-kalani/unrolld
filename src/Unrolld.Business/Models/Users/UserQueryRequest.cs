@@ -11,4 +11,8 @@ public class UserQueryRequest : PagedRequest
     [MaxLength(256)]
     [NoNullByte]
     public string? Search { get; set; }
+
+    public bool? Following { get; set; }
+
+    public bool? Followers { get; set; }
 }

@@ -10,7 +10,7 @@ namespace Unrolld.IntegrationTests.Infrastructure;
 
 public sealed class NotificationKindMigrationTests : IntegrationTestBase
 {
-    private const string PreviousMigration = "20261227140500_AddNotifications";
+    private const string PreviousMigration = "20261227171546_AddUserFollows";
     private static readonly string[] StoredKinds =
     [
         "NewFollower", "InvitationReceived", "InvitationAccepted", "InvitationDeclined",

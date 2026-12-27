@@ -14,7 +14,7 @@
 ## Context and constraints
 
 The API lets a signed-in user query, mark as seen, and count their own notifications. It does not expose notification creation.
-The business layer provides an internal creation method. No trigger calls it in this feature. The new-follow trigger belongs to #58.
+The business layer provides internal creation methods. The new-follow trigger in [SDD 0030](0030-user-follows.md) uses the transaction overload.
 Account recovery uses the separate `IPasswordResetTokenSender` and `ConsolePasswordResetTokenSender`. Their delivery and logging behavior do not change.
 The in-app contract does not define a mobile push payload. A future push payload contains only `title` and `description`.
 This change does not add push delivery or select events for push.
@@ -56,12 +56,14 @@ Use the [kind table in PRD 0018](../prd/0018-notifications.md#business-rules) to
 Reject blank or NUL-containing user IDs and empty GUIDs. Do not parse user IDs as GUIDs.
 Do not add foreign keys for context IDs or check whether the related records exist. Keep the recipient foreign key.
 Extend `NotificationMapper` to map the creation fields to columns and the stored fields to one `NotificationContext` in the response.
-Use the tracked account write from [profile favorites](0022-profile-favorite-games.md#validation-and-writes) as the precedent for creation. This internal method does not use the HTTP actor.
+Use the tracked account write from [profile favorites](0022-profile-favorite-games.md#validation-and-writes) as the precedent for creation. Standalone creation does not use the HTTP actor.
 
 1. Begin an EF transaction. Load the recipient for a tracked write and reject a missing or deleted recipient.
 2. Advance and save the recipient's Identity `ConcurrencyStamp` before insertion. Do not change the security stamp.
 3. Insert the notification with a new ID, the current UTC time, and null `SeenAt`.
 4. Save the new row and commit the transaction. Use the existing safe conflict result for an account concurrency failure.
+
+The transaction overload validates and saves the notification on the shared context. The caller coordinates the recipient and owns the transaction. See [SDD 0030](0030-user-follows.md#notification-overload).
 
 Account deletion removes the recipient's notification rows in the existing deletion transaction, after the account write. Include unseen, seen, and expired rows.
 Use the recipient-scoped `ExecuteDeleteAsync` pattern from profile link cleanup in `UsersService.DeleteAsync`. Add notifications to the account deletion inventory in SDD 0007.

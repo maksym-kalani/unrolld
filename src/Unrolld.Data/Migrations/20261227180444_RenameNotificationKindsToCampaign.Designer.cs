@@ -584,6 +584,22 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("UserFavoriteGames");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.UserFollow", b =>
+                {
+                    b.Property<string>("FollowerId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("FollowedId")
+                        .HasColumnType("text");
+
+                    b.HasKey("FollowerId", "FollowedId")
+                        .HasName("PK_UserFollows");
+
+                    b.HasIndex("FollowedId", "FollowerId");
+
+                    b.ToTable("UserFollows");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.UserProfileLink", b =>
                 {
                     b.Property<Guid>("Id")
@@ -806,6 +822,21 @@ namespace Unrolld.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Game");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.UserFollow", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("FollowedId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Unrolld.Data.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("FollowerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.UserProfileLink", b =>

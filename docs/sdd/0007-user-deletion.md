@@ -59,6 +59,7 @@ A missing row identifies an unknown account. A non-null `DeletedAt` identifies a
 | Profile links | No profile links remain after deletion. | Remove `UserProfileLink` rows in the account deletion transaction after the account write acquires its lock. |
 | Profile favorites | No favorites remain, including favorites for soft-deleted game systems. | Remove `UserFavoriteGame` rows in the same transaction after the account write acquires its lock. See [SDD 0022](0022-profile-favorite-games.md#validation-and-writes). |
 | Notifications | No notifications remain for the deleted recipient. | Remove unseen, seen, and expired rows in the same transaction after the account write. See [SDD 0027](0027-notifications.md#storage-and-internal-creation). |
+| User follows | No follows remain in either direction for the deleted account. | Remove incoming and outgoing rows in the same transaction after the account write. See [SDD 0030](0030-user-follows.md#follow-and-unfollow-writes). |
 | Credentials and recovery material | No usable password, authenticator key, recovery code, external login, or Identity credential remains. | Inventory claims, logins, tokens, key material, credential stores, and indirect identity references. |
 | Refresh records and security state | No refresh credential permits access. | Check active, expired, rotated, and revoked records for credentials and copied PII. |
 | Reviews and other resources | Internal author, owner, and other account references stay unchanged. Visibility rules still apply. | Check each relationship, including reviews on hidden game systems. |
@@ -102,7 +103,7 @@ The administrative and self-service paths share one atomic deletion operation af
 7. Remove roles, credential material, claims, and external logins.
 8. Assign the replacement username through Identity.
 9. Remove remaining account PII except the ID, including email and copied personal fields.
-10. Remove profile links, all favorites, and all notifications after the account write acquires the lock.
+10. Remove profile links, favorites, notifications, and follows after the account write acquires the lock.
 11. Save `DeletedAt` and the tracked changes without changing retained foreign keys or resource content.
 12. Commit before returning success.
 
