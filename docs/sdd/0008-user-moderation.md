@@ -148,8 +148,8 @@ Natural expiry does not create a lift actor, lift time, or scheduled history rew
 Expired history remains available.
 Expiry recalculates access without clearing failed-password lockout or deletion.
 Old credentials invalidated by the ban remain invalid after lift or expiry.
-The current service relabels `BannedUntil` with `DateTimeKind.Utc`; it does not explicitly convert an offset.
-Provider tests must verify accepted timestamp inputs and exact boundaries without claiming untested timezone normalization.
+Convert `BannedUntil` with an explicit offset to the same instant in UTC. Continue to interpret a value without an offset as UTC.
+Use the UTC instant for the future-time check, the ban record, and the Identity lockout deadline. The instance time zone does not define this deadline.
 
 ### Access invalidation and login feedback
 
@@ -268,6 +268,7 @@ Administrative audit stays separate from HTTP logs.
 ## Migration and rollout
 
 This documentation task performs no data repair, migration, or application rollout.
+The ban expiry correction does not change existing ban records or lockout deadlines.
 The existing active lookup index is filtered by `UnbannedAt IS NULL` and is not unique.
 Naturally expired rows can also satisfy that filter; it is not an active-at-current-time uniqueness rule.
 The selected invariant relies on complete shared write participation and verified provider behavior, not the existing index.
@@ -280,6 +281,8 @@ Use startup migrations under TECH-14, without rewriting deployed migration histo
 
 The deferred checks for `US-0007-AC-01` through `US-0007-AC-15` are in [SDD 0014](0014-integration-test-policy.md#moderation).
 The register's earlier test results do not establish the revised moderation guarantees.
+[Moderation tests](../../tests/Unrolld.IntegrationTests/Moderation/ModerationTests.cs) check that the ban and lockout deadlines match for inputs with and without an offset.
+Run the offset check with a non-UTC process time zone to detect incorrect relabeling.
 
 ### Existing verification evidence
 

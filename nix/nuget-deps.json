@@ -315,6 +315,11 @@
     "hash": "sha256-hy/BieY4qxBWVVsDqqOPaLy1QobiIapkbrESm6v2PHc="
   },
   {
+    "pname": "NodaTime",
+    "version": "3.3.7",
+    "hash": "sha256-GaByGTkGHoaRHAHvsEShSNWtQFWP5G/l/QK/W6+B0kM="
+  },
+  {
     "pname": "Npgsql",
     "version": "10.0.2",
     "hash": "sha256-hW03ZWoW7y16vvScwsjZNyqFybGy+s6hQYQXebo78yQ="

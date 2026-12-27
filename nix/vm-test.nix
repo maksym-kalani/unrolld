@@ -15,6 +15,7 @@ pkgs.testers.runNixOSTest {
           pkgs.curl
           pkgs.jq
         ];
+        time.timeZone = "America/Toronto";
         services.unrolld = {
           enable = true;
           settings = {
@@ -24,6 +25,7 @@ pkgs.testers.runNixOSTest {
         };
         specialisation.changed.configuration.services.unrolld = {
           port = 5050;
+          timeZone = "Europe/Paris";
           settings.FileStorage.RootPath = customUpload;
         };
         services.postgresql = {
@@ -95,6 +97,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("default local database and generated JWT key"):
         check_response(managed, 5000)
+        managed.fail("grep -zq '^TZ=' /proc/$(systemctl show -p MainPID --value unrolld)/environ")
         managed.succeed("test $(stat -c '%a:%U:%G' /var/lib/unrolld) = 750:root:unrolld")
         managed.succeed("test $(stat -c '%a:%U' /var/lib/unrolld/files) = 700:unrolld")
         managed.succeed("test $(stat -c '%a:%U' /var/lib/unrolld/data) = 700:unrolld")
@@ -134,6 +137,7 @@ pkgs.testers.runNixOSTest {
         managed.succeed(f"mv -- /var/lib/unrolld/files {shlex.quote(custom_upload)}")
         managed.succeed("/run/current-system/specialisation/changed/bin/switch-to-configuration test")
         check_response(managed, 5050)
+        managed.succeed("grep -zxq 'TZ=Europe/Paris' /proc/$(systemctl show -p MainPID --value unrolld)/environ")
         managed.fail("curl -sS -o /dev/null http://localhost:5000/api/games")
         managed.succeed(f"test -f {shlex.quote(custom_upload + '/persisted')}")
         managed.succeed(f"test $(stat -c '%a:%U' {shlex.quote(custom_upload)}) = 700:unrolld")
