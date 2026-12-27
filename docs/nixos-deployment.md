@@ -49,6 +49,12 @@ Use `services.unrolld.settings.Urls` instead if you need a different bind addres
 The service runs without a capability for privileged ports. Such ports can require additional host configuration, including loopback listeners.
 Use the default high port behind a TLS proxy unless you configure those permissions yourself.
 
+## Instance time zone
+
+Unrolld uses the system time zone by default. To use a different time zone, set `services.unrolld.timeZone = "Europe/Paris";` and rebuild the host.
+The module sets `TZ` for Unrolld only. It does not change `time.timeZone`. Use a valid IANA time zone identifier. An empty or invalid value stops startup.
+The setting applies to calendar rules. Exact event timestamps stay in UTC.
+
 ## Runtime secrets
 
 Use an absolute path string such as `"/run/secrets/unrolld-jwt"`. Do not use a Nix path literal, `builtins.readFile`, or `environment.etc.*.text` for secrets.
@@ -95,6 +101,7 @@ Do not put any credentials in `settings`. Unrolld does not expose SMTP or Develo
 | `enable` | Boolean | `false` | Install and start the service. |
 | `package` | Package | Exported Unrolld package | Override the package if necessary. |
 | `port` | Integer from 1 to 65535 | `5000` | HTTP port for the loopback listener. Applies unless `settings.Urls` is set explicitly. Privileged ports can require additional host configuration. |
+| `timeZone` | Null or IANA time zone identifier | `null` | Set `TZ` for Unrolld. If null, the service uses the system time zone. |
 | `jwtKeyFile` | Null or runtime path string | `null` | Generate and keep a key when null. A supplied key must contain at least 32 characters and must not contain `dev-key`. |
 | `database.createLocally` | Boolean | `true` | Provision local PostgreSQL when Unrolld is enabled. Set to `false` for an existing database. |
 | `database.connectionStringFile` | Null or runtime path string | `null` | Required in external mode only. Holds the Npgsql connection string. |

@@ -38,9 +38,12 @@ public class BansService(
             throw new BusinessValidationException(StringConstants.CannotBanSelf);
 
         var now = DateTime.UtcNow;
-        var bannedUntil = request.BannedUntil is { } until
-            ? DateTime.SpecifyKind(until, DateTimeKind.Utc)
-            : (DateTime?)null;
+        DateTime? bannedUntil = request.BannedUntil switch
+        {
+            { Kind: DateTimeKind.Local } until => until.ToUniversalTime(),
+            { Kind: DateTimeKind.Unspecified } until => DateTime.SpecifyKind(until, DateTimeKind.Utc),
+            _ => request.BannedUntil,
+        };
         if (bannedUntil is not null && bannedUntil <= now)
             throw new BusinessValidationException(StringConstants.BannedUntilMustBeFuture);
 

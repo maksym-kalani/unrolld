@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
@@ -117,6 +118,30 @@ public sealed class ModerationTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(missingLift, HttpStatusCode.NotFound);
         await using var db = Environment.CreateDbContext();
         Assert.Empty(await db.UserBans.AsNoTracking().ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("+02:00", 2)]
+    [InlineData("", 0)]
+    public async Task Ban_OnExpiryWithOrWithoutOffset_PersistsExpectedUtcInstant(string offset, int offsetHours)
+    {
+        // Arrange
+        var target = await Environment.CreateActorAsync("User");
+        using var staff = await Environment.CreateRoleClientAsync("Moderator");
+        var expectedEnd = DateTime.UtcNow.Date.AddDays(2);
+        var input = expectedEnd.AddHours(offsetHours).ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) + offset;
+
+        // Act
+        using var ban = await staff.PostAsJsonAsync("/api/bans", new { UserId = target.Id, Reason = "reason", BannedUntil = input });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, ban.StatusCode);
+        await using var db = Environment.CreateDbContext();
+        var row = await db.UserBans.AsNoTracking().SingleAsync(x => x.UserId == target.Id);
+        var user = await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
+        Assert.Equal(expectedEnd, row.BannedUntil);
+        Assert.Equal(DateTimeKind.Utc, row.BannedUntil?.Kind);
+        Assert.Equal(new DateTimeOffset(expectedEnd), user.LockoutEnd);
     }
 
     [Theory]

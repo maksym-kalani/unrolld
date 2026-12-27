@@ -84,6 +84,11 @@ in
       Privileged ports can require additional host configuration. The module does not grant a bind capability.
     '';
 
+    timeZone = setting (types.nullOr types.str) null ''
+      IANA time zone identifier for Unrolld calendar rules. If null, Unrolld uses the system time zone.
+      A configured value sets `TZ` for the service only. An empty or invalid value stops startup.
+    '';
+
     jwtKeyFile = setting (types.nullOr runtimePath) null ''
       Absolute runtime file with the JWT signing key. If null, the module creates a
       signing key on the first start in `${stateDir}/secrets/jwt-key`.
@@ -268,6 +273,9 @@ in
         ASPNETCORE_ENVIRONMENT = "Production";
         HOME = dataDir;
         UNROLLD_CREDENTIALS_DIRECTORY = "%d";
+      }
+      // lib.optionalAttrs (cfg.timeZone != null) {
+        TZ = escapePercent cfg.timeZone;
       };
       serviceConfig = {
         User = "unrolld";

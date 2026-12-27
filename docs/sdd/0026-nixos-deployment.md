@@ -6,6 +6,7 @@
 - Default database revision: The user directed local PostgreSQL provisioning by default and kept the standard PostgreSQL data directory.
 - Signing key revision: The user directed first-start generation and default Unrolld state under `/var/lib/unrolld`.
 - Configuration revision: The user directed deployment defaults and a configurable listener port.
+- Instance time zone extension: See the approved [Instance time zone SDD](0029-instance-time-zone.md#configuration-and-validation).
 - PRD: [NixOS deployment](../prd/0017-nixos-deployment.md).
 - PRD source revision: Git blob `ce8a073a84e696dad85d65e35f82b6f638020776`.
 - Codebase inspected at: `d36a1e36e0c4771c85eea5f4758a748eea2171d2`.
@@ -84,6 +85,7 @@ The module sets the Production environment, service home, and runtime credential
 | `enable` | Boolean | `false` | Install and start the service when true. |
 | `package` | Package | Flake package for the host system | Set the Unrolld executable and its runtime. |
 | `port` | Integer from 1 to 65535 | `5000` | Set the default loopback listener port. An explicit `settings.Urls` takes precedence. Privileged ports can require additional host configuration. |
+| `timeZone` | Null or IANA time zone identifier | `null` | Set `TZ` for Unrolld only. If null, use the system time zone. The API rejects empty or invalid values. |
 | `jwtKeyFile` | Null or absolute runtime path string | `null` | Generate and retain a signing key when null. A supplied key must have at least 32 characters without `dev-key`. |
 | `database.createLocally` | Boolean | `true` | Use the managed local PostgreSQL database and role when Unrolld is enabled. Set to `false` for external mode. |
 | `database.connectionStringFile` | Null or absolute runtime path string | `null` | Read the complete PostgreSQL connection string. Required in external mode. Do not set it in local mode. |

@@ -22,6 +22,7 @@ let
     }).config;
   config = evaluate {
     port = 5080;
+    timeZone = "Europe/Paris";
     jwtKeyFile = "/run/secrets/jwt";
     database = {
       createLocally = false;
@@ -33,6 +34,7 @@ let
     };
   };
   local = evaluate { };
+  emptyTimeZone = evaluate { timeZone = ""; };
   explicitUrls = evaluate {
     port = 5080;
     settings.Urls = "http://127.0.0.1:5090";
@@ -60,6 +62,10 @@ assert lib.elem "Jwt__Key:/run/secrets/jwt"
 assert !(hasError "services.unrolld" config);
 assert local.services.postgresql.enable;
 assert !(hasError "services.unrolld" local);
+assert local.services.unrolld.timeZone == null;
+assert !(local.systemd.services.unrolld.environment ? TZ);
+assert config.systemd.services.unrolld.environment.TZ == "Europe/Paris";
+assert emptyTimeZone.systemd.services.unrolld.environment.TZ == "";
 assert local.services.unrolld.settings.Urls == "http://localhost:5000";
 assert explicitUrls.services.unrolld.settings.Urls == "http://127.0.0.1:5090";
 assert

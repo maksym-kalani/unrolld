@@ -9,7 +9,7 @@ builder.AddProductionConsoleLogging();
 
 builder.Services
     .AddData(builder.Configuration)
-    .AddBusiness(builder.Configuration)
+    .AddBusiness(builder.Configuration, Environment.GetEnvironmentVariable("TZ"))
     .AddJobs();
 
 builder.Services.AddJwtAuthentication(builder.Configuration, builder.Environment);
