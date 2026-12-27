@@ -1,6 +1,7 @@
 using Unrolld.Api.Extensions;
 using Unrolld.Business;
 using Unrolld.Data;
+using Unrolld.Jobs;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddRuntimeCredentials();
@@ -8,7 +9,8 @@ builder.AddProductionConsoleLogging();
 
 builder.Services
     .AddData(builder.Configuration)
-    .AddBusiness(builder.Configuration);
+    .AddBusiness(builder.Configuration)
+    .AddJobs();
 
 builder.Services.AddJwtAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddAuthorizationPolicies();

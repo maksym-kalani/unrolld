@@ -19,14 +19,15 @@ public sealed class MigrationTests : IntegrationTestBase
         var seed = await baseline.Users.AsNoTracking().SingleAsync();
         var roles = await baseline.Roles.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
         var migrations = (await baseline.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.Equal(20, migrations.Length);
-        Assert.EndsWith("_AddStoredFilesAndDropCoverImageUrl", migrations[^7], StringComparison.Ordinal);
-        Assert.EndsWith("_AddGameSystemLinks", migrations[^6], StringComparison.Ordinal);
-        Assert.EndsWith("_AddGameSystemTags", migrations[^5], StringComparison.Ordinal);
-        Assert.EndsWith("_AddUserProfileLinks", migrations[^4], StringComparison.Ordinal);
-        Assert.EndsWith("_AddUserFavoriteGameSystems", migrations[^3], StringComparison.Ordinal);
-        Assert.EndsWith("_RenameGameSystemReviewsToReviews", migrations[^2], StringComparison.Ordinal);
-        Assert.EndsWith("_RenameGameSystemsToGames", migrations[^1], StringComparison.Ordinal);
+        Assert.Equal(21, migrations.Length);
+        Assert.EndsWith("_AddStoredFilesAndDropCoverImageUrl", migrations[^8], StringComparison.Ordinal);
+        Assert.EndsWith("_AddGameSystemLinks", migrations[^7], StringComparison.Ordinal);
+        Assert.EndsWith("_AddGameSystemTags", migrations[^6], StringComparison.Ordinal);
+        Assert.EndsWith("_AddUserProfileLinks", migrations[^5], StringComparison.Ordinal);
+        Assert.EndsWith("_AddUserFavoriteGameSystems", migrations[^4], StringComparison.Ordinal);
+        Assert.EndsWith("_RenameGameSystemReviewsToReviews", migrations[^3], StringComparison.Ordinal);
+        Assert.EndsWith("_RenameGameSystemsToGames", migrations[^2], StringComparison.Ordinal);
+        Assert.EndsWith("_AddNotifications", migrations[^1], StringComparison.Ordinal);
         Assert.Empty(await baseline.Database.GetPendingMigrationsAsync());
         Assert.Equal(3, roles.Count);
         Assert.Single(await baseline.UserRoles.AsNoTracking().ToListAsync());
@@ -63,7 +64,7 @@ public sealed class EmptyDatabaseStartupTests : IntegrationTestBase
         Environment.PrepareDatabase = async db =>
         {
             Assert.Empty(await db.Database.GetAppliedMigrationsAsync());
-            Assert.Equal(20, (await db.Database.GetPendingMigrationsAsync()).Count());
+            Assert.Equal(21, (await db.Database.GetPendingMigrationsAsync()).Count());
             _verifiedEmpty = true;
         };
     }
@@ -81,12 +82,13 @@ public sealed class EmptyDatabaseStartupTests : IntegrationTestBase
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Unauthorized);
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(20, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(21, (await db.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.Single(await db.Users.AsNoTracking().ToListAsync());
         Assert.Equal(3, await db.Roles.CountAsync());
         Assert.Single(await db.UserRoles.AsNoTracking().ToListAsync());
         Assert.Empty(await db.Games.AsNoTracking().ToListAsync());
+        Assert.False(await db.Notifications.AnyAsync());
     }
 }
 
@@ -101,7 +103,7 @@ public sealed class ReviewUpgradeTests : IntegrationTestBase
         Environment.PrepareDatabase = async db =>
         {
             await db.GetService<IMigrator>().MigrateAsync("20261221202550_AddGameSystemSoftDelete");
-            Assert.Equal(8, (await db.Database.GetPendingMigrationsAsync()).Count());
+            Assert.Equal(9, (await db.Database.GetPendingMigrationsAsync()).Count());
             await using var priorCatalog = new CatalogWithCoverReferencesContext(
                 new DbContextOptionsBuilder<CatalogWithCoverReferencesContext>()
                     .UseNpgsql(db.Database.GetDbConnection()).Options);
@@ -150,7 +152,7 @@ public sealed class StoredFileUpgradeTests : IntegrationTestBase
         {
             await db.GetService<IMigrator>().MigrateAsync("20261221215322_AddGameSystemReviews");
             var pending = (await db.Database.GetPendingMigrationsAsync()).ToArray();
-            Assert.Equal(7, pending.Length);
+            Assert.Equal(8, pending.Length);
             Assert.EndsWith("_AddStoredFilesAndDropCoverImageUrl", pending[0], StringComparison.Ordinal);
             Assert.EndsWith("_AddGameSystemLinks", pending[1], StringComparison.Ordinal);
             Assert.EndsWith("_AddGameSystemTags", pending[2], StringComparison.Ordinal);
@@ -158,6 +160,7 @@ public sealed class StoredFileUpgradeTests : IntegrationTestBase
             Assert.EndsWith("_AddUserFavoriteGameSystems", pending[4], StringComparison.Ordinal);
             Assert.EndsWith("_RenameGameSystemReviewsToReviews", pending[5], StringComparison.Ordinal);
             Assert.EndsWith("_RenameGameSystemsToGames", pending[6], StringComparison.Ordinal);
+            Assert.EndsWith("_AddNotifications", pending[7], StringComparison.Ordinal);
             await using var priorCatalog = new CatalogWithCoverReferencesContext(
                 new DbContextOptionsBuilder<CatalogWithCoverReferencesContext>()
                     .UseNpgsql(db.Database.GetDbConnection()).Options);
@@ -219,13 +222,14 @@ public sealed class GameLinksUpgradeTests : IntegrationTestBase
         {
             await db.GetService<IMigrator>().MigrateAsync("20261223193519_AddStoredFilesAndDropCoverImageUrl");
             var pending = (await db.Database.GetPendingMigrationsAsync()).ToArray();
-            Assert.Equal(6, pending.Length);
+            Assert.Equal(7, pending.Length);
             Assert.EndsWith("_AddGameSystemLinks", pending[0], StringComparison.Ordinal);
             Assert.EndsWith("_AddGameSystemTags", pending[1], StringComparison.Ordinal);
             Assert.EndsWith("_AddUserProfileLinks", pending[2], StringComparison.Ordinal);
             Assert.EndsWith("_AddUserFavoriteGameSystems", pending[3], StringComparison.Ordinal);
             Assert.EndsWith("_RenameGameSystemReviewsToReviews", pending[4], StringComparison.Ordinal);
             Assert.EndsWith("_RenameGameSystemsToGames", pending[5], StringComparison.Ordinal);
+            Assert.EndsWith("_AddNotifications", pending[6], StringComparison.Ordinal);
             var user = await db.Users.AsNoTracking().SingleAsync();
             _authorId = user.Id;
             var createdAt = DateTime.UnixEpoch;
@@ -310,10 +314,11 @@ public sealed class ProfileFavoritesUpgradeTests : IntegrationTestBase
         {
             await db.GetService<IMigrator>().MigrateAsync("20261224155221_AddUserProfileLinks");
             var pending = (await db.Database.GetPendingMigrationsAsync()).ToArray();
-            Assert.Equal(3, pending.Length);
+            Assert.Equal(4, pending.Length);
             Assert.EndsWith("_AddUserFavoriteGameSystems", pending[0], StringComparison.Ordinal);
             Assert.EndsWith("_RenameGameSystemReviewsToReviews", pending[1], StringComparison.Ordinal);
             Assert.EndsWith("_RenameGameSystemsToGames", pending[2], StringComparison.Ordinal);
+            Assert.EndsWith("_AddNotifications", pending[3], StringComparison.Ordinal);
             var user = await db.Users.AsNoTracking().SingleAsync();
             await using var priorCatalog = new PriorGameCatalogContext(
                 new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(db.Database.GetDbConnection()).Options);
@@ -412,7 +417,7 @@ public sealed class UpgradeStartupTests : IntegrationTestBase
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Unauthorized);
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(20, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(21, (await db.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.Single(await db.Users.AsNoTracking().ToListAsync());
         Assert.Equal(3, await db.Roles.CountAsync());

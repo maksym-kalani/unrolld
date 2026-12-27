@@ -67,6 +67,10 @@ public static class StringConstants
     public const string FavoriteGameAlreadyAdded = "The game is already a favorite.";
     public const string FavoriteGameNotFound = "Favorite game not found.";
 
+    // Notifications
+    public const string InvalidNotificationContext = "The context fields must match the notification kind.";
+    public const string NotificationSelectionNotFound = "One or more notifications are not available.";
+
     // Stored files
     public const string AccountNotFound = "Account not found.";
     public const string StoredFileNotFound = "File not found.";

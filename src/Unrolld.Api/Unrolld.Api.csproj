@@ -20,6 +20,7 @@
     <ItemGroup>
       <ProjectReference Include="..\Unrolld.Business\Unrolld.Business.csproj" />
       <ProjectReference Include="..\Unrolld.Data\Unrolld.Data.csproj" />
+      <ProjectReference Include="..\Unrolld.Jobs\Unrolld.Jobs.csproj" />
     </ItemGroup>
 
 </Project>

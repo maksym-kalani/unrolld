@@ -41,7 +41,7 @@ Use isolated signing material and DataProtection keys. Do not change process-wid
 
 - Arrange: write application data through short-lived EF Core contexts; create accounts and roles through real Identity managers.
 - Authentication: call the real login endpoint. Use the issued bearer token on a separate client for each actor.
-- Act: send an HTTP request for application scenarios. Do not call controllers or business services directly.
+- Act: send an HTTP request for public application scenarios. Do not call controllers or business services directly for these scenarios. [SDD 0027](0027-notifications.md#requirements-coverage-and-verification) allows the internal notification creation operation to run in a production service scope.
 - Assert: check the HTTP result, then read committed state with a fresh `AsNoTracking` context. For denied writes, verify unchanged stored state.
 
 Use xUnit `Assert.*`, typed requests, and `Method_OnCondition_DoesThat` names.
