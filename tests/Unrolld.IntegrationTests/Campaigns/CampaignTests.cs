@@ -103,6 +103,16 @@ public sealed class CampaignTests : IntegrationTestBase
         using var anonymousCreate = await anonymous.PostAsync(Route, null);
         using var anonymousList = await anonymous.GetAsync(Route);
         using var anonymousHistory = await anonymous.GetAsync($"{Route}/{recurring.Id}/history");
+        using var anonymousSessions = await anonymous.GetAsync($"{Route}/{oneshot.Id}/sessions");
+        await HttpAssert.ProblemAsync(anonymousSessions, HttpStatusCode.Unauthorized);
+        var oneshotSessions = await ReadSessionsAsync(reader, oneshot.Id);
+        var initialSession = Assert.Single(oneshotSessions.Items);
+        Assert.NotEqual(Guid.Empty, initialSession.Id);
+        Assert.Null(initialSession.Date);
+        Assert.Null(initialSession.MasterUserId);
+        Assert.Equal("Planned", initialSession.Status);
+        Assert.Equal(0, (await ReadSessionsAsync(reader, oneshot.Id, "?status=Held")).TotalCount);
+        Assert.Empty((await ReadSessionsAsync(reader, recurring.Id)).Items);
         await HttpAssert.ProblemAsync(anonymousCreate, HttpStatusCode.Unauthorized);
         await HttpAssert.ProblemAsync(anonymousList, HttpStatusCode.Unauthorized);
         await HttpAssert.ProblemAsync(anonymousHistory, HttpStatusCode.Unauthorized);
@@ -130,6 +140,8 @@ public sealed class CampaignTests : IntegrationTestBase
             new() { Name = new string('x', 199) + "🚀", GameId = available, IsOneshot = true },
             new() { Name = "Missing mode", GameId = available },
             new() { Name = "Missing game", IsOneshot = false },
+            new() { Name = "Early session", GameId = available, IsOneshot = true, OneshotSessionDate = StartDate.AddDays(-1) },
+            new() { Name = "Recurring date", GameId = available, IsOneshot = false, OneshotSessionDate = StartDate },
         ];
         foreach (var request in invalid)
         {
@@ -147,6 +159,36 @@ public sealed class CampaignTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         Assert.False(await db.Campaigns.AnyAsync());
         Assert.False(await db.CampaignParticipants.AnyAsync());
+        Assert.False(await db.CampaignSessions.AnyAsync());
+    }
+
+    [Fact]
+    public async Task Create_OnDatedOneshotAndSessionSaveFailure_CommitsOnlyTheSuccessfulCampaignAndSession()
+    {
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        var gameId = await AddGameAsync();
+        var created = await CreateAsync(owner, gameId, "Dated oneshot", true, StartDate);
+        _save.BeforeSave = context => context.ChangeTracker.Entries<CampaignSession>()
+            .Any(entry => entry.State == EntityState.Added)
+            ? throw new InvalidOperationException("Injected session save failure.") : Task.CompletedTask;
+
+        using var failed = await owner.PostAsJsonAsync(Route, new CreateCampaignRequest
+        {
+            Name = "Failed oneshot",
+            GameId = gameId,
+            IsOneshot = true,
+        });
+        await HttpAssert.ProblemAsync(failed, HttpStatusCode.InternalServerError);
+
+        var page = await ReadSessionsAsync(owner, created.Id);
+        var session = Assert.Single(page.Items);
+        Assert.Equal(StartDate, session.Date);
+        Assert.Equal(created.CreatorUserId, session.MasterUserId);
+        Assert.Equal("Planned", session.Status);
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(created.Id, await db.Campaigns.Select(item => item.Id).SingleAsync());
+        Assert.Equal(session.Id, await db.CampaignSessions.Select(item => item.Id).SingleAsync());
+        Assert.False(await db.Notifications.AnyAsync());
     }
 
     [Fact]
@@ -223,6 +265,7 @@ public sealed class CampaignTests : IntegrationTestBase
         using var admin = Environment.CreateBearerClient(await Environment.LoginAsync(administrator));
         var gameId = await AddGameAsync();
         var campaign = await CreateAsync(owner, gameId, "Campaign", false);
+        var sessionIds = await RecordSessionsAsync(campaign.Id, [StartDate, StartDate.AddDays(4)]);
         if (alreadyEnded)
         {
             await using var db = Environment.CreateDbContext();
@@ -277,6 +320,12 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Equal(StartDate.AddDays(alreadyEnded ? 1 : 3), completion.EffectiveOn);
         Assert.Equal(alreadyEnded ? _clock.Now.AddDays(-2).UtcDateTime : _clock.Now.UtcDateTime, completion.RecordedAt);
         Assert.Contains(history.Items, entry => entry.Kind == "CampaignCreated" && entry.ActorUserId == creator.Id);
+        var sessions = (await ReadSessionsAsync(admin, campaign.Id)).Items;
+        var past = Assert.Single(sessions, session => session.Id == sessionIds[0]);
+        Assert.Equal((StartDate, creator.Id, "Held"), (past.Date, past.MasterUserId, past.Status));
+        var future = Assert.Single(sessions, session => session.Id == sessionIds[1]);
+        Assert.Null(future.MasterUserId);
+        Assert.Equal("Planned", future.Status);
         await using var stored = Environment.CreateDbContext();
         Assert.False(await stored.Notifications.AnyAsync());
     }
@@ -672,6 +721,197 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Equal(CampaignStatus.Ongoing, await db.Campaigns.Select(item => item.Status).SingleAsync());
         Assert.False(await db.CampaignCompletions.AnyAsync());
         Assert.False(await db.Notifications.AnyAsync());
+    }
+
+    [Fact]
+    public async Task AssignSessionDate_OnAuthorizedFirstDateAndRepeat_KeepsTheIdAndNotifiesOnce()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        var next = await Environment.CreateActorAsync("User");
+        var moderator = await Environment.CreateActorAsync("Moderator");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        using var master = Environment.CreateBearerClient(await Environment.LoginAsync(next));
+        using var staff = Environment.CreateBearerClient(await Environment.LoginAsync(moderator));
+        using var anonymous = Environment.CreateClient();
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Undated oneshot", true);
+        await JoinAsync(campaign.Id, next.Id);
+        await JoinAsync(campaign.Id, moderator.Id);
+        using var transfer = await TransferMasterAsync(owner, campaign.Id, next.Id);
+        Assert.Equal(HttpStatusCode.NoContent, transfer.StatusCode);
+        var session = Assert.Single((await ReadSessionsAsync(owner, campaign.Id)).Items);
+        var path = $"{Route}/{campaign.Id}/sessions/{session.Id}/date";
+        _clock.Now = _clock.Now.AddDays(1);
+
+        using var unauthenticated = await AssignSessionDateAsync(anonymous, path, StartDate);
+        using var unauthorized = await AssignSessionDateAsync(staff, path, StartDate);
+        using var missing = await AssignSessionDateAsync(owner, $"{Route}/{campaign.Id}/sessions/{Guid.NewGuid()}/date", StartDate);
+        using var early = await AssignSessionDateAsync(owner, path, StartDate.AddDays(-1));
+        using var absent = await AssignSessionDateAsync(owner, path, null);
+        await HttpAssert.ProblemAsync(unauthenticated, HttpStatusCode.Unauthorized);
+        await HttpAssert.ProblemAsync(unauthorized, HttpStatusCode.Forbidden);
+        await HttpAssert.ProblemAsync(missing, HttpStatusCode.NotFound);
+        await HttpAssert.ProblemAsync(early, HttpStatusCode.BadRequest);
+        await HttpAssert.ProblemAsync(absent, HttpStatusCode.BadRequest);
+
+        foreach (var status in new[] { "Paused", "Ended" })
+        {
+            using var change = await UpdateStatusAsync(owner, campaign.Id, status);
+            Assert.Equal(HttpStatusCode.OK, change.StatusCode);
+            using var rejected = await AssignSessionDateAsync(owner, path, StartDate);
+            await HttpAssert.ProblemAsync(rejected, HttpStatusCode.Conflict);
+        }
+
+        using var reactivate = await UpdateStatusAsync(owner, campaign.Id, "Ongoing");
+        Assert.Equal(HttpStatusCode.OK, reactivate.StatusCode);
+        using var assigned = await AssignSessionDateAsync(master, path, StartDate);
+        Assert.Equal(HttpStatusCode.OK, assigned.StatusCode);
+        var dated = Assert.IsType<CampaignSessionResponse>(await assigned.Content.ReadFromJsonAsync<CampaignSessionResponse>());
+        Assert.Equal((session.Id, (DateOnly?)StartDate, next.Id, "Held"),
+            (dated.Id, dated.Date, dated.MasterUserId, dated.Status));
+        _save.BeforeSave = _ => throw new InvalidOperationException("Date repeats must not write.");
+        using var repeat = await AssignSessionDateAsync(owner, path, StartDate);
+        Assert.Equal(HttpStatusCode.OK, repeat.StatusCode);
+        var repeated = Assert.IsType<CampaignSessionResponse>(await repeat.Content.ReadFromJsonAsync<CampaignSessionResponse>());
+        Assert.Equal((dated.Id, dated.Status), (repeated.Id, repeated.Status));
+        using var changeDate = await AssignSessionDateAsync(owner, path, StartDate.AddDays(1));
+        await HttpAssert.ProblemAsync(changeDate, HttpStatusCode.Conflict);
+
+        var page = await ReadSessionsAsync(owner, campaign.Id, "?status=Held");
+        Assert.Equal(1, page.TotalCount);
+        Assert.Equal(session.Id, Assert.Single(page.Items).Id);
+        await using var db = Environment.CreateDbContext();
+        var notices = await db.Notifications.Where(item => item.Kind == NotificationKind.SessionDateChanged).ToListAsync();
+        Assert.Equal(new[] { creator.Id, moderator.Id }.Order(), notices.Select(item => item.RecipientId).Order());
+        Assert.All(notices, item => Assert.Equal((next.Id, campaign.Id, session.Id),
+            (item.ActorUserId, item.CampaignId, item.SessionId)));
+    }
+
+    [Fact]
+    public async Task AssignSessionDate_OnLateNotificationFailure_RollsBackTheDateAndNotifications()
+    {
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Date rollback", true);
+        var session = Assert.Single((await ReadSessionsAsync(owner, campaign.Id)).Items);
+        await JoinAsync(campaign.Id, (await Environment.CreateActorAsync("User")).Id);
+        await JoinAsync(campaign.Id, (await Environment.CreateActorAsync("User")).Id);
+        var attempts = 0;
+        _save.BeforeSave = context => context.ChangeTracker.Entries<Notification>().Any(entry =>
+            entry.State == EntityState.Added && entry.Entity.Kind == NotificationKind.SessionDateChanged)
+            && ++attempts == 2 ? throw new InvalidOperationException("Injected notification failure.") : Task.CompletedTask;
+
+        using var failed = await AssignSessionDateAsync(owner, $"{Route}/{campaign.Id}/sessions/{session.Id}/date", StartDate);
+        await HttpAssert.ProblemAsync(failed, HttpStatusCode.InternalServerError);
+
+        Assert.Equal(2, attempts);
+        await using var db = Environment.CreateDbContext();
+        var unchanged = await db.CampaignSessions.SingleAsync();
+        Assert.Equal(session.Id, unchanged.Id);
+        Assert.Null(unchanged.Date);
+        Assert.False(await db.Notifications.AnyAsync());
+    }
+
+    [Fact]
+    public async Task QuerySessions_OnLifecycleAndDateBoundaries_FiltersAndPagesByComputedStatus()
+    {
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Recurring sessions", false);
+        await JoinAsync(campaign.Id, (await Environment.CreateActorAsync("User")).Id);
+        var initialInstant = _clock.Now;
+        var rolledBack = Assert.Single(await RecordSessionsAsync(campaign.Id, [StartDate], commit: false));
+        var ids = await RecordSessionsAsync(campaign.Id, Enumerable.Range(0, 15).Select(StartDate.AddDays));
+        await using (var db = Environment.CreateDbContext())
+        {
+            var notHeld = await db.CampaignSessions.Where(item => item.Id == ids[11] || item.Id == ids[14]).ToListAsync();
+            foreach (var session in notHeld)
+                session.IsNotHeld = true;
+            await db.SaveChangesAsync();
+        }
+
+        (int Day, string Status, int HeldTotal)[] changes =
+        [
+            (1, "Paused", 1), (3, "Ongoing", 2), (4, "Paused", 3), (5, "Ended", 4),
+            (7, "Ongoing", 4), (8, "Ended", 5), (10, "Ongoing", 6),
+        ];
+        foreach (var (day, status, heldTotal) in changes)
+        {
+            _clock.Now = initialInstant.AddDays(day);
+            using var result = await UpdateStatusAsync(owner, campaign.Id, status);
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            Assert.Equal(heldTotal, (await ReadSessionsAsync(owner, campaign.Id, "?status=Held&pageSize=1")).TotalCount);
+        }
+
+        _clock.Now = initialInstant.AddDays(12);
+        var all = await ReadSessionsAsync(owner, campaign.Id);
+        Assert.Equal(ids.Length, all.TotalCount);
+        Assert.DoesNotContain(all.Items, item => item.Id == rolledBack);
+        Assert.Equal(ids.Reverse(), all.Items.Select(item => item.Id));
+        (string Status, int[] Days)[] expected =
+        [
+            ("Held", [10, 8, 7, 4, 3, 1, 0]),
+            ("Planned", [13, 12]),
+            ("Cancelled", [14, 11, 9, 6, 5, 2]),
+        ];
+        foreach (var (status, days) in expected)
+        {
+            var expectedIds = days.Select(day => ids[day]).ToArray();
+            Assert.Equal(expectedIds, all.Items.Where(item => item.Status == status).Select(item => item.Id));
+            var filtered = await ReadSessionsAsync(owner, campaign.Id, $"?status={status}");
+            Assert.Equal(expectedIds.Length, filtered.TotalCount);
+            Assert.Equal(expectedIds, filtered.Items.Select(item => item.Id));
+            Assert.All(filtered.Items, item => Assert.Equal(status, item.Status));
+        }
+
+        var last = await ReadSessionsAsync(owner, campaign.Id, "?status=Held&page=4&pageSize=2");
+        Assert.Equal((4, 2, 7, 4, false), (last.Page, last.PageSize, last.TotalCount, last.TotalPages, last.HasNextPage));
+        Assert.Equal(ids[0], Assert.Single(last.Items).Id);
+        var beyond = await ReadSessionsAsync(owner, campaign.Id, "?status=Held&page=5&pageSize=2");
+        Assert.Empty(beyond.Items);
+        Assert.Equal(last.TotalCount, beyond.TotalCount);
+
+        using var invalid = await owner.GetAsync($"{Route}/{campaign.Id}/sessions?status=Unknown");
+        await HttpAssert.ProblemAsync(invalid, HttpStatusCode.BadRequest);
+        using var response = await owner.GetAsync($"{Route}/{campaign.Id}/sessions?pageSize=1");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.False(json.RootElement.TryGetProperty("heldCount", out _));
+
+        _clock.Now = initialInstant.AddDays(13);
+        var nextDay = await ReadSessionsAsync(owner, campaign.Id, "?status=Held&pageSize=1");
+        Assert.Equal(8, nextDay.TotalCount);
+        Assert.Equal(ids[12], Assert.Single(nextDay.Items).Id);
+        await using var stored = Environment.CreateDbContext();
+        var markers = await stored.CampaignSessions.Where(item => item.IsNotHeld).Select(item => item.Id).ToListAsync();
+        Assert.Equal(new[] { ids[11], ids[14] }.Order(), markers.Order());
+        Assert.False(await stored.Notifications.AnyAsync(item => item.Kind == NotificationKind.SessionCancelled
+            || item.Kind == NotificationKind.SessionDateChanged));
+    }
+
+    [Fact]
+    public async Task QuerySessions_OnSameDayTransfers_UsesTheLastAssignmentAndPreservesEarlierAttribution()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        var first = await Environment.CreateActorAsync("User");
+        var second = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Master attribution", false);
+        await JoinAsync(campaign.Id, first.Id);
+        await JoinAsync(campaign.Id, second.Id);
+        await RecordSessionsAsync(campaign.Id, [StartDate, StartDate.AddDays(1), StartDate.AddDays(3)]);
+        _clock.Now = _clock.Now.AddDays(1);
+
+        using var firstTransfer = await TransferMasterAsync(owner, campaign.Id, first.Id);
+        using var secondTransfer = await TransferMasterAsync(owner, campaign.Id, second.Id);
+        Assert.Equal(HttpStatusCode.NoContent, firstTransfer.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, secondTransfer.StatusCode);
+        var before = await ReadSessionsAsync(owner, campaign.Id);
+        Assert.Equal(new[] { second.Id, second.Id, creator.Id }, before.Items.Select(item => item.MasterUserId));
+
+        _clock.Now = _clock.Now.AddDays(1);
+        using var laterTransfer = await TransferMasterAsync(owner, campaign.Id, creator.Id);
+        Assert.Equal(HttpStatusCode.NoContent, laterTransfer.StatusCode);
+        var after = await ReadSessionsAsync(owner, campaign.Id);
+        Assert.Equal(before.Items.Select(item => item.Id), after.Items.Select(item => item.Id));
+        Assert.Equal(new[] { creator.Id, second.Id, creator.Id }, after.Items.Select(item => item.MasterUserId));
     }
 
     [Fact]
@@ -1513,15 +1753,43 @@ public sealed class CampaignTests : IntegrationTestBase
         return game.Id;
     }
 
-    private static async Task<CampaignResponse> CreateAsync(HttpClient client, Guid gameId, string name, bool isOneshot)
+    private static async Task<CampaignResponse> CreateAsync(HttpClient client, Guid gameId, string name, bool isOneshot,
+        DateOnly? oneshotSessionDate = null)
     {
         using var response = await client.PostAsJsonAsync(Route,
-            new CreateCampaignRequest { Name = name, GameId = gameId, IsOneshot = isOneshot });
+            new CreateCampaignRequest { Name = name, GameId = gameId, IsOneshot = isOneshot, OneshotSessionDate = oneshotSessionDate });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var campaign = await response.Content.ReadFromJsonAsync<CampaignResponse>();
         Assert.NotNull(campaign);
         Assert.Equal($"{Route}?id={campaign.Id}", response.Headers.Location?.PathAndQuery);
         return campaign;
+    }
+
+    private static Task<HttpResponseMessage> AssignSessionDateAsync(HttpClient actor, string path, DateOnly? date) =>
+        actor.PutAsJsonAsync(path, new AssignCampaignSessionDateRequest { Date = date });
+
+    private static async Task<PagedResponse<CampaignSessionResponse>> ReadSessionsAsync(HttpClient client, Guid id,
+        string query = "")
+    {
+        using var response = await client.GetAsync($"{Route}/{id}/sessions{query}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        return Assert.IsType<PagedResponse<CampaignSessionResponse>>(
+            await response.Content.ReadFromJsonAsync<PagedResponse<CampaignSessionResponse>>());
+    }
+
+    private async Task<Guid[]> RecordSessionsAsync(Guid campaignId, IEnumerable<DateOnly> dates, bool commit = true)
+    {
+        await using var scope = Environment.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var campaigns = scope.ServiceProvider.GetRequiredService<ICampaignService>();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var ids = new List<Guid>();
+        foreach (var date in dates)
+            ids.Add(await campaigns.RecordSessionAsync(campaignId, date, transaction, CancellationToken.None));
+        if (commit)
+            await transaction.CommitAsync();
+        return [.. ids];
     }
 
     private static async Task<PagedResponse<CampaignHistoryItem>> ReadHistoryAsync(HttpClient client, Guid id,

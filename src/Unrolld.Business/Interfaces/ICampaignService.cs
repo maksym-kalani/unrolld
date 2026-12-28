@@ -5,11 +5,14 @@ using Unrolld.Business.Models.StoredFiles;
 
 namespace Unrolld.Business.Interfaces;
 
-/// <summary>Manages campaign status, participation, master assignments, invitations, and characters.</summary>
+/// <summary>Manages campaigns, participation, invitations, characters, and sessions.</summary>
 public interface ICampaignService
 {
-    /// <summary>Creates a campaign with the caller as its only participant and master.</summary>
-    /// <param name="request">The name, game ID, and mode.</param>
+    /// <summary>
+    /// Creates a campaign with the caller as its first master and participant.
+    /// Creates the initial session for a oneshot.
+    /// </summary>
+    /// <param name="request">The name, game ID, mode, and optional oneshot session date.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>The new campaign's current state and active user IDs.</returns>
     Task<CampaignResponse> CreateAsync(CreateCampaignRequest request, CancellationToken ct = default);
@@ -131,6 +134,32 @@ public interface ICampaignService
     /// <param name="characterId">The character ID.</param>
     /// <param name="ct">The cancellation token for the write.</param>
     Task RemoveCharacterPictureAsync(Guid id, Guid characterId, CancellationToken ct = default);
+
+    /// <summary>Records a recurring session without committing the caller's transaction.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="occurrenceDate">The occurrence date in the instance calendar.</param>
+    /// <param name="transaction">The current transaction on the shared database context.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The new session ID.</returns>
+    Task<Guid> RecordSessionAsync(Guid id, DateOnly occurrenceDate, IDbContextTransaction transaction,
+        CancellationToken ct);
+
+    /// <summary>Assigns a first oneshot date or returns a matching assignment.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="sessionId">The session ID.</param>
+    /// <param name="request">The requested session date.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The dated session with its status and master attribution.</returns>
+    Task<CampaignSessionResponse> AssignSessionDateAsync(Guid id, Guid sessionId,
+        AssignCampaignSessionDateRequest request, CancellationToken ct = default);
+
+    /// <summary>Lists recorded sessions with an optional status filter.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="request">The page selection and optional computed status.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The selected session page and the total number of matches.</returns>
+    Task<PagedResponse<CampaignSessionResponse>> QuerySessionsAsync(Guid id, CampaignSessionQueryRequest request,
+        CancellationToken ct = default);
 
     /// <summary>Lists current campaigns that match the filters.</summary>
     /// <param name="request">The filters, sort order, and page selection.</param>

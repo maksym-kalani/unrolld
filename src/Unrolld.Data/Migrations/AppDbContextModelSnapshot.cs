@@ -505,6 +505,28 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("CampaignParticipationPeriods");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CampaignId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsNotHeld")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CampaignId", "Date");
+
+                    b.ToTable("CampaignSessions");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.Game", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1196,6 +1218,15 @@ namespace Unrolld.Data.Migrations
                         .WithMany()
                         .HasForeignKey("StartedByUserId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignSession", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.Campaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
