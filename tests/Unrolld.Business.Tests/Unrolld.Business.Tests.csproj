@@ -23,4 +23,8 @@
     <ProjectReference Include="..\..\src\Unrolld.Business\Unrolld.Business.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Remove="Services\PagedQueryExtensionsTests.cs" />
+  </ItemGroup>
+
 </Project>

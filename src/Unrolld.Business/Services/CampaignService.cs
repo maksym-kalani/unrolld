@@ -1,15 +1,14 @@
-using System.Data;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
+using Unrolld.Business.Extensions;
 using Unrolld.Business.Helpers;
 using Unrolld.Business.Interfaces;
 using Unrolld.Business.Mappers;
 using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Common;
 using Unrolld.Data;
-using Unrolld.Data.Configurations;
 using Unrolld.Data.Entities;
 
 namespace Unrolld.Business.Services;
@@ -68,7 +67,14 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                         UserId = creatorId,
                         Periods =
                         {
-                            new CampaignParticipationPeriod { Id = Guid.NewGuid(), StartedOn = date, StartedAt = now },
+                            new CampaignParticipationPeriod
+                            {
+                                Id = Guid.NewGuid(),
+                                StartedOn = date,
+                                StartedAt = now,
+                                StartedByUserId = creatorId,
+                                StartCause = CampaignHistoryCause.CampaignCreation,
+                            },
                         },
                     },
                 },
@@ -80,13 +86,25 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                         UserId = creatorId,
                         StartedOn = date,
                         StartedAt = now,
+                        StartedByUserId = creatorId,
+                        StartCause = CampaignHistoryCause.CampaignCreation,
                     },
                 },
             };
             context.Campaigns.Add(campaign);
+            context.CampaignLifecycleChanges.Add(new CampaignLifecycleChange
+            {
+                Id = Guid.NewGuid(),
+                CampaignId = campaign.Id,
+                ActorUserId = creatorId,
+                Kind = CampaignLifecycleChangeKind.Created,
+                EffectiveOn = date,
+                RecordedAt = now,
+                NewIsOneshot = campaign.IsOneshot,
+            });
             await context.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
-            return campaign.ToResponse();
+            return campaign.ToResponse(creatorId, [creatorId]);
         }
 
         throw new ConflictException(StringConstants.AccountChangedConcurrently);
@@ -96,7 +114,9 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     public async Task<PagedResponse<CampaignResponse>> QueryAsync(CampaignQueryRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
-        var query = context.Campaigns.AsNoTracking();
+        var query = context.Campaigns.AsNoTracking().AsSingleQuery();
+        if (request.Id is { } id)
+            query = query.Where(campaign => campaign.Id == id);
         if (PostgresLikePattern.ForLiteralSubstring(request.Name) is { } pattern)
             query = query.Where(campaign => EF.Functions.ILike(campaign.Name, pattern, PostgresLikePattern.EscapeCharacter));
         if (request.GameId is { } gameId)
@@ -107,27 +127,28 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             query = query.Where(campaign => campaign.Participants.Any(participant =>
                 participant.UserId == request.MemberUserId && participant.Periods.Any(period => period.EndedAt == null)));
 
-        return await query.ToPagedResponseAsync(request, SortMap, campaign => campaign.ToResponse(), ct);
+        return await query.ToPagedResponseAsync(request, SortMap, campaign => new CampaignCurrentRow
+        {
+            Campaign = campaign,
+            MasterUserId = campaign.MasterAssignments.Where(assignment => assignment.EndedAt == null)
+                .Select(assignment => assignment.UserId).SingleOrDefault(),
+            UserIds = campaign.Participants.Where(participant => participant.Periods.Any(period => period.EndedAt == null))
+                .OrderBy(participant => participant.Id).Select(participant => participant.UserId).ToList(),
+        }, result => result.Campaign.ToResponse(result.MasterUserId, result.UserIds), ct);
     }
 
     /// <inheritdoc />
-    public async Task<CampaignDetailResponse?> GetByIdAsync(Guid id, CancellationToken ct = default)
+    public async Task<PagedResponse<CampaignHistoryItem>?> GetHistoryAsync(Guid id, CampaignHistoryQueryRequest request,
+        CancellationToken ct = default)
     {
-        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var games = context.Games.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]);
-        var result = await context.Campaigns.AsNoTracking()
-            .Include(campaign => campaign.Participants).ThenInclude(participant => participant.Periods)
-            .Include(campaign => campaign.MasterAssignments)
-            .Include(campaign => campaign.Completions)
-            .AsSplitQuery()
-            .Where(campaign => campaign.Id == id)
-            .Select(campaign => new
-            {
-                Campaign = campaign,
-                IsGameAvailable = games.Any(game => game.Id == campaign.GameId && game.DeletedAt == null),
-            })
-            .SingleOrDefaultAsync(ct);
-        await transaction.CommitAsync(ct);
-        return result?.Campaign.ToDetailResponse(result.IsGameAvailable);
+        RequestValidationHelper.Validate(request);
+        var page = new PagedRequest { Page = request.Page, PageSize = request.PageSize };
+        var result = await CampaignHistoryQuery.ForCampaign(context, id)
+            .ToPagedResponseAsync(page, query => query.OrderByDescending(item => item.EffectiveOn)
+                .ThenByDescending(item => item.RecordedAt).ThenBy(item => item.Source).ThenBy(item => item.SourceId)
+                .ThenBy(item => item.IsEnd), item => item, item => item.ToResponse(), ct);
+        return result.TotalCount > 0 || await context.Campaigns.AnyAsync(campaign => campaign.Id == id, ct)
+            ? result
+            : null;
     }
 }

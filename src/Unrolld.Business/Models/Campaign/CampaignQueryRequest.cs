@@ -6,6 +6,8 @@ namespace Unrolld.Business.Models.Campaign;
 
 public sealed class CampaignQueryRequest : PagedRequest
 {
+    public Guid? Id { get; set; }
+
     [NoNullByte]
     public string? Name { get; set; }
 

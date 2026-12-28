@@ -603,8 +603,15 @@ public sealed class UsersServiceTests
         {
             Id = Guid.NewGuid(),
             Status = state == "ended" ? CampaignStatus.Ended : CampaignStatus.Ongoing,
-            Participants = { new CampaignParticipant { UserId = user.Id, Periods = { new CampaignParticipationPeriod() } } },
-            MasterAssignments = { new CampaignMasterAssignment { UserId = user.Id } },
+            Participants =
+            {
+                new CampaignParticipant
+                {
+                    UserId = user.Id,
+                    Periods = { new CampaignParticipationPeriod { StartedByUserId = user.Id } },
+                },
+            },
+            MasterAssignments = { new CampaignMasterAssignment { UserId = user.Id, StartedByUserId = user.Id } },
         };
         var campaignRows = new MockQuery<Campaign>(state == "empty" ? [] : [campaign]);
         context.Set<Campaign>().Returns(campaignRows.Rows);
@@ -635,12 +642,17 @@ public sealed class UsersServiceTests
             var period = Assert.Single(Assert.Single(campaign.Participants).Periods);
             Assert.Equal(new DateOnly(2025, 1, 2), period.EndedOn);
             Assert.Equal(now.UtcDateTime, period.EndedAt);
+            Assert.Equal("actor", period.EndedByUserId);
+            Assert.Equal(CampaignHistoryCause.AccountDeletion, period.EndCause);
+            Assert.Equal("actor", Assert.Single(campaign.MasterAssignments).EndedByUserId);
             Assert.Equal(CampaignStatus.Ended, campaign.Status);
         }
         if (state == "ongoing")
         {
             Assert.NotNull(added);
             Assert.Equal((campaign.Id, "actor", new DateOnly(2025, 1, 2)), (added.CampaignId, added.ActorUserId, added.CompletedOn));
+            Assert.Equal(CampaignStatus.Ongoing, added.PreviousStatus);
+            Assert.Equal(CampaignHistoryCause.LastParticipantAccountDeletion, added.Cause);
         }
         else
             Assert.Null(added);

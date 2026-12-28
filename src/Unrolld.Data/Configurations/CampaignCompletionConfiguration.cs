@@ -9,6 +9,8 @@ public sealed class CampaignCompletionConfiguration : IEntityTypeConfiguration<C
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<CampaignCompletion> builder)
     {
+        builder.Property(completion => completion.PreviousStatus).HasConversion<string>().HasMaxLength(7);
+        builder.Property(completion => completion.Cause).HasConversion<string>().HasMaxLength(32);
         builder.HasOne<Campaign>().WithMany(campaign => campaign.Completions)
             .HasForeignKey(completion => completion.CampaignId);
         builder.HasOne<User>().WithMany().HasForeignKey(completion => completion.ActorUserId)

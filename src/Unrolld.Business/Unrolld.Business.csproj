@@ -14,6 +14,15 @@
     <InternalsVisibleTo Include="Unrolld.Business.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Remove="Models\Campaign\CampaignParticipationPeriodResponse.cs" />
+    <Compile Remove="Models\Campaign\CampaignDetailResponse.cs" />
+    <Compile Remove="Models\Campaign\CampaignMasterAssignmentResponse.cs" />
+    <Compile Remove="Services\PagedQueryExtensions.cs" />
+    <Compile Remove="Models\Campaign\CampaignCompletionResponse.cs" />
+    <Compile Remove="Models\Campaign\CampaignParticipantResponse.cs" />
+  </ItemGroup>
+
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

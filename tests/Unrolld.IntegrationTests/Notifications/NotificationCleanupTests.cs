@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Notifications;
 using Unrolld.Data.Entities;
@@ -39,8 +40,21 @@ public sealed class NotificationCleanupTests : IntegrationTestBase
         var unseen = NewNotification(owner.Id, null);
         await using var db = Environment.CreateDbContext();
         db.Notifications.AddRange(expired, recent, unseen);
+        var game = new Game { Id = Guid.NewGuid(), Name = "Catalog game", CreatedAt = now };
+        db.Games.Add(game);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
+        using var created = await client.PostAsJsonAsync("/api/campaigns", new CreateCampaignRequest
+        {
+            Name = "Campaign",
+            GameId = game.Id,
+            IsOneshot = false,
+        });
+        created.EnsureSuccessStatusCode();
+        var campaign = await created.Content.ReadFromJsonAsync<CampaignResponse>();
+        Assert.NotNull(campaign);
+        var historyRoute = $"/api/campaigns/{campaign.Id}/history";
+        var historyBefore = await client.GetStringAsync(historyRoute);
 
         // Act & Assert
         try
@@ -75,6 +89,7 @@ public sealed class NotificationCleanupTests : IntegrationTestBase
         Assert.Equal(2, _probe.Contexts.Distinct().Count());
         Assert.False(await db.Notifications.AnyAsync(item => item.Id == expired.Id));
         Assert.Equal(2, await db.Notifications.CountAsync());
+        Assert.Equal(historyBefore, await client.GetStringAsync(historyRoute));
 
         await Environment.RestartAsync();
         Assert.True(nextDelay.IsDisposed);
