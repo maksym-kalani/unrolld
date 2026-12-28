@@ -56,6 +56,35 @@ public sealed class CampaignsController(ICampaignService service) : ControllerBa
     public async Task<ActionResult<PagedResponse<CampaignResponse>>> Query(
         [FromQuery] CampaignQueryRequest request, CancellationToken ct) => await service.QueryAsync(request, ct);
 
+    [HttpGet("{id:guid}/characters")]
+    public async Task<ActionResult<PagedResponse<CampaignCharacterResponse>>> QueryCharacters(Guid id,
+        [FromQuery] CampaignCharacterQueryRequest request, CancellationToken ct) =>
+        await service.QueryCharactersAsync(id, request, ct);
+
+    [HttpGet("{id:guid}/characters/{characterId:guid}")]
+    public async Task<ActionResult<CampaignCharacterResponse>> GetCharacter(Guid id, Guid characterId,
+        CancellationToken ct) => await service.GetCharacterAsync(id, characterId, ct);
+
+    [HttpPost("{id:guid}/characters")]
+    public async Task<ActionResult<CampaignCharacterResponse>> CreateCharacter(Guid id, CreateCampaignCharacterRequest request,
+        CancellationToken ct)
+    {
+        var created = await service.CreateCharacterAsync(id, request, ct);
+        return CreatedAtAction(nameof(GetCharacter), new { id, characterId = created.Id }, created);
+    }
+
+    [HttpPut("{id:guid}/characters/{characterId:guid}")]
+    public async Task<ActionResult<CampaignCharacterResponse>> UpdateCharacter(Guid id, Guid characterId,
+        UpdateCampaignCharacterRequest request, CancellationToken ct) =>
+        await service.UpdateCharacterAsync(id, characterId, request, ct);
+
+    [HttpDelete("{id:guid}/characters/{characterId:guid}")]
+    public async Task<IActionResult> DeleteCharacter(Guid id, Guid characterId, CancellationToken ct)
+    {
+        await service.DeleteCharacterAsync(id, characterId, ct);
+        return NoContent();
+    }
+
     [HttpGet("{id:guid}/history")]
     public async Task<ActionResult<PagedResponse<CampaignHistoryItem>>> GetHistory(Guid id,
         [FromQuery] CampaignHistoryQueryRequest request, CancellationToken ct)

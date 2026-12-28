@@ -77,6 +77,7 @@ public static class StringConstants
 
     // Campaign participation
     public const string CampaignNotFound = "Campaign not found.";
+    public const string CampaignCharacterNotFound = "Campaign character not found.";
     public const string CampaignParticipantNotFound = "Active participant not found.";
     public const string CampaignEnded = "The campaign has ended.";
     public const string CampaignStatusUnchanged = "The campaign already has the requested status.";

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +12,7 @@ using Unrolld.Business.Interfaces;
 using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Notifications;
+using Unrolld.Business.Models.StoredFiles;
 using Unrolld.Data;
 using Unrolld.Data.Entities;
 using Xunit;
@@ -1171,6 +1173,284 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Equal(CampaignInvitationDecision.Declined, retained.Decision);
         Assert.False(await db.CampaignParticipants.AnyAsync(item => item.UserId == member.Id));
         Assert.False(await db.Notifications.AnyAsync(item => item.Kind == NotificationKind.InvitationAccepted));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Characters_OnStateChanges_RetainsIndependentPeriodsAndPagesSavedCharacters(bool isOneshot)
+    {
+        var member = await Environment.CreateActorAsync("User");
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        using var participant = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        using var reader = await Environment.CreateAuthenticatedClientAsync("User");
+        using var anonymous = Environment.CreateClient();
+        var game = await AddGameAsync();
+        var campaign = await CreateAsync(owner, game, "Characters", isOneshot);
+        var other = await CreateAsync(owner, game, "Other campaign", isOneshot);
+        await JoinAsync(campaign.Id, member.Id);
+        var path = $"{Route}/{campaign.Id}/characters";
+        var started = _clock.Now.UtcDateTime;
+        var first = await CreateCharacterAsync(participant, path, "Amber");
+        var second = await CreateCharacterAsync(participant, path, "Briar", false);
+        var activeToo = await CreateCharacterAsync(participant, path, "Cedar");
+        Assert.Equal((member.Id, true, null), (first.UserId, first.IsActive, first.PictureId));
+        Assert.False(second.IsActive);
+        Assert.True(activeToo.IsActive);
+        using var empty = await reader.GetAsync($"{Route}/{other.Id}/characters");
+        Assert.Equal(0, (await empty.Content.ReadFromJsonAsync<PagedResponse<CampaignCharacterResponse>>())!.TotalCount);
+        using var wrongCampaign = await reader.GetAsync($"{Route}/{other.Id}/characters/{first.Id}");
+        await HttpAssert.ProblemAsync(wrongCampaign, HttpStatusCode.NotFound);
+        using var denied = await anonymous.GetAsync($"{path}/{first.Id}");
+        await HttpAssert.ProblemAsync(denied, HttpStatusCode.Unauthorized);
+        using var deniedList = await anonymous.GetAsync(path);
+        await HttpAssert.ProblemAsync(deniedList, HttpStatusCode.Unauthorized);
+        var page = await reader.GetFromJsonAsync<PagedResponse<CampaignCharacterResponse>>($"{path}?page=2&pageSize=1");
+        Assert.Equal(3, page!.TotalCount);
+        Assert.Equal(second.Id, Assert.Single(page.Items).Id);
+
+        _clock.Now = _clock.Now.AddHours(4);
+        var ended = _clock.Now.UtcDateTime;
+        using var deactivate = await UpdateCharacterAsync(participant, $"{path}/{first.Id}", "Amber", false);
+        Assert.False((await deactivate.Content.ReadFromJsonAsync<CampaignCharacterResponse>())!.IsActive);
+        _clock.Now = _clock.Now.AddHours(1);
+        var restarted = _clock.Now.UtcDateTime;
+        using var activate = await UpdateCharacterAsync(participant, $"{path}/{first.Id}", "Amber", true);
+        Assert.True((await activate.Content.ReadFromJsonAsync<CampaignCharacterResponse>())!.IsActive);
+        _clock.Now = _clock.Now.AddHours(1);
+        var renamed = " " + new string('x', 196) + "🚀 ";
+        using var rename = await UpdateCharacterAsync(participant, $"{path}/{first.Id}", renamed, true);
+        Assert.Equal(renamed, (await rename.Content.ReadFromJsonAsync<CampaignCharacterResponse>())!.Name);
+
+        await using var db = Environment.CreateDbContext();
+        var periods = await db.CampaignCharacterActivityPeriods.AsNoTracking().Where(period => period.CharacterId == first.Id)
+            .OrderBy(period => period.StartedAt).ToListAsync();
+        Assert.Collection(periods,
+            period => Assert.Equal((StartDate, started, StartDate.AddDays(1), ended),
+                (period.StartedOn, period.StartedAt, period.EndedOn!.Value, period.EndedAt!.Value)),
+            period =>
+            {
+                Assert.Equal((StartDate.AddDays(1), restarted), (period.StartedOn, period.StartedAt));
+                Assert.Null(period.EndedOn);
+                Assert.Null(period.EndedAt);
+            });
+        Assert.False(await db.CampaignCharacterActivityPeriods.AnyAsync(period => period.CharacterId == second.Id));
+        Assert.Equal(started, await db.CampaignCharacterActivityPeriods.Where(period => period.CharacterId == activeToo.Id)
+            .Select(period => period.StartedAt).SingleAsync());
+        Assert.Equal(2, await db.CampaignParticipationPeriods.CountAsync(period => period.EndedAt == null
+            && db.CampaignParticipants.Any(row => row.Id == period.ParticipantId && row.CampaignId == campaign.Id)));
+        Assert.False(await db.Notifications.AnyAsync());
+    }
+
+    [Fact]
+    public async Task Characters_OnRoleStatusAndValidationChanges_EnforcesCurrentEligibility()
+    {
+        var member = await Environment.CreateActorAsync("User");
+        var creator = await Environment.CreateActorAsync("User");
+        var outsider = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        using var participant = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        using var otherParticipant = Environment.CreateBearerClient(await Environment.LoginAsync(outsider));
+        using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Character permissions", false);
+        await JoinAsync(campaign.Id, member.Id);
+        await JoinAsync(campaign.Id, outsider.Id);
+        var path = $"{Route}/{campaign.Id}/characters";
+        using var masterCreate = await owner.PostAsJsonAsync(path, new { name = "Master character" });
+        await HttpAssert.ProblemAsync(masterCreate, HttpStatusCode.Forbidden);
+        using var staffCreate = await staff.PostAsJsonAsync(path, new { name = "Staff character" });
+        await HttpAssert.ProblemAsync(staffCreate, HttpStatusCode.Forbidden);
+        foreach (var name in new[] { " \t", "a\0b", new string('x', 199) + "🚀" })
+        {
+            using var invalid = await participant.PostAsJsonAsync(path, new { name });
+            await HttpAssert.ProblemAsync(invalid, HttpStatusCode.BadRequest);
+        }
+        var character = await CreateCharacterAsync(participant, path, "First");
+        var item = $"{path}/{character.Id}";
+        using var wrongOwner = await UpdateCharacterAsync(otherParticipant, item, "Not mine", false);
+        await HttpAssert.ProblemAsync(wrongOwner, HttpStatusCode.Forbidden);
+        using var missingName = await participant.PutAsJsonAsync(item, new { isActive = false });
+        await HttpAssert.ProblemAsync(missingName, HttpStatusCode.BadRequest);
+        using var missingState = await participant.PutAsJsonAsync(item, new { name = "Without state" });
+        await HttpAssert.ProblemAsync(missingState, HttpStatusCode.BadRequest);
+        Assert.Equal("First", (await participant.GetFromJsonAsync<CampaignCharacterResponse>(item))!.Name);
+
+        using var transfer = await TransferMasterAsync(owner, campaign.Id, member.Id);
+        Assert.Equal(HttpStatusCode.NoContent, transfer.StatusCode);
+        using var masterDelete = await participant.DeleteAsync(item);
+        await HttpAssert.ProblemAsync(masterDelete, HttpStatusCode.Forbidden);
+        Assert.True((await staff.GetFromJsonAsync<CampaignCharacterResponse>(item))!.IsActive);
+        using var restoreMaster = await TransferMasterAsync(participant, campaign.Id, creator.Id);
+        Assert.Equal(HttpStatusCode.NoContent, restoreMaster.StatusCode);
+        using var pause = await UpdateStatusAsync(owner, campaign.Id, "Paused");
+        Assert.Equal(HttpStatusCode.OK, pause.StatusCode);
+        using var paused = await UpdateCharacterAsync(participant, item, "Renamed", false);
+        Assert.Equal(HttpStatusCode.OK, paused.StatusCode);
+        using var end = await UpdateStatusAsync(owner, campaign.Id, "Ended");
+        Assert.Equal(HttpStatusCode.OK, end.StatusCode);
+        using var blocked = await UpdateCharacterAsync(participant, item, "Blocked", true);
+        await HttpAssert.ProblemAsync(blocked, HttpStatusCode.Conflict);
+        Assert.False((await staff.GetFromJsonAsync<CampaignCharacterResponse>(item))!.IsActive);
+        using var reactivate = await UpdateStatusAsync(owner, campaign.Id, "Ongoing");
+        Assert.Equal(HttpStatusCode.OK, reactivate.StatusCode);
+        using var allowed = await UpdateCharacterAsync(participant, item, "Allowed", true);
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(2, await db.CampaignCharacterActivityPeriods.CountAsync(period => period.CharacterId == character.Id));
+    }
+
+    [Theory]
+    [InlineData("leave")]
+    [InlineData("remove")]
+    [InlineData("delete")]
+    public async Task Characters_OnParticipationEnd_ClosesOpenPeriodsWithoutDeletingRecords(string operation)
+    {
+        var member = await Environment.CreateActorAsync("User");
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        using var participant = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Character departure", false);
+        await JoinAsync(campaign.Id, member.Id);
+        var path = $"{Route}/{campaign.Id}/characters";
+        var first = await CreateCharacterAsync(participant, path, "First");
+        var second = await CreateCharacterAsync(participant, path, "Second");
+        var inactive = await CreateCharacterAsync(participant, path, "Inactive", false);
+        _clock.Now = _clock.Now.AddHours(4);
+        if (operation == "leave")
+        {
+            _save.BeforeSave = db => db.ChangeTracker.Entries<Notification>().Any(entry =>
+                entry.State == EntityState.Added && entry.Entity.Kind == NotificationKind.CampaignParticipantLeft)
+                ? throw new InvalidOperationException("injected participation notification failure") : Task.CompletedTask;
+            using var failure = await participant.DeleteAsync($"{Route}/{campaign.Id}/participation");
+            await HttpAssert.ProblemAsync(failure, HttpStatusCode.InternalServerError);
+            _save.BeforeSave = null;
+            await using var snapshot = Environment.CreateDbContext();
+            Assert.Equal(2, await snapshot.CampaignParticipationPeriods.CountAsync(period => period.EndedAt == null));
+            Assert.Equal(2, await snapshot.CampaignCharacterActivityPeriods.CountAsync(period => period.EndedAt == null));
+        }
+
+        using var response = operation switch
+        {
+            "leave" => await participant.DeleteAsync($"{Route}/{campaign.Id}/participation"),
+            "remove" => await owner.DeleteAsync($"{Route}/{campaign.Id}/participants/{member.Id}"),
+            _ => await admin.DeleteAsync($"/api/users/{member.Id}"),
+        };
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        using var read = await owner.GetAsync(path);
+        var saved = await read.Content.ReadFromJsonAsync<PagedResponse<CampaignCharacterResponse>>();
+        Assert.Equal(new[] { first.Id, second.Id, inactive.Id }.Order(), saved!.Items.Select(item => item.Id).Order());
+        Assert.All(saved.Items, item => Assert.False(item.IsActive));
+        await using var db = Environment.CreateDbContext();
+        var membership = await db.CampaignParticipationPeriods.AsNoTracking().SingleAsync(period => period.EndedAt != null);
+        var closed = await db.CampaignCharacterActivityPeriods.AsNoTracking().ToListAsync();
+        Assert.Equal(2, closed.Count);
+        Assert.All(closed, period => Assert.Equal((membership.EndedOn, membership.EndedAt), (period.EndedOn, period.EndedAt)));
+        if (operation == "leave")
+        {
+            using var rejected = await UpdateCharacterAsync(participant, $"{path}/{first.Id}", "First", true);
+            await HttpAssert.ProblemAsync(rejected, HttpStatusCode.Forbidden);
+            var invitation = await InviteAsync(owner, participant, campaign.Id, member.Id);
+            using var returned = await RespondAsync(participant, invitation.Id, "accept");
+            Assert.Equal(HttpStatusCode.NoContent, returned.StatusCode);
+            Assert.False((await participant.GetFromJsonAsync<CampaignCharacterResponse>($"{path}/{first.Id}"))!.IsActive);
+            using var active = await UpdateCharacterAsync(participant, $"{path}/{first.Id}", "First", true);
+            Assert.Equal(HttpStatusCode.OK, active.StatusCode);
+            Assert.Equal(2, await db.CampaignCharacterActivityPeriods.CountAsync(period => period.CharacterId == first.Id));
+        }
+    }
+
+    [Fact]
+    public async Task CharacterPicture_OnReplacementFailureRemovalAndHardDelete_PreservesOrRetiresCurrentFile()
+    {
+        var member = await Environment.CreateActorAsync("User");
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        using var participant = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        using var reader = await Environment.CreateAuthenticatedClientAsync("User");
+        using var anonymous = Environment.CreateClient();
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Character picture", false);
+        await JoinAsync(campaign.Id, member.Id);
+        var path = $"{Route}/{campaign.Id}/characters";
+        var character = await CreateCharacterAsync(participant, path, "Pictured");
+        var sibling = await CreateCharacterAsync(participant, path, "Keep");
+        var item = $"{path}/{character.Id}";
+        var picture = $"{item}/picture";
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAAA1BMVEX/AAAZ4gk3AAAACklEQVQI12NgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==");
+        using var first = await UploadCharacterPictureAsync(participant, picture, png);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var firstId = (await first.Content.ReadFromJsonAsync<StoredFilePictureResponse>())!.Id;
+        var firstFile = $"/api/files/{firstId}";
+        Assert.Equal(firstFile, first.Headers.Location?.OriginalString);
+        using var hidden = await anonymous.GetAsync(firstFile);
+        await HttpAssert.ProblemAsync(hidden, HttpStatusCode.Unauthorized);
+        Assert.Equal(png, await reader.GetByteArrayAsync(firstFile));
+        using var invalid = await UploadCharacterPictureAsync(participant, picture, [1, 2, 3]);
+        await HttpAssert.ProblemAsync(invalid, HttpStatusCode.BadRequest);
+
+        _save.BeforeSave = db => db.ChangeTracker.Entries<StoredFile>().Any(entry => entry.State == EntityState.Added)
+            ? throw new InvalidOperationException("injected picture save failure") : Task.CompletedTask;
+        using var failed = await UploadCharacterPictureAsync(participant, picture, png);
+        await HttpAssert.ProblemAsync(failed, HttpStatusCode.InternalServerError);
+        _save.BeforeSave = null;
+        Assert.Single(Directory.GetFiles(Environment.Settings["FileStorage:RootPath"]!));
+        Assert.Equal(firstId, (await reader.GetFromJsonAsync<CampaignCharacterResponse>(item))!.PictureId);
+        Assert.Equal(png, await reader.GetByteArrayAsync(firstFile));
+
+        using var replace = await UploadCharacterPictureAsync(participant, picture, png);
+        Assert.Equal(HttpStatusCode.OK, replace.StatusCode);
+        var secondId = (await replace.Content.ReadFromJsonAsync<StoredFilePictureResponse>())!.Id;
+        Assert.NotEqual(firstId, secondId);
+        using var retired = await reader.GetAsync(firstFile);
+        await HttpAssert.ProblemAsync(retired, HttpStatusCode.NotFound);
+        using var remove = await participant.DeleteAsync(picture);
+        Assert.Equal(HttpStatusCode.NoContent, remove.StatusCode);
+        var unchanged = await reader.GetFromJsonAsync<CampaignCharacterResponse>(item);
+        Assert.Equal(("Pictured", true, null), (unchanged!.Name, unchanged.IsActive, unchanged.PictureId));
+        using var again = await UploadCharacterPictureAsync(participant, picture, png);
+        Assert.Equal(HttpStatusCode.Created, again.StatusCode);
+        var current = again.Headers.Location!.OriginalString;
+        using var deactivate = await UpdateCharacterAsync(participant, item, "Pictured", false);
+        Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
+        Assert.Equal(png, await reader.GetByteArrayAsync(current));
+        using var reactivate = await UpdateCharacterAsync(participant, item, "Pictured", true);
+        Assert.Equal(HttpStatusCode.OK, reactivate.StatusCode);
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(2, await db.CampaignCharacterActivityPeriods.CountAsync(period => period.CharacterId == character.Id));
+        using var delete = await participant.DeleteAsync(item);
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+        using var missingCharacter = await reader.GetAsync(item);
+        await HttpAssert.ProblemAsync(missingCharacter, HttpStatusCode.NotFound);
+        using var missingFile = await reader.GetAsync(current);
+        await HttpAssert.ProblemAsync(missingFile, HttpStatusCode.NotFound);
+        Assert.Equal(sibling.Id, await db.CampaignCharacters.Select(row => row.Id).SingleAsync());
+        Assert.Equal(sibling.Id, await db.CampaignCharacterActivityPeriods.Select(row => row.CharacterId).SingleAsync());
+        Assert.False(await db.StoredFiles.AnyAsync());
+        Assert.Empty(Directory.GetFiles(Environment.Settings["FileStorage:RootPath"]!));
+    }
+
+    private static async Task<CampaignCharacterResponse> CreateCharacterAsync(HttpClient actor, string path, string name,
+        bool? isActive = null)
+    {
+        using var response = isActive is { } state
+            ? await actor.PostAsJsonAsync(path, new CreateCampaignCharacterRequest { Name = name, IsActive = state })
+            : await actor.PostAsJsonAsync(path, new { name });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var character = await response.Content.ReadFromJsonAsync<CampaignCharacterResponse>();
+        Assert.NotNull(character);
+        Assert.Equal($"{path}/{character.Id}", response.Headers.Location?.PathAndQuery);
+        return character;
+    }
+
+    private static Task<HttpResponseMessage> UpdateCharacterAsync(HttpClient actor, string path, string name, bool isActive) =>
+        actor.PutAsJsonAsync(path, new UpdateCampaignCharacterRequest { Name = name, IsActive = isActive });
+
+    private static async Task<HttpResponseMessage> UploadCharacterPictureAsync(HttpClient actor, string path, byte[] bytes)
+    {
+        using var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(bytes);
+        file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        form.Add(file, "file", "character.png");
+        return await actor.PostAsync(path, form);
     }
 
     private static Task<HttpResponseMessage> SendInvitationAsync(HttpClient sender, Guid id, string userId) =>

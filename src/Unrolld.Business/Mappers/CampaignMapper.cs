@@ -21,6 +21,16 @@ public static class CampaignMapper
             UserIds = userIds,
         };
 
+    internal static CampaignCharacterResponse ToResponse(this CampaignCharacter character, string userId, bool isActive) =>
+        new()
+        {
+            Id = character.Id,
+            UserId = userId,
+            Name = character.Name,
+            IsActive = isActive,
+            PictureId = character.PictureId,
+        };
+
     internal static CampaignHistoryItem ToResponse(this CampaignHistoryRow row)
     {
         var (previousStatus, newStatus) = row.LifecycleKind switch

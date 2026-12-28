@@ -1,5 +1,7 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using NodaTime;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
@@ -10,13 +12,15 @@ using Unrolld.Business.Mappers;
 using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Notifications;
+using Unrolld.Business.Models.StoredFiles;
 using Unrolld.Data;
 using Unrolld.Data.Entities;
 
 namespace Unrolld.Business.Services;
 
 public sealed class CampaignService(AppDbContext context, IAuthContext authContext, TimeProvider timeProvider,
-    DateTimeZone instanceZone, INotificationsService notifications) : ICampaignService
+    DateTimeZone instanceZone, INotificationsService notifications, IStoredFileService files,
+    ILogger<CampaignService> logger) : ICampaignService
 {
     private const int ParticipantLimit = 25;
 
@@ -24,6 +28,14 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         new SortMap<Campaign>(nameof(Campaign.Name), SortDirection.Asc, campaign => campaign.Id)
             .Add(nameof(Campaign.Name), campaign => campaign.Name)
             .Add(nameof(Campaign.CreatedAt), campaign => campaign.CreatedAt);
+
+    private static readonly Expression<Func<CampaignCharacter, CampaignCharacterRow>> CharacterProjection = character =>
+        new CampaignCharacterRow
+        {
+            Character = character,
+            UserId = character.Participant.UserId,
+            IsActive = character.ActivityPeriods.Any(period => period.EndedAt == null),
+        };
 
     /// <inheritdoc />
     public async Task<CampaignResponse> CreateAsync(CreateCampaignRequest request, CancellationToken ct = default)
@@ -300,12 +312,15 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         return recipients;
     }
 
-    private Task<int> EndParticipationAsync(CampaignParticipant participant, string actorId, CampaignHistoryCause cause,
+    private async Task EndParticipationAsync(CampaignParticipant participant, string actorId, CampaignHistoryCause cause,
         CancellationToken ct)
     {
         var instant = timeProvider.GetUtcNow();
-        EndPeriod(participant.Periods.Single(), actorId, LocalDate(instant), instant.UtcDateTime, cause);
-        return context.SaveChangesAsync(ct);
+        var date = LocalDate(instant);
+        var now = instant.UtcDateTime;
+        EndPeriod(participant.Periods.Single(), actorId, date, now, cause);
+        await EndCharacterActivityAsync([participant.Id], date, now, ct);
+        await context.SaveChangesAsync(ct);
     }
 
     /// <inheritdoc />
@@ -474,6 +489,8 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
 
         var date = LocalDate(deletedAt);
         var now = deletedAt.UtcDateTime;
+        var participantIds = campaigns.Select(campaign => GetParticipant(campaign, userId).Id).ToArray();
+        await EndCharacterActivityAsync(participantIds, date, now, ct);
         foreach (var (campaign, master, successor, _) in changes)
         {
             EndPeriod(GetParticipant(campaign, userId).Periods.Single(), actorId, date, now, CampaignHistoryCause.AccountDeletion);
@@ -567,6 +584,30 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         period.EndCause = cause;
     }
 
+    private async Task EndCharacterActivityAsync(Guid[] participantIds, DateOnly date, DateTime now, CancellationToken ct)
+    {
+        var periods = await context.CampaignCharacterActivityPeriods
+            .Where(period => period.EndedAt == null && participantIds.Contains(period.Character.CampaignParticipantId))
+            .ToListAsync(ct);
+        foreach (var period in periods)
+            EndCharacterActivity(period, date, now);
+    }
+
+    private void StartCharacterActivity(Guid characterId, DateTimeOffset instant) =>
+        context.CampaignCharacterActivityPeriods.Add(new CampaignCharacterActivityPeriod
+        {
+            Id = Guid.NewGuid(),
+            CharacterId = characterId,
+            StartedOn = LocalDate(instant),
+            StartedAt = instant.UtcDateTime,
+        });
+
+    private static void EndCharacterActivity(CampaignCharacterActivityPeriod period, DateOnly date, DateTime now)
+    {
+        period.EndedOn = date;
+        period.EndedAt = now;
+    }
+
     private static void EndAssignment(CampaignMasterAssignment assignment, string actorId, DateOnly date, DateTime now)
     {
         assignment.EndedOn = date;
@@ -623,6 +664,206 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         if (campaign.Status == CampaignStatus.Ended)
             throw new ConflictException(StringConstants.CampaignEnded);
     }
+
+    /// <inheritdoc />
+    public async Task<PagedResponse<CampaignCharacterResponse>> QueryCharactersAsync(Guid id,
+        CampaignCharacterQueryRequest request, CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        if (!await context.Campaigns.AnyAsync(campaign => campaign.Id == id, ct))
+            throw new NotFoundException(StringConstants.CampaignNotFound);
+
+        var page = new PagedRequest { Page = request.Page, PageSize = request.PageSize };
+        return await CharactersInCampaign(id).AsNoTracking()
+            .ToPagedResponseAsync(page, query => query.OrderBy(character => character.Name).ThenBy(character => character.Id),
+                CharacterProjection, row => row.Character.ToResponse(row.UserId, row.IsActive), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<CampaignCharacterResponse> GetCharacterAsync(Guid id, Guid characterId, CancellationToken ct = default)
+    {
+        var row = await CharactersInCampaign(id).AsNoTracking().Where(character => character.Id == characterId)
+            .Select(CharacterProjection).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException(StringConstants.CampaignCharacterNotFound);
+        return row.Character.ToResponse(row.UserId, row.IsActive);
+    }
+
+    /// <inheritdoc />
+    public async Task<CampaignCharacterResponse> CreateCharacterAsync(Guid id, CreateCampaignCharacterRequest request,
+        CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (campaign, actor, participant) = await LoadCharacterOwnerAsync(id, ct);
+            await CoordinateAccountsAsync([], actor, ct);
+            await AdvanceCampaignVersionsAsync([campaign], ct);
+
+            var character = new CampaignCharacter
+            {
+                Id = Guid.NewGuid(),
+                CampaignParticipantId = participant.Id,
+                Name = request.Name,
+            };
+            context.CampaignCharacters.Add(character);
+            if (request.IsActive)
+                StartCharacterActivity(character.Id, timeProvider.GetUtcNow());
+            await context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return character.ToResponse(actor.Id, request.IsActive);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<CampaignCharacterResponse> UpdateCharacterAsync(Guid id, Guid characterId,
+        UpdateCampaignCharacterRequest request, CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (character, userId) = await LoadOwnedCharacterForWriteAsync(id, characterId, ct);
+            var period = await context.CampaignCharacterActivityPeriods.SingleOrDefaultAsync(
+                item => item.CharacterId == characterId && item.EndedAt == null, ct);
+            var isActive = request.IsActive!.Value;
+            if (isActive != (period is not null))
+            {
+                var instant = timeProvider.GetUtcNow();
+                if (period is null)
+                    StartCharacterActivity(characterId, instant);
+                else
+                    EndCharacterActivity(period, LocalDate(instant), instant.UtcDateTime);
+            }
+
+            character.Name = request.Name;
+            await context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return character.ToResponse(userId, isActive);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task DeleteCharacterAsync(Guid id, Guid characterId, CancellationToken ct = default)
+    {
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (character, _) = await LoadOwnedCharacterForWriteAsync(id, characterId, ct);
+            var picture = character.PictureId is { } pictureId ? await LoadCharacterPictureAsync(pictureId, ct) : null;
+            context.CampaignCharacters.Remove(character);
+            if (picture is not null)
+                context.StoredFiles.Remove(picture);
+            await context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            if (picture is not null)
+                files.CleanUpBlob(picture.BlobKey, picture.Id);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<(StoredFilePictureResponse Picture, bool Created)> SetCharacterPictureAsync(Guid id, Guid characterId,
+        string fileName, string mediaType, Stream content, CancellationToken ct = default)
+    {
+        var staged = await files.StageAsync(StoredFileKind.Picture, StoredFileLimits.CatalogPictureBytes,
+            fileName, mediaType, content, ct);
+        IDbContextTransaction? transaction = null;
+        var commitAttempted = false;
+        try
+        {
+            transaction = await context.Database.BeginTransactionAsync(ct);
+            var (character, userId) = await LoadOwnedCharacterForWriteAsync(id, characterId, ct);
+            var previous = character.PictureId is { } previousId ? await LoadCharacterPictureAsync(previousId, ct) : null;
+            var picture = staged.ToEntity(StoredFileKind.Picture, userId);
+            context.StoredFiles.Add(picture);
+            character.PictureId = picture.Id;
+            if (previous is not null)
+                context.StoredFiles.Remove(previous);
+            await context.SaveChangesAsync(ct);
+            commitAttempted = true;
+            await transaction.CommitAsync(ct);
+            if (previous is not null)
+                files.CleanUpBlob(previous.BlobKey, previous.Id);
+            return (new StoredFilePictureResponse { Id = picture.Id }, previous is null);
+        }
+        catch (Exception ex)
+        {
+            await StoredFileWriteHelper.CleanUpFailedWriteAsync(files, logger, staged.BlobKey,
+                transaction, commitAttempted, ex);
+            if (ex.IsPostgresDeadlock() || StoredFileWriteHelper.IsSerializationFailure(ex))
+                throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+                await transaction.DisposeAsync();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task RemoveCharacterPictureAsync(Guid id, Guid characterId, CancellationToken ct = default)
+    {
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (character, _) = await LoadOwnedCharacterForWriteAsync(id, characterId, ct);
+            var pictureId = character.PictureId ?? throw new NotFoundException(StringConstants.StoredFileNotFound);
+            var picture = await LoadCharacterPictureAsync(pictureId, ct);
+            character.PictureId = null;
+            context.StoredFiles.Remove(picture);
+            await context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            files.CleanUpBlob(picture.BlobKey, picture.Id);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    private IQueryable<CampaignCharacter> CharactersInCampaign(Guid id) => context.CampaignCharacters
+        .Where(character => character.Participant.CampaignId == id);
+
+    private async Task<(Campaign Campaign, User Actor, CampaignParticipant Participant)> LoadCharacterOwnerAsync(
+        Guid id, CancellationToken ct)
+    {
+        var actorId = authContext.GetUserIdOrThrow();
+        var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
+        if (campaign.MasterAssignments.Single().UserId == actorId)
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
+        RequireNotEndedCampaign(campaign);
+        return (campaign, actor, GetParticipant(campaign, actorId));
+    }
+
+    private async Task<(CampaignCharacter Character, string UserId)> LoadOwnedCharacterForWriteAsync(Guid id,
+        Guid characterId, CancellationToken ct)
+    {
+        var (campaign, actor, participant) = await LoadCharacterOwnerAsync(id, ct);
+        var character = await CharactersInCampaign(id).SingleOrDefaultAsync(item => item.Id == characterId, ct)
+            ?? throw new NotFoundException(StringConstants.CampaignCharacterNotFound);
+        if (character.CampaignParticipantId != participant.Id)
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
+
+        await CoordinateAccountsAsync([], actor, ct);
+        await AdvanceCampaignVersionsAsync([campaign], ct);
+        return (character, actor.Id);
+    }
+
+    private Task<StoredFile> LoadCharacterPictureAsync(Guid id, CancellationToken ct) =>
+        context.StoredFiles.SingleAsync(file => file.Id == id && file.Kind == StoredFileKind.Picture, ct);
 
     /// <inheritdoc />
     public async Task<PagedResponse<CampaignResponse>> QueryAsync(CampaignQueryRequest request, CancellationToken ct = default)

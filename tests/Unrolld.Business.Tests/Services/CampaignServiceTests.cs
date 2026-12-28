@@ -3,6 +3,7 @@ using System.Linq.Expressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 using NodaTime;
 using NSubstitute;
 using Unrolld.Business.Constants;
@@ -21,9 +22,11 @@ public sealed class CampaignServiceTests
     private readonly IAuthContext authContext = Substitute.For<IAuthContext>();
     private readonly TimeProvider clock = Substitute.For<TimeProvider>();
     private readonly INotificationsService notifications = Substitute.For<INotificationsService>();
+    private readonly IStoredFileService files = Substitute.For<IStoredFileService>();
     private CampaignService sut;
 
-    public CampaignServiceTests() => sut = new CampaignService(context, authContext, clock, DateTimeZone.Utc, notifications);
+    public CampaignServiceTests() => sut = new CampaignService(context, authContext, clock, DateTimeZone.Utc, notifications,
+        files, NullLogger<CampaignService>.Instance);
 
     [Theory]
     [InlineData(0, "America/Toronto", "2025-03-10T03:30:00.1234567Z", 2025, 3, 9)]
@@ -35,7 +38,8 @@ public sealed class CampaignServiceTests
         // Arrange
         var now = DateTimeOffset.Parse(instant, CultureInfo.InvariantCulture);
         clock.GetUtcNow().Returns(now);
-        sut = new CampaignService(context, authContext, clock, DateTimeZoneProviders.Tzdb[zone], notifications);
+        sut = new CampaignService(context, authContext, clock, DateTimeZoneProviders.Tzdb[zone], notifications,
+            files, NullLogger<CampaignService>.Instance);
         authContext.UserId.Returns("creator");
         authContext.SecurityStamp.Returns("stamp");
         var creator = new User { Id = "creator", SecurityStamp = "stamp", UserRoles = [new() { Role = new IdentityRole("User") }] };
