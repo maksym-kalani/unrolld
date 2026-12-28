@@ -78,6 +78,28 @@ public class StoredFileController(IStoredFileService files) : ControllerBase
     public Task<IActionResult> RemoveArtwork([FromServices] IGameService games, [FromRoute] Guid id,
         CancellationToken ct) => RemoveCatalogPictureAsync(games, id, StoredFileCatalogPictureSlot.Artwork, ct);
 
+    [HttpPost("campaigns/{id:guid}/characters/{characterId:guid}/picture")]
+    [ResponseCache(NoStore = true)]
+    [RequestSizeLimit(StoredFileLimits.CatalogPictureRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = StoredFileLimits.CatalogPictureRequestBytes, ValueCountLimit = 1)]
+    public async Task<ActionResult<StoredFilePictureResponse>> SetCharacterPicture([FromServices] ICampaignService campaigns,
+        [FromRoute] Guid id, [FromRoute] Guid characterId, IFormFile file, CancellationToken ct)
+    {
+        await using var stream = OpenUpload(file);
+        var (picture, created) = await campaigns.SetCharacterPictureAsync(id, characterId, file.FileName,
+            file.ContentType, stream, ct);
+        return WriteResult(picture.Id, picture, created);
+    }
+
+    [HttpDelete("campaigns/{id:guid}/characters/{characterId:guid}/picture")]
+    [ResponseCache(NoStore = true)]
+    public async Task<IActionResult> RemoveCharacterPicture([FromServices] ICampaignService campaigns,
+        [FromRoute] Guid id, [FromRoute] Guid characterId, CancellationToken ct)
+    {
+        await campaigns.RemoveCharacterPictureAsync(id, characterId, ct);
+        return NoContent();
+    }
+
     [HttpPost("games/{id:guid}/attachments")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
     [ResponseCache(NoStore = true)]

@@ -198,6 +198,64 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("Campaigns");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignCharacter", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CampaignParticipantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("PictureId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CampaignParticipantId");
+
+                    b.HasIndex("PictureId");
+
+                    b.ToTable("CampaignCharacters");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignCharacterActivityPeriod", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CharacterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly?>("EndedOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("StartedOn")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CharacterId");
+
+                    b.HasIndex(new[] { "CharacterId" }, "IX_CampaignCharacterActivityPeriods_Open")
+                        .IsUnique()
+                        .HasFilter("\"EndedAt\" IS NULL");
+
+                    b.ToTable("CampaignCharacterActivityPeriods");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.CampaignCompletion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -991,6 +1049,33 @@ namespace Unrolld.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignCharacter", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.CampaignParticipant", "Participant")
+                        .WithMany()
+                        .HasForeignKey("CampaignParticipantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Unrolld.Data.Entities.StoredFile", null)
+                        .WithMany()
+                        .HasForeignKey("PictureId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Participant");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignCharacterActivityPeriod", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.CampaignCharacter", "Character")
+                        .WithMany("ActivityPeriods")
+                        .HasForeignKey("CharacterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Character");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.CampaignCompletion", b =>
                 {
                     b.HasOne("Unrolld.Data.Entities.User", null)
@@ -1285,6 +1370,11 @@ namespace Unrolld.Data.Migrations
                     b.Navigation("MasterAssignments");
 
                     b.Navigation("Participants");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignCharacter", b =>
+                {
+                    b.Navigation("ActivityPeriods");
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.CampaignParticipant", b =>

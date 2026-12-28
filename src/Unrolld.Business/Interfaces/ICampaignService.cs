@@ -1,10 +1,11 @@
 using Microsoft.EntityFrameworkCore.Storage;
 using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Common;
+using Unrolld.Business.Models.StoredFiles;
 
 namespace Unrolld.Business.Interfaces;
 
-/// <summary>Manages campaign status, participation, master assignments, and invitations.</summary>
+/// <summary>Manages campaign status, participation, master assignments, invitations, and characters.</summary>
 public interface ICampaignService
 {
     /// <summary>Creates a campaign with the caller as its only participant and master.</summary>
@@ -75,6 +76,61 @@ public interface ICampaignService
     /// <param name="ct">The cancellation token for database operations.</param>
     Task EndParticipationForDeletedUserAsync(string userId, string actorId, DateTimeOffset deletedAt,
         IDbContextTransaction transaction, CancellationToken ct);
+
+    /// <summary>Lists the saved characters in a campaign, ordered by name and ID.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="request">The selected page and page size.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The selected character page and pagination data.</returns>
+    Task<PagedResponse<CampaignCharacterResponse>> QueryCharactersAsync(Guid id, CampaignCharacterQueryRequest request,
+        CancellationToken ct = default);
+
+    /// <summary>Reads a saved character in a campaign.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="characterId">The character ID.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The saved character.</returns>
+    Task<CampaignCharacterResponse> GetCharacterAsync(Guid id, Guid characterId, CancellationToken ct = default);
+
+    /// <summary>Creates a character for the current participant.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="request">The character name and initial active state.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The new character.</returns>
+    Task<CampaignCharacterResponse> CreateCharacterAsync(Guid id, CreateCampaignCharacterRequest request,
+        CancellationToken ct = default);
+
+    /// <summary>Replaces the owner's character name and active state.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="characterId">The character ID.</param>
+    /// <param name="request">The character name and active state.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The updated character.</returns>
+    Task<CampaignCharacterResponse> UpdateCharacterAsync(Guid id, Guid characterId, UpdateCampaignCharacterRequest request,
+        CancellationToken ct = default);
+
+    /// <summary>Permanently removes the owner's character, activity periods, and picture.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="characterId">The character ID.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    Task DeleteCharacterAsync(Guid id, Guid characterId, CancellationToken ct = default);
+
+    /// <summary>Sets or replaces the owner's character picture.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="characterId">The character ID.</param>
+    /// <param name="fileName">The uploaded file name.</param>
+    /// <param name="mediaType">The declared media type.</param>
+    /// <param name="content">The stream containing the picture.</param>
+    /// <param name="ct">The cancellation token for the write.</param>
+    /// <returns>The new picture ID and whether the picture slot was empty.</returns>
+    Task<(StoredFilePictureResponse Picture, bool Created)> SetCharacterPictureAsync(Guid id, Guid characterId,
+        string fileName, string mediaType, Stream content, CancellationToken ct = default);
+
+    /// <summary>Removes the owner's character picture without changing the character state.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="characterId">The character ID.</param>
+    /// <param name="ct">The cancellation token for the write.</param>
+    Task RemoveCharacterPictureAsync(Guid id, Guid characterId, CancellationToken ct = default);
 
     /// <summary>Lists current campaigns that match the filters.</summary>
     /// <param name="request">The filters, sort order, and page selection.</param>

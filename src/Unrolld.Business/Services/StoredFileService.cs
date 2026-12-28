@@ -54,6 +54,7 @@ public class StoredFileService(AppDbContext db, IFileSystem fileSystem, IOptions
             (file.Kind == StoredFileKind.Picture
                 ? db.VisibleDirectoryUsers(evaluationTime).Any(user => user.ProfilePictureId == file.Id)
                     || db.Games.Any(game => game.LogoId == file.Id || game.ArtworkId == file.Id)
+                    || db.CampaignCharacters.Any(character => character.PictureId == file.Id)
                 : db.Games.Any(game => game.Id == file.GameId)))
             .Select(file => new
             {
