@@ -1,64 +1,58 @@
 using Unrolld.Business.Models.Campaign;
 using Unrolld.Data.Entities;
+using Fact = Unrolld.Business.Models.Campaign.CampaignHistoryFact;
+using Source = Unrolld.Business.Models.Campaign.CampaignHistorySource;
 
 namespace Unrolld.Business.Mappers;
 
 public static class CampaignMapper
 {
-    public static CampaignResponse ToResponse(this Campaign campaign) => Map(campaign, new CampaignResponse());
-
-    public static CampaignDetailResponse ToDetailResponse(this Campaign campaign, bool isGameAvailable) =>
-        Map(campaign, new CampaignDetailResponse
+    public static CampaignResponse ToResponse(this Campaign campaign, string? masterUserId, IReadOnlyList<string> userIds) =>
+        new()
         {
-            IsGameAvailable = isGameAvailable,
+            Id = campaign.Id,
+            Name = campaign.Name,
+            GameId = campaign.GameId,
+            IsOneshot = campaign.IsOneshot,
+            Status = campaign.Status.ToString(),
+            CreatedAt = campaign.CreatedAt,
             CreatorUserId = campaign.CreatorUserId,
-            MasterUserId = campaign.MasterAssignments.SingleOrDefault(assignment => assignment.EndedAt is null)?.UserId,
-            Participants = campaign.Participants.OrderBy(participant => participant.Id)
-                .Select(participant => new CampaignParticipantResponse
-                {
-                    Id = participant.Id,
-                    UserId = participant.UserId,
-                    Periods = participant.Periods.OrderBy(period => period.StartedOn)
-                        .ThenBy(period => period.StartedAt).ThenBy(period => period.Id)
-                        .Select(period => new CampaignParticipationPeriodResponse
-                        {
-                            Id = period.Id,
-                            StartedOn = period.StartedOn,
-                            StartedAt = period.StartedAt,
-                            EndedOn = period.EndedOn,
-                            EndedAt = period.EndedAt,
-                        }).ToArray(),
-                }).ToArray(),
-            MasterAssignments = campaign.MasterAssignments.OrderBy(assignment => assignment.StartedOn)
-                .ThenBy(assignment => assignment.StartedAt).ThenBy(assignment => assignment.Id)
-                .Select(assignment => new CampaignMasterAssignmentResponse
-                {
-                    Id = assignment.Id,
-                    UserId = assignment.UserId,
-                    StartedOn = assignment.StartedOn,
-                    StartedAt = assignment.StartedAt,
-                    EndedOn = assignment.EndedOn,
-                    EndedAt = assignment.EndedAt,
-                }).ToArray(),
-            Completions = campaign.Completions.OrderBy(completion => completion.CompletedOn)
-                .ThenBy(completion => completion.RecordedAt).ThenBy(completion => completion.Id)
-                .Select(completion => new CampaignCompletionResponse
-                {
-                    Id = completion.Id,
-                    CompletedOn = completion.CompletedOn,
-                    RecordedAt = completion.RecordedAt,
-                    ActorUserId = completion.ActorUserId,
-                }).ToArray(),
-        });
+            MasterUserId = masterUserId,
+            UserIds = userIds,
+        };
 
-    private static TResponse Map<TResponse>(Campaign campaign, TResponse response) where TResponse : CampaignResponse
+    internal static CampaignHistoryItem ToResponse(this CampaignHistoryRow row)
     {
-        response.Id = campaign.Id;
-        response.Name = campaign.Name;
-        response.GameId = campaign.GameId;
-        response.IsOneshot = campaign.IsOneshot;
-        response.Status = campaign.Status.ToString();
-        response.CreatedAt = campaign.CreatedAt;
-        return response;
+        var (previousStatus, newStatus) = row.LifecycleKind switch
+        {
+            nameof(CampaignLifecycleChangeKind.Created) => (null, nameof(CampaignStatus.Ongoing)),
+            nameof(CampaignLifecycleChangeKind.Paused) => (nameof(CampaignStatus.Ongoing), nameof(CampaignStatus.Paused)),
+            nameof(CampaignLifecycleChangeKind.Resumed) => (nameof(CampaignStatus.Paused), nameof(CampaignStatus.Ongoing)),
+            nameof(CampaignLifecycleChangeKind.Reactivated) => (nameof(CampaignStatus.Ended), nameof(CampaignStatus.Ongoing)),
+            _ when row.Fact == Fact.CampaignCompleted => (row.PreviousStatus, nameof(CampaignStatus.Ended)),
+            _ => ((string?)null, (string?)null),
+        };
+        return new CampaignHistoryItem
+        {
+            Kind = row.LifecycleKind is { } lifecycleKind ? $"Campaign{lifecycleKind}" : row.Fact.ToString(),
+            ActorUserId = row.ActorUserId,
+            EffectiveOn = row.EffectiveOn,
+            RecordedAt = row.RecordedAt,
+            Context = new CampaignHistoryContext
+            {
+                Cause = row.Fact == Fact.CampaignMasterAssignmentEnded
+                    ? nameof(CampaignHistoryCause.AccountDeletionWithoutSuccessor) : row.Cause,
+                ParticipantUserId = row.Source == Source.Participation ? row.UserId : null,
+                MasterUserId = row.Fact is Fact.CampaignMasterAssigned or Fact.CampaignMasterAssignmentEnded
+                    ? row.UserId : null,
+                PreviousMasterUserId = row.PreviousMasterUserId,
+                NewMasterUserId = row.Fact == Fact.CampaignMasterChanged ? row.UserId : null,
+                PreviousStatus = previousStatus,
+                NewStatus = newStatus,
+                InitialIsOneshot = row.LifecycleKind == nameof(CampaignLifecycleChangeKind.Created) ? row.NewIsOneshot : null,
+                PreviousIsOneshot = row.PreviousIsOneshot,
+                NewIsOneshot = row.LifecycleKind == nameof(CampaignLifecycleChangeKind.ModeChanged) ? row.NewIsOneshot : null,
+            },
+        };
     }
 }

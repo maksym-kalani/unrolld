@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
@@ -49,41 +51,62 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Equal(name, recurring.Name);
         Assert.Equal(_clock.Now.UtcDateTime, recurring.CreatedAt);
 
-        using var read = await reader.GetAsync($"{Route}/{recurring.Id}");
+        var filteredRoute = $"{Route}?id={recurring.Id}";
+        using var read = await reader.GetAsync(filteredRoute);
         Assert.True(read.Headers.CacheControl?.NoStore);
-        var detail = await read.Content.ReadFromJsonAsync<CampaignDetailResponse>();
-        Assert.NotNull(detail);
-        Assert.Equal("Ongoing", detail.Status);
-        Assert.True(detail.IsGameAvailable);
-        Assert.Equal(gameId, detail.GameId);
-        Assert.Equal(creator.Id, detail.CreatorUserId);
-        Assert.Equal(creator.Id, detail.MasterUserId);
-        var participant = Assert.Single(detail.Participants);
-        Assert.Equal(creator.Id, participant.UserId);
-        var period = Assert.Single(participant.Periods);
-        var master = Assert.Single(detail.MasterAssignments);
-        Assert.Equal(creator.Id, master.UserId);
-        Assert.Equal(StartDate, period.StartedOn);
-        Assert.Equal(StartDate, master.StartedOn);
-        Assert.Equal(recurring.CreatedAt, period.StartedAt);
-        Assert.Equal(recurring.CreatedAt, master.StartedAt);
-        Assert.Null(period.EndedAt);
-        Assert.Null(master.EndedAt);
-        Assert.Empty(detail.Completions);
+        var filtered = await read.Content.ReadFromJsonAsync<PagedResponse<CampaignResponse>>();
+        Assert.NotNull(filtered);
+        Assert.Equal(1, filtered.TotalCount);
+        var current = Assert.Single(filtered.Items);
+        Assert.Equal(recurring.Id, current.Id);
+        Assert.Equal("Ongoing", current.Status);
+        Assert.Equal(gameId, current.GameId);
+        Assert.Equal(creator.Id, current.CreatorUserId);
+        Assert.Equal(creator.Id, current.MasterUserId);
+        Assert.Equal(creator.Id, Assert.Single(current.UserIds));
+        using var json = JsonDocument.Parse(await read.Content.ReadAsStringAsync());
+        var item = json.RootElement.GetProperty("items")[0];
+        foreach (var removed in new[] { "isGameAvailable", "participants", "masterAssignments", "completions", "history" })
+            Assert.False(item.TryGetProperty(removed, out _));
 
-        var page = await staff.GetFromJsonAsync<PagedResponse<CampaignResponse>>(Route);
-        Assert.NotNull(page);
-        Assert.Equal(2, page.TotalCount);
-        using var staffDetail = await staff.GetAsync($"{Route}/{recurring.Id}");
-        Assert.Equal(await read.Content.ReadAsStringAsync(), await staffDetail.Content.ReadAsStringAsync());
+        foreach (var created in new[] { oneshot, recurring })
+        {
+            Assert.Equal(creator.Id, created.CreatorUserId);
+            Assert.Equal(creator.Id, created.MasterUserId);
+            Assert.Equal(creator.Id, Assert.Single(created.UserIds));
+            var history = await ReadHistoryAsync(reader, created.Id);
+            Assert.Equal(3, history.TotalCount);
+            Assert.Equal(20, history.PageSize);
+            Assert.Equal<string>(["CampaignCreated", "CampaignParticipationStarted", "CampaignMasterAssigned"],
+                history.Items.Select(entry => entry.Kind));
+            Assert.Equal(created.IsOneshot, history.Items[0].Context.InitialIsOneshot);
+            Assert.Equal(creator.Id, history.Items[1].Context.ParticipantUserId);
+            Assert.Equal(creator.Id, history.Items[2].Context.MasterUserId);
+            Assert.All(history.Items, entry =>
+            {
+                Assert.Equal(creator.Id, entry.ActorUserId);
+                Assert.Equal(StartDate, entry.EffectiveOn);
+                Assert.Equal(created.CreatedAt, entry.RecordedAt);
+            });
+        }
+
+        using var staffRead = await staff.GetAsync(filteredRoute);
+        Assert.Equal(await read.Content.ReadAsStringAsync(), await staffRead.Content.ReadAsStringAsync());
         using var anonymousCreate = await anonymous.PostAsync(Route, null);
         using var anonymousList = await anonymous.GetAsync(Route);
-        using var anonymousDetail = await anonymous.GetAsync($"{Route}/{recurring.Id}");
+        using var anonymousHistory = await anonymous.GetAsync($"{Route}/{recurring.Id}/history");
         await HttpAssert.ProblemAsync(anonymousCreate, HttpStatusCode.Unauthorized);
         await HttpAssert.ProblemAsync(anonymousList, HttpStatusCode.Unauthorized);
-        await HttpAssert.ProblemAsync(anonymousDetail, HttpStatusCode.Unauthorized);
-        using var missing = await reader.GetAsync($"{Route}/{Guid.NewGuid()}");
+        await HttpAssert.ProblemAsync(anonymousHistory, HttpStatusCode.Unauthorized);
+        using var removedDetail = await reader.GetAsync($"{Route}/{recurring.Id}");
+        Assert.Equal(HttpStatusCode.NotFound, removedDetail.StatusCode);
+        var missingId = Guid.NewGuid();
+        using var missing = await reader.GetAsync($"{Route}/{missingId}/history");
         await HttpAssert.ProblemAsync(missing, HttpStatusCode.NotFound);
+        var noMatch = await reader.GetFromJsonAsync<PagedResponse<CampaignResponse>>($"{Route}?id={missingId}");
+        Assert.NotNull(noMatch);
+        Assert.Empty(noMatch.Items);
+        Assert.Equal(0, noMatch.TotalCount);
     }
 
     [Fact]
@@ -142,9 +165,12 @@ public sealed class CampaignTests : IntegrationTestBase
             var period = campaign.Participants.Single().Periods.Single();
             period.EndedAt = period.StartedAt;
             period.EndedOn = period.StartedOn;
+            period.EndedByUserId = creator.Id;
+            period.EndCause = CampaignHistoryCause.AccountDeletion;
             var assignment = campaign.MasterAssignments.Single();
             assignment.EndedAt = assignment.StartedAt;
             assignment.EndedOn = assignment.StartedOn;
+            assignment.EndedByUserId = creator.Id;
             await db.SaveChangesAsync();
         }
 
@@ -154,6 +180,13 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Equal(2, page.TotalCount);
         Assert.True(page.HasNextPage);
         Assert.Equal(new[] { first.Id, second.Id }.Min(), Assert.Single(page.Items).Id);
+        var exact = await other.GetFromJsonAsync<PagedResponse<CampaignResponse>>($"{Route}?{filters}&id={second.Id}&pageSize=1");
+        Assert.NotNull(exact);
+        Assert.Equal(1, exact.TotalCount);
+        Assert.Equal(second.Id, Assert.Single(exact.Items).Id);
+        var excluded = await other.GetFromJsonAsync<PagedResponse<CampaignResponse>>($"{Route}?{filters}&id={former.Id}");
+        Assert.NotNull(excluded);
+        Assert.Equal(0, excluded.TotalCount);
         var sorted = await other.GetFromJsonAsync<PagedResponse<CampaignResponse>>(
             $"{Route}?{filters}&SortBy=CreatedAt&SortDirection=Desc");
         Assert.NotNull(sorted);
@@ -182,43 +215,20 @@ public sealed class CampaignTests : IntegrationTestBase
         using var admin = Environment.CreateBearerClient(await Environment.LoginAsync(administrator));
         var gameId = await AddGameAsync();
         var campaign = await CreateAsync(owner, gameId, "Campaign", false);
-        var previousId = Guid.NewGuid();
-        await using (var db = Environment.CreateDbContext())
+        if (alreadyEnded)
         {
-            if (alreadyEnded)
-                await db.Campaigns.Where(c => c.Id == campaign.Id).ExecuteUpdateAsync(set => set.SetProperty(c => c.Status, CampaignStatus.Ended));
-            var participantId = await db.CampaignParticipants.Where(p => p.CampaignId == campaign.Id).Select(p => p.Id).SingleAsync();
-            for (var daysAgo = 21; daysAgo > 0; daysAgo--)
-            {
-                var date = StartDate.AddDays(-daysAgo);
-                var recorded = _clock.Now.AddDays(-daysAgo).UtcDateTime;
-                db.CampaignParticipationPeriods.Add(new CampaignParticipationPeriod
-                {
-                    Id = Guid.NewGuid(),
-                    ParticipantId = participantId,
-                    StartedOn = date,
-                    StartedAt = recorded,
-                    EndedOn = date,
-                    EndedAt = recorded,
-                });
-                db.CampaignMasterAssignments.Add(new CampaignMasterAssignment
-                {
-                    Id = Guid.NewGuid(),
-                    CampaignId = campaign.Id,
-                    UserId = creator.Id,
-                    StartedOn = date,
-                    StartedAt = recorded,
-                    EndedOn = date,
-                    EndedAt = recorded,
-                });
-            }
+            await using var db = Environment.CreateDbContext();
+            await db.Campaigns.Where(c => c.Id == campaign.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(c => c.Status, CampaignStatus.Ended));
             db.CampaignCompletions.Add(new CampaignCompletion
             {
-                Id = previousId,
+                Id = Guid.NewGuid(),
                 CampaignId = campaign.Id,
                 ActorUserId = creator.Id,
-                CompletedOn = StartDate.AddDays(-1),
-                RecordedAt = _clock.Now.AddDays(-1).UtcDateTime,
+                CompletedOn = StartDate.AddDays(1),
+                RecordedAt = _clock.Now.AddDays(1).UtcDateTime,
+                PreviousStatus = CampaignStatus.Ongoing,
+                Cause = CampaignHistoryCause.ManualCompletion,
             });
             await db.SaveChangesAsync();
         }
@@ -228,80 +238,130 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.NoContent, hide.StatusCode);
         using var deletion = await admin.DeleteAsync($"/api/users/{creator.Id}");
         Assert.Equal(HttpStatusCode.NoContent, deletion.StatusCode);
-        var detail = await admin.GetFromJsonAsync<CampaignDetailResponse>($"{Route}/{campaign.Id}");
-        Assert.NotNull(detail);
-        Assert.False(detail.IsGameAvailable);
-        Assert.Equal(gameId, detail.GameId);
-        Assert.Equal("Ended", detail.Status);
-        Assert.Equal(creator.Id, detail.CreatorUserId);
-        Assert.Null(detail.MasterUserId);
-        var participant = Assert.Single(detail.Participants);
-        Assert.Equal(creator.Id, participant.UserId);
-        Assert.Equal(22, participant.Periods.Count);
-        Assert.Equal(22, detail.MasterAssignments.Count);
-        Assert.Equal(StartDate.AddDays(-21), participant.Periods[0].EndedOn);
-        Assert.Equal(StartDate.AddDays(-21), detail.MasterAssignments[0].EndedOn);
-        var period = participant.Periods[^1];
-        var master = detail.MasterAssignments[^1];
-        Assert.Equal(StartDate.AddDays(3), period.EndedOn);
-        Assert.Equal(period.EndedOn, master.EndedOn);
-        Assert.Equal(_clock.Now.UtcDateTime, period.EndedAt);
-        Assert.Equal(period.EndedAt, master.EndedAt);
-        Assert.Equal(previousId, detail.Completions[0].Id);
-        Assert.Equal(alreadyEnded ? 1 : 2, detail.Completions.Count);
-        if (!alreadyEnded)
+        var page = await admin.GetFromJsonAsync<PagedResponse<CampaignResponse>>($"{Route}?id={campaign.Id}");
+        Assert.NotNull(page);
+        var current = Assert.Single(page.Items);
+        Assert.Equal(gameId, current.GameId);
+        Assert.Equal("Ended", current.Status);
+        Assert.Equal(creator.Id, current.CreatorUserId);
+        Assert.Null(current.MasterUserId);
+        Assert.Empty(current.UserIds);
+
+        var history = await ReadHistoryAsync(admin, campaign.Id);
+        Assert.Equal(6, history.TotalCount);
+        var periodEnd = Assert.Single(history.Items, entry => entry.Kind == "CampaignParticipationEnded");
+        Assert.Equal(creator.Id, periodEnd.Context.ParticipantUserId);
+        Assert.Equal("AccountDeletion", periodEnd.Context.Cause);
+        var masterEnd = Assert.Single(history.Items, entry => entry.Kind == "CampaignMasterAssignmentEnded");
+        Assert.Equal(creator.Id, masterEnd.Context.MasterUserId);
+        Assert.Equal("AccountDeletionWithoutSuccessor", masterEnd.Context.Cause);
+        Assert.All(new[] { periodEnd, masterEnd }, entry =>
         {
-            Assert.Equal(administrator.Id, detail.Completions[1].ActorUserId);
-            Assert.Equal(period.EndedOn, detail.Completions[1].CompletedOn);
-            Assert.Equal(period.EndedAt, detail.Completions[1].RecordedAt);
-        }
+            Assert.Equal(administrator.Id, entry.ActorUserId);
+            Assert.Equal(StartDate.AddDays(3), entry.EffectiveOn);
+            Assert.Equal(_clock.Now.UtcDateTime, entry.RecordedAt);
+        });
+        var completion = Assert.Single(history.Items, entry => entry.Kind == "CampaignCompleted");
+        Assert.Equal("Ongoing", completion.Context.PreviousStatus);
+        Assert.Equal("Ended", completion.Context.NewStatus);
+        Assert.Equal(alreadyEnded ? "ManualCompletion" : "LastParticipantAccountDeletion", completion.Context.Cause);
+        Assert.Equal(alreadyEnded ? creator.Id : administrator.Id, completion.ActorUserId);
+        Assert.Equal(StartDate.AddDays(alreadyEnded ? 1 : 3), completion.EffectiveOn);
+        Assert.Equal(alreadyEnded ? _clock.Now.AddDays(-2).UtcDateTime : _clock.Now.UtcDateTime, completion.RecordedAt);
+        Assert.Contains(history.Items, entry => entry.Kind == "CampaignCreated" && entry.ActorUserId == creator.Id);
         await using var stored = Environment.CreateDbContext();
         Assert.False(await stored.Notifications.AnyAsync());
-
-        using var restore = await admin.PostAsync($"/api/games/{gameId}/restore", null);
-        Assert.Equal(HttpStatusCode.NoContent, restore.StatusCode);
-        var restored = await admin.GetFromJsonAsync<CampaignDetailResponse>($"{Route}/{campaign.Id}");
-        Assert.NotNull(restored);
-        Assert.True(restored.IsGameAvailable);
-        Assert.Equal(gameId, restored.GameId);
     }
 
     [Fact]
-    public async Task GetById_OnDeletionBetweenSplitReads_ReturnsOneConsistentSnapshot()
+    public async Task GetHistory_OnPagedFacts_SortsAndSuppressesTransferEndInDatabase()
     {
         var creator = await Environment.CreateActorAsync("User");
+        var member = await Environment.CreateActorAsync("User");
         using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
-        using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
         var campaign = await CreateAsync(owner, await AddGameAsync(), "Campaign", false);
-        var gate = new AsyncGate();
-        int armed = 1;
-        _query.BeforeRead = sql => sql.Contains("\"CampaignParticipants\"", StringComparison.Ordinal)
-            && Interlocked.Exchange(ref armed, 0) == 1 ? gate.EnterAsync() : Task.CompletedTask;
-
-        var pending = admin.GetFromJsonAsync<CampaignDetailResponse>($"{Route}/{campaign.Id}");
-        try
+        await using (var db = Environment.CreateDbContext())
         {
-            await gate.Arrived;
-            using var deletion = await admin.DeleteAsync($"/api/users/{creator.Id}");
-            Assert.Equal(HttpStatusCode.NoContent, deletion.StatusCode);
+            var assignment = await db.CampaignMasterAssignments.SingleAsync();
+            assignment.EndedOn = StartDate.AddDays(1);
+            assignment.EndedAt = campaign.CreatedAt.AddHours(1);
+            assignment.EndedByUserId = creator.Id;
+            db.CampaignParticipants.Add(new CampaignParticipant
+            {
+                Id = Guid.NewGuid(),
+                CampaignId = campaign.Id,
+                UserId = member.Id,
+                Periods =
+                {
+                    new CampaignParticipationPeriod
+                    {
+                        Id = Guid.NewGuid(),
+                        StartedOn = StartDate,
+                        StartedAt = campaign.CreatedAt.AddHours(2),
+                        StartedByUserId = member.Id,
+                        StartCause = CampaignHistoryCause.InvitationAccepted,
+                    },
+                },
+            });
+            await db.SaveChangesAsync();
+            db.CampaignMasterAssignments.Add(new CampaignMasterAssignment
+            {
+                Id = Guid.NewGuid(),
+                CampaignId = campaign.Id,
+                UserId = member.Id,
+                StartedOn = assignment.EndedOn.Value,
+                StartedAt = assignment.EndedAt.Value,
+                StartedByUserId = creator.Id,
+                StartCause = CampaignHistoryCause.ManualTransfer,
+                PreviousAssignmentId = assignment.Id,
+            });
+            await db.SaveChangesAsync();
         }
-        finally
-        {
-            gate.Release();
-        }
-        var before = await pending;
-        Assert.NotNull(before);
-        Assert.Equal("Ongoing", before.Status);
-        Assert.Equal(creator.Id, before.MasterUserId);
-        Assert.Null(Assert.Single(Assert.Single(before.Participants).Periods).EndedAt);
-        Assert.Null(Assert.Single(before.MasterAssignments).EndedAt);
-        Assert.Empty(before.Completions);
 
-        var after = await admin.GetFromJsonAsync<CampaignDetailResponse>($"{Route}/{campaign.Id}");
-        Assert.NotNull(after);
-        Assert.Equal("Ended", after.Status);
-        Assert.Null(after.MasterUserId);
-        Assert.Single(after.Completions);
+        var statements = new ConcurrentQueue<string>();
+        _query.BeforeRead = sql =>
+        {
+            statements.Enqueue(sql);
+            return Task.CompletedTask;
+        };
+        var first = await ReadHistoryAsync(owner, campaign.Id, "?pageSize=2");
+        var second = await ReadHistoryAsync(owner, campaign.Id, "?page=2&pageSize=2");
+        var third = await ReadHistoryAsync(owner, campaign.Id, "?page=3&pageSize=2");
+        var beyond = await ReadHistoryAsync(owner, campaign.Id, "?page=4&pageSize=2");
+        Assert.All(new[] { first, second, third, beyond }, page => Assert.Equal(5, page.TotalCount));
+        Assert.Empty(beyond.Items);
+        Assert.True(first.HasNextPage);
+        Assert.False(third.HasNextPage);
+        Assert.True(beyond.HasPreviousPage);
+        Assert.Equal<string>(["CampaignMasterChanged", "CampaignParticipationStarted"], first.Items.Select(item => item.Kind));
+        Assert.Equal(creator.Id, first.Items[0].Context.PreviousMasterUserId);
+        Assert.Equal(member.Id, first.Items[0].Context.NewMasterUserId);
+        Assert.Equal("ManualTransfer", first.Items[0].Context.Cause);
+        Assert.Equal(member.Id, first.Items[1].Context.ParticipantUserId);
+        Assert.Equal<string>(["CampaignCreated", "CampaignParticipationStarted"], second.Items.Select(item => item.Kind));
+        Assert.Equal("CampaignMasterAssigned", Assert.Single(third.Items).Kind);
+        Assert.Contains(statements, sql => sql.Contains("count(*)", StringComparison.OrdinalIgnoreCase)
+            && sql.Contains("UNION ALL", StringComparison.Ordinal));
+        Assert.Contains(statements, sql => sql.Contains("UNION ALL", StringComparison.Ordinal)
+            && sql.Contains("ORDER BY", StringComparison.Ordinal) && sql.Contains("LIMIT", StringComparison.Ordinal)
+            && sql.Contains("OFFSET", StringComparison.Ordinal));
+
+        using var raw = await owner.GetAsync($"{Route}/{campaign.Id}/history?pageSize=1");
+        Assert.True(raw.Headers.CacheControl?.NoStore);
+        using var json = JsonDocument.Parse(await raw.Content.ReadAsStringAsync());
+        Assert.Equal<string>(["actorUserId", "context", "effectiveOn", "kind", "recordedAt"],
+            json.RootElement.GetProperty("items")[0].EnumerateObject().Select(property => property.Name).Order());
+    }
+
+    [Theory]
+    [InlineData("page=0")]
+    [InlineData("pageSize=101")]
+    [InlineData("page=2147483647&pageSize=100")]
+    public async Task GetHistory_OnInvalidPage_ReturnsValidationError(string query)
+    {
+        using var client = await Environment.CreateAuthenticatedClientAsync("User");
+        using var response = await client.GetAsync($"{Route}/{Guid.NewGuid()}/history?{query}");
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
     }
 
     [Theory]
@@ -342,8 +402,29 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.False(await db.CampaignParticipants.AnyAsync());
         Assert.False(await db.CampaignParticipationPeriods.AnyAsync());
         Assert.False(await db.CampaignMasterAssignments.AnyAsync());
+        Assert.False(await db.CampaignLifecycleChanges.AnyAsync());
         if (!deleteAccount)
             Assert.Equal(concurrencyStamp, (await db.Users.AsNoTracking().SingleAsync(user => user.Id == creator.Id)).ConcurrencyStamp);
+    }
+
+    [Fact]
+    public async Task Create_OnHistorySaveFailure_RollsBackCampaignAndAccountWrite()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        var gameId = await AddGameAsync();
+        await using var db = Environment.CreateDbContext();
+        var stamp = (await db.Users.AsNoTracking().SingleAsync(user => user.Id == creator.Id)).ConcurrencyStamp;
+        _save.BeforeSave = context => context.ChangeTracker.Entries<CampaignLifecycleChange>().Any()
+            ? Task.FromException(new InvalidOperationException("Injected campaign history save failure."))
+            : Task.CompletedTask;
+
+        using var response = await owner.PostAsJsonAsync(Route,
+            new CreateCampaignRequest { Name = "Campaign", GameId = gameId, IsOneshot = true });
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.InternalServerError);
+        Assert.False(await db.Campaigns.AnyAsync());
+        Assert.False(await db.CampaignLifecycleChanges.AnyAsync());
+        Assert.Equal(stamp, (await db.Users.AsNoTracking().SingleAsync(user => user.Id == creator.Id)).ConcurrencyStamp);
     }
 
     [Fact]
@@ -372,9 +453,15 @@ public sealed class CampaignTests : IntegrationTestBase
         using var response = await deletion;
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
         Assert.Null((await db.Users.AsNoTracking().SingleAsync(user => user.Id == creator.Id)).DeletedAt);
-        Assert.Null((await db.CampaignParticipationPeriods.AsNoTracking().SingleAsync()).EndedAt);
-        Assert.Null((await db.CampaignMasterAssignments.AsNoTracking().SingleAsync()).EndedAt);
+        var period = await db.CampaignParticipationPeriods.AsNoTracking().SingleAsync();
+        Assert.Null(period.EndedAt);
+        Assert.Null(period.EndedByUserId);
+        Assert.Null(period.EndCause);
+        var assignment = await db.CampaignMasterAssignments.AsNoTracking().SingleAsync();
+        Assert.Null(assignment.EndedAt);
+        Assert.Null(assignment.EndedByUserId);
         Assert.False(await db.CampaignCompletions.AnyAsync());
+        Assert.Equal(3, (await ReadHistoryAsync(admin, campaign.Id)).TotalCount);
         using var stillAuthorized = await owner.GetAsync(Route);
         Assert.Equal(HttpStatusCode.OK, stillAuthorized.StatusCode);
     }
@@ -401,8 +488,16 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var campaign = await response.Content.ReadFromJsonAsync<CampaignResponse>();
         Assert.NotNull(campaign);
-        Assert.Equal($"{Route}/{campaign.Id}", response.Headers.Location?.AbsolutePath);
+        Assert.Equal($"{Route}?id={campaign.Id}", response.Headers.Location?.PathAndQuery);
         return campaign;
+    }
+
+    private static async Task<PagedResponse<CampaignHistoryItem>> ReadHistoryAsync(HttpClient client, Guid id,
+        string query = "")
+    {
+        var page = await client.GetFromJsonAsync<PagedResponse<CampaignHistoryItem>>($"{Route}/{id}/history{query}");
+        Assert.NotNull(page);
+        return page;
     }
 
     private sealed class CampaignClock : TimeProvider

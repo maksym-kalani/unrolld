@@ -211,8 +211,18 @@ namespace Unrolld.Data.Migrations
                     b.Property<Guid>("CampaignId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Cause")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<DateOnly>("CompletedOn")
                         .HasColumnType("date");
+
+                    b.Property<string>("PreviousStatus")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
 
                     b.Property<DateTime>("RecordedAt")
                         .HasColumnType("timestamp with time zone");
@@ -224,6 +234,45 @@ namespace Unrolld.Data.Migrations
                     b.HasIndex("CampaignId");
 
                     b.ToTable("CampaignCompletions");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignLifecycleChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorUserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CampaignId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("EffectiveOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(11)
+                        .HasColumnType("character varying(11)");
+
+                    b.Property<bool?>("NewIsOneshot")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("PreviousIsOneshot")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("CampaignId");
+
+                    b.ToTable("CampaignLifecycleChanges");
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.CampaignMasterAssignment", b =>
@@ -238,11 +287,26 @@ namespace Unrolld.Data.Migrations
                     b.Property<DateTime?>("EndedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("EndedByUserId")
+                        .HasColumnType("text");
+
                     b.Property<DateOnly?>("EndedOn")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("PreviousAssignmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("StartCause")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<DateTime>("StartedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("StartedByUserId")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<DateOnly>("StartedOn")
                         .HasColumnType("date");
@@ -252,6 +316,12 @@ namespace Unrolld.Data.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("EndedByUserId");
+
+                    b.HasIndex("StartedByUserId");
+
+                    b.HasIndex("CampaignId", "PreviousAssignmentId");
 
                     b.HasIndex("CampaignId", "UserId");
 
@@ -288,8 +358,15 @@ namespace Unrolld.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("EndCause")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<DateTime?>("EndedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EndedByUserId")
+                        .HasColumnType("text");
 
                     b.Property<DateOnly?>("EndedOn")
                         .HasColumnType("date");
@@ -297,13 +374,26 @@ namespace Unrolld.Data.Migrations
                     b.Property<Guid>("ParticipantId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("StartCause")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<DateTime>("StartedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("StartedByUserId")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<DateOnly>("StartedOn")
                         .HasColumnType("date");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("EndedByUserId");
+
+                    b.HasIndex("StartedByUserId");
 
                     b.HasIndex(new[] { "ParticipantId" }, "IX_CampaignParticipationPeriods_Open")
                         .IsUnique()
@@ -871,6 +961,21 @@ namespace Unrolld.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignLifecycleChange", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Unrolld.Data.Entities.Campaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.CampaignMasterAssignment", b =>
                 {
                     b.HasOne("Unrolld.Data.Entities.Campaign", null)
@@ -879,12 +984,31 @@ namespace Unrolld.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Unrolld.Data.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("EndedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Unrolld.Data.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("StartedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Unrolld.Data.Entities.CampaignMasterAssignment", "PreviousAssignment")
+                        .WithMany()
+                        .HasForeignKey("CampaignId", "PreviousAssignmentId")
+                        .HasPrincipalKey("CampaignId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Unrolld.Data.Entities.CampaignParticipant", null)
                         .WithMany()
                         .HasForeignKey("CampaignId", "UserId")
                         .HasPrincipalKey("CampaignId", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("PreviousAssignment");
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.CampaignParticipant", b =>
@@ -904,10 +1028,21 @@ namespace Unrolld.Data.Migrations
 
             modelBuilder.Entity("Unrolld.Data.Entities.CampaignParticipationPeriod", b =>
                 {
+                    b.HasOne("Unrolld.Data.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("EndedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Unrolld.Data.Entities.CampaignParticipant", null)
                         .WithMany("Periods")
                         .HasForeignKey("ParticipantId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Unrolld.Data.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("StartedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

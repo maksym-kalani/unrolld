@@ -4,8 +4,9 @@ using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Helpers;
 using Unrolld.Business.Models.Common;
+using Unrolld.Business.Services;
 
-namespace Unrolld.Business.Services;
+namespace Unrolld.Business.Extensions;
 
 internal static class PagedQueryExtensions
 {
@@ -28,14 +29,28 @@ internal static class PagedQueryExtensions
         Func<TProjection, TResponse> map,
         CancellationToken ct)
     {
+        return await query.ToPagedResponseAsync(request, source =>
+        {
+            ValidateSort(request, sortMap);
+            return source.ApplySort(request, sortMap);
+        }, projection, map, ct);
+    }
+
+    public static async Task<PagedResponse<TResponse>> ToPagedResponseAsync<TEntity, TProjection, TResponse>(
+        this IQueryable<TEntity> query,
+        PagedRequest request,
+        Func<IQueryable<TEntity>, IOrderedQueryable<TEntity>> order,
+        Expression<Func<TEntity, TProjection>> projection,
+        Func<TProjection, TResponse> map,
+        CancellationToken ct)
+    {
         var offset = (long)(request.Page - 1) * request.PageSize;
         if (offset > int.MaxValue)
             throw new BusinessValidationException(StringConstants.PageTooLarge);
-        ValidateSort(request, sortMap);
 
+        var ordered = order(query);
         var totalCount = await query.CountAsync(ct);
-        var projected = await query
-            .ApplySort(request, sortMap)
+        var projected = await ordered
             .Skip((int)offset)
             .Take(request.PageSize)
             .Select(projection)
@@ -59,7 +74,7 @@ internal static class PagedQueryExtensions
                 string.Join(", ", sortMap.SupportedFields)));
     }
 
-    private static IQueryable<TEntity> ApplySort<TEntity>(
+    private static IOrderedQueryable<TEntity> ApplySort<TEntity>(
         this IQueryable<TEntity> query,
         PagedRequest request,
         SortMap<TEntity> sortMap)

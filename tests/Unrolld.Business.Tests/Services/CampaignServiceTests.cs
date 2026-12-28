@@ -130,9 +130,16 @@ public sealed class CampaignServiceTests
         // Arrange
         var campaign = new Campaign { Id = Guid.NewGuid(), Name = "Selected", GameId = Guid.NewGuid(), Status = CampaignStatus.Ongoing, IsOneshot = true };
         var campaigns = new MockQuery<Campaign>(campaign);
+        var current = new AsyncRows<CampaignCurrentRow>(new CampaignCurrentRow
+        {
+            Campaign = campaign,
+            MasterUserId = "member",
+            UserIds = ["member"],
+        });
         context.Set<Campaign>().Returns(campaigns.Rows);
+        campaigns.Provider.CreateQuery<CampaignCurrentRow>(Arg.Any<Expression>()).Returns(current);
         campaigns.Provider.ExecuteAsync<Task<int>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(5));
-        var request = new CampaignQueryRequest { Page = 2, PageSize = 3, Name = filtered ? "Selected" : null, GameId = filtered ? campaign.GameId : null, Status = filtered ? CampaignStatus.Ongoing : null, MemberUserId = filtered ? "member" : null };
+        var request = new CampaignQueryRequest { Page = 2, PageSize = 3, Id = filtered ? campaign.Id : null, Name = filtered ? "Selected" : null, GameId = filtered ? campaign.GameId : null, Status = filtered ? CampaignStatus.Ongoing : null, MemberUserId = filtered ? "member" : null };
 
         // Act
         var result = await sut.QueryAsync(request);
@@ -141,6 +148,8 @@ public sealed class CampaignServiceTests
         Assert.Equal((2, 3, 5), (result.Page, result.PageSize, result.TotalCount));
         var item = Assert.Single(result.Items);
         Assert.Equal((campaign.Id, campaign.Name, campaign.GameId, "Ongoing", true), (item.Id, item.Name, item.GameId, item.Status, item.IsOneshot));
+        Assert.Equal("member", item.MasterUserId);
+        Assert.Equal("member", Assert.Single(item.UserIds));
     }
 
     public static TheoryData<CreateCampaignRequest> InvalidCreation => new()

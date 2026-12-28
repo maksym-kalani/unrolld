@@ -9,6 +9,15 @@ public sealed class CampaignMasterAssignmentConfiguration : IEntityTypeConfigura
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<CampaignMasterAssignment> builder)
     {
+        builder.Property(assignment => assignment.StartCause).HasConversion<string>().HasMaxLength(32);
+        builder.HasOne<User>().WithMany().HasForeignKey(assignment => assignment.StartedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<User>().WithMany().HasForeignKey(assignment => assignment.EndedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(assignment => assignment.PreviousAssignment).WithMany()
+            .HasForeignKey(assignment => new { assignment.CampaignId, assignment.PreviousAssignmentId })
+            .HasPrincipalKey(assignment => new { assignment.CampaignId, assignment.Id })
+            .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Campaign>().WithMany(campaign => campaign.MasterAssignments)
             .HasForeignKey(assignment => assignment.CampaignId);
         builder.HasOne<CampaignParticipant>().WithMany()

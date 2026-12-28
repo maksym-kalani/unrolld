@@ -18,12 +18,12 @@ public sealed class CampaignsControllerTests
     }
 
     [Fact]
-    public async Task Create_OnSuccess_ReturnsCreatedItemAndDetailRoute()
+    public async Task Create_OnSuccess_ReturnsCreatedItemAndFilteredQueryRoute()
     {
         // Arrange
         using var cancellation = new CancellationTokenSource();
         var request = new CreateCampaignRequest { Name = "Campaign", GameId = Guid.NewGuid(), IsOneshot = true };
-        var expected = new CampaignResponse { Id = Guid.NewGuid(), Name = "Campaign" };
+        var expected = new CampaignResponse { Id = Guid.NewGuid(), Name = "Campaign", CreatorUserId = "creator", UserIds = ["creator"] };
         service.CreateAsync(request, cancellation.Token).Returns(expected);
 
         // Act
@@ -31,7 +31,7 @@ public sealed class CampaignsControllerTests
 
         // Assert
         var created = Assert.IsType<CreatedAtActionResult>(result.Result);
-        Assert.Equal(nameof(CampaignsController.GetById), created.ActionName);
+        Assert.Equal(nameof(CampaignsController.Query), created.ActionName);
         Assert.Equal(expected.Id, created.RouteValues!["id"]);
         Assert.Same(expected, created.Value);
         await service.Received(1).CreateAsync(request, cancellation.Token);
@@ -45,7 +45,7 @@ public sealed class CampaignsControllerTests
         var request = new CampaignQueryRequest();
         var expected = new PagedResponse<CampaignResponse>
         {
-            Items = [new() { Id = Guid.NewGuid(), Name = "Campaign" }],
+            Items = [new() { Id = Guid.NewGuid(), Name = "Campaign", CreatorUserId = "creator", UserIds = ["creator"] }],
             Page = 2,
             PageSize = 10,
             TotalCount = 11
@@ -63,22 +63,29 @@ public sealed class CampaignsControllerTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task GetById_OnServiceResult_ReturnsDetailOrNotFound(bool found)
+    public async Task GetHistory_OnServiceResult_ReturnsPageOrNotFound(bool found)
     {
         // Arrange
         using var cancellation = new CancellationTokenSource();
         var id = Guid.NewGuid();
-        var expected = found ? new CampaignDetailResponse { Id = id, Name = "Campaign", CreatorUserId = "creator" } : null;
-        service.GetByIdAsync(id, cancellation.Token).Returns(expected);
+        var request = new CampaignHistoryQueryRequest { Page = 2 };
+        var expected = found ? new PagedResponse<CampaignHistoryItem>
+        {
+            Items = [],
+            Page = request.Page,
+            PageSize = request.PageSize,
+            TotalCount = 3,
+        } : null;
+        service.GetHistoryAsync(id, request, cancellation.Token).Returns(expected);
 
         // Act
-        var result = await sut.GetById(id, cancellation.Token);
+        var result = await sut.GetHistory(id, request, cancellation.Token);
 
         // Assert
         if (found)
             Assert.Same(expected, result.Value);
         else
             Assert.IsType<NotFoundResult>(result.Result);
-        await service.Received(1).GetByIdAsync(id, cancellation.Token);
+        await service.Received(1).GetHistoryAsync(id, request, cancellation.Token);
     }
 }

@@ -2,10 +2,11 @@ using System.Linq.Expressions;
 using NSubstitute;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
+using Unrolld.Business.Extensions;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Services;
 
-namespace Unrolld.Business.Tests.Services;
+namespace Unrolld.Business.Tests.Extensions;
 
 public sealed class PagedQueryExtensionsTests
 {

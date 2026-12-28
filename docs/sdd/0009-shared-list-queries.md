@@ -155,7 +155,7 @@ See [SDD 0014](0014-integration-test-policy.md#shared-list-queries) for deferred
 ### Sources
 
 - [Request](../../src/Unrolld.Business/Models/Common/PagedRequest.cs) and [response](../../src/Unrolld.Business/Models/Common/PagedResponse.cs).
-- [Sort map](../../src/Unrolld.Business/Services/SortMap.cs) and [query helper](../../src/Unrolld.Business/Services/PagedQueryExtensions.cs).
+- [Sort map](../../src/Unrolld.Business/Services/SortMap.cs) and [query helper](../../src/Unrolld.Business/Extensions/PagedQueryExtensions.cs).
 - [NUL validation](../../src/Unrolld.Business/Models/Common/NoNullByteAttribute.cs).
 - [Ban query predicates](../../src/Unrolld.Business/Services/UserBanQueryExtensions.cs).
 - [Query tests](../../tests/Unrolld.Business.Tests/Services/PagedQueryExtensionsTests.cs).

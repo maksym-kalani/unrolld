@@ -18,6 +18,7 @@ public class AppDbContext : IdentityDbContext<User, IdentityRole, string, Identi
     public DbSet<CampaignParticipationPeriod> CampaignParticipationPeriods => Set<CampaignParticipationPeriod>();
     public DbSet<CampaignMasterAssignment> CampaignMasterAssignments => Set<CampaignMasterAssignment>();
     public DbSet<CampaignCompletion> CampaignCompletions => Set<CampaignCompletion>();
+    public DbSet<CampaignLifecycleChange> CampaignLifecycleChanges => Set<CampaignLifecycleChange>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<UserBan> UserBans => Set<UserBan>();
     public DbSet<UserProfileLink> UserProfileLinks => Set<UserProfileLink>();

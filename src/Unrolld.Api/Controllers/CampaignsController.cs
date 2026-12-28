@@ -17,17 +17,18 @@ public sealed class CampaignsController(ICampaignService service) : ControllerBa
     public async Task<ActionResult<CampaignResponse>> Create(CreateCampaignRequest request, CancellationToken ct)
     {
         var created = await service.CreateAsync(request, ct);
-        return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
+        return CreatedAtAction(nameof(Query), new { id = created.Id }, created);
     }
 
     [HttpGet]
     public async Task<ActionResult<PagedResponse<CampaignResponse>>> Query(
         [FromQuery] CampaignQueryRequest request, CancellationToken ct) => await service.QueryAsync(request, ct);
 
-    [HttpGet("{id:guid}")]
-    public async Task<ActionResult<CampaignDetailResponse>> GetById(Guid id, CancellationToken ct)
+    [HttpGet("{id:guid}/history")]
+    public async Task<ActionResult<PagedResponse<CampaignHistoryItem>>> GetHistory(Guid id,
+        [FromQuery] CampaignHistoryQueryRequest request, CancellationToken ct)
     {
-        var campaign = await service.GetByIdAsync(id, ct);
-        return campaign is null ? NotFound() : campaign;
+        var history = await service.GetHistoryAsync(id, request, ct);
+        return history is null ? NotFound() : history;
     }
 }

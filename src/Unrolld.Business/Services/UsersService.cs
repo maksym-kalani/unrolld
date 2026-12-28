@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using NodaTime;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
+using Unrolld.Business.Extensions;
 using Unrolld.Business.Helpers;
 using Unrolld.Business.Interfaces;
 using Unrolld.Business.Mappers;
@@ -525,14 +526,16 @@ public class UsersService(
             var period = campaign.Participants.Single().Periods.Single();
             period.EndedOn = date;
             period.EndedAt = now;
+            period.EndedByUserId = actorId;
+            period.EndCause = CampaignHistoryCause.AccountDeletion;
             var master = campaign.MasterAssignments.Single();
             master.EndedOn = date;
             master.EndedAt = now;
+            master.EndedByUserId = actorId;
             dbContext.Entry(campaign).Property(item => item.Status).IsModified = true;
             if (campaign.Status == CampaignStatus.Ended)
                 continue;
 
-            campaign.Status = CampaignStatus.Ended;
             dbContext.CampaignCompletions.Add(new CampaignCompletion
             {
                 Id = Guid.NewGuid(),
@@ -540,7 +543,10 @@ public class UsersService(
                 ActorUserId = actorId,
                 CompletedOn = date,
                 RecordedAt = now,
+                PreviousStatus = campaign.Status,
+                Cause = CampaignHistoryCause.LastParticipantAccountDeletion,
             });
+            campaign.Status = CampaignStatus.Ended;
         }
     }
 
