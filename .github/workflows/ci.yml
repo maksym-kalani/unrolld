@@ -66,3 +66,13 @@ jobs:
       - name: Remove check image
         if: always() && steps.build.outcome == 'success'
         run: docker image rm "$IMAGE_TAG"
+
+  nix-check:
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Check flake
+        run: nix flake check --no-update-lock-file -L
