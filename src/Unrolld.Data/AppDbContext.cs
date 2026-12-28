@@ -13,6 +13,11 @@ public class AppDbContext : IdentityDbContext<User, IdentityRole, string, Identi
     public DbSet<Game> Games => Set<Game>();
     public DbSet<GameLink> GameLinks => Set<GameLink>();
     public DbSet<GameTag> GameTags => Set<GameTag>();
+    public DbSet<Campaign> Campaigns => Set<Campaign>();
+    public DbSet<CampaignParticipant> CampaignParticipants => Set<CampaignParticipant>();
+    public DbSet<CampaignParticipationPeriod> CampaignParticipationPeriods => Set<CampaignParticipationPeriod>();
+    public DbSet<CampaignMasterAssignment> CampaignMasterAssignments => Set<CampaignMasterAssignment>();
+    public DbSet<CampaignCompletion> CampaignCompletions => Set<CampaignCompletion>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<UserBan> UserBans => Set<UserBan>();
     public DbSet<UserProfileLink> UserProfileLinks => Set<UserProfileLink>();
