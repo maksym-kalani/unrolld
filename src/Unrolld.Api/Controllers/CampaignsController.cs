@@ -20,6 +20,13 @@ public sealed class CampaignsController(ICampaignService service) : ControllerBa
         return CreatedAtAction(nameof(Query), new { id = created.Id }, created);
     }
 
+    [HttpPost("{id:guid}/invitations")]
+    public async Task<IActionResult> Invite(Guid id, SendCampaignInvitationRequest request, CancellationToken ct)
+    {
+        await service.SendInvitationAsync(id, request, ct);
+        return StatusCode(StatusCodes.Status201Created);
+    }
+
     [HttpDelete("{id:guid}/participation")]
     public async Task<IActionResult> Leave(Guid id, CancellationToken ct)
     {

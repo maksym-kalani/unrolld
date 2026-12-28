@@ -164,6 +164,26 @@ public sealed class CampaignServiceTests
         Assert.Empty(context.ReceivedCalls());
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("user\0")]
+    public async Task SendInvitationAsync_OnInvalidTarget_RejectsBeforeDatabaseAccess(string userId)
+    {
+        await Assert.ThrowsAsync<BusinessValidationException>(() =>
+            sut.SendInvitationAsync(Guid.NewGuid(), new SendCampaignInvitationRequest { UserId = userId }));
+        Assert.Empty(context.ReceivedCalls());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("accepted")]
+    public async Task RespondToInvitationAsync_OnInvalidDecision_RejectsBeforeDatabaseAccess(string decision)
+    {
+        await Assert.ThrowsAsync<BusinessValidationException>(() =>
+            sut.RespondToInvitationAsync(Guid.NewGuid(), new RespondToCampaignInvitationRequest { Decision = decision }));
+        Assert.Empty(context.ReceivedCalls());
+    }
+
     [Fact]
     public async Task EndParticipationForDeletedUserAsync_OnDifferentTransaction_RejectsBeforeCampaignWrite()
     {

@@ -503,6 +503,9 @@ public class UsersService(
 
         await dbContext.UserProfileLinks.Where(link => link.UserId == user.Id).ExecuteDeleteAsync(ct);
         await dbContext.Notifications.Where(item => item.RecipientId == user.Id).ExecuteDeleteAsync(ct);
+        await dbContext.CampaignInvitations.Where(invitation => invitation.Decision == null
+                && (invitation.SenderUserId == user.Id || invitation.RecipientUserId == user.Id))
+            .ExecuteDeleteAsync(ct);
         await dbContext.UserFollows.Where(follow => follow.FollowerId == user.Id || follow.FollowedId == user.Id)
             .ExecuteDeleteAsync(ct);
         await dbContext.UserFavoriteGames.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])

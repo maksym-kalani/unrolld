@@ -18,7 +18,7 @@ namespace Unrolld.Business.Services;
 public sealed class CampaignService(AppDbContext context, IAuthContext authContext, TimeProvider timeProvider,
     DateTimeZone instanceZone, INotificationsService notifications) : ICampaignService
 {
-    private const int ParticipantLimit = 10;
+    private const int ParticipantLimit = 25;
 
     private static readonly SortMap<Campaign> SortMap =
         new SortMap<Campaign>(nameof(Campaign.Name), SortDirection.Asc, campaign => campaign.Id)
@@ -201,10 +201,15 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         }
     }
 
-    private async Task<(Campaign Campaign, User Actor)> LoadGroupAsync(Guid id, string actorId, CancellationToken ct)
+    private Task<User> LoadActorAsync(string actorId, DateTime now, CancellationToken ct)
     {
         var stamp = authContext.SecurityStamp ?? throw new AuthenticationException(StringConstants.AuthenticationRequired);
-        var actor = await UserEligibilityHelper.LoadAsync(context, actorId, stamp, timeProvider.GetUtcNow().UtcDateTime, ct);
+        return UserEligibilityHelper.LoadAsync(context, actorId, stamp, now, ct);
+    }
+
+    private async Task<(Campaign Campaign, User Actor)> LoadGroupAsync(Guid id, string actorId, CancellationToken ct)
+    {
+        var actor = await LoadActorAsync(actorId, timeProvider.GetUtcNow().UtcDateTime, ct);
         var campaign = await WithActiveMembership()
             .SingleOrDefaultAsync(item => item.Id == id, ct) ?? throw new NotFoundException(StringConstants.CampaignNotFound);
         if (!campaign.Participants.Any(participant => participant.UserId == actorId))
@@ -239,6 +244,98 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         var instant = timeProvider.GetUtcNow();
         EndPeriod(participant.Periods.Single(), actorId, LocalDate(instant), instant.UtcDateTime, cause);
         return context.SaveChangesAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task SendInvitationAsync(Guid id, SendCampaignInvitationRequest request, CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        var actorId = authContext.GetUserIdOrThrow();
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
+            RequireCampaignManager(campaign, actorId);
+            RequireNotEndedCampaign(campaign);
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            var target = await context.VisibleDirectoryUsers(now).SingleOrDefaultAsync(user => user.Id == request.UserId, ct)
+                ?? throw new NotFoundException(StringConstants.AccountNotFound);
+            if (campaign.Participants.Any(participant => participant.UserId == target.Id))
+                throw new ConflictException(StringConstants.CampaignAlreadyParticipating);
+
+            await CoordinateAccountsAsync([target.Id], actor, ct);
+            await AdvanceCampaignVersionsAsync([campaign], ct);
+            if (await context.CampaignInvitations.AnyAsync(invitation => invitation.CampaignId == id
+                    && invitation.RecipientUserId == target.Id && invitation.Decision == null, ct))
+                throw new ConflictException(StringConstants.CampaignInvitationAlreadyPending);
+
+            var invitation = new CampaignInvitation
+            {
+                Id = Guid.NewGuid(),
+                CampaignId = id,
+                SenderUserId = actorId,
+                RecipientUserId = target.Id,
+                CreatedAt = now,
+            };
+            context.CampaignInvitations.Add(invitation);
+            await NotifyAsync(transaction, [target.Id], NotificationKind.InvitationReceived,
+                StringConstants.InvitationReceivedTitle, StringConstants.InvitationReceivedDescription,
+                new NotificationContext { ActorUserId = actorId, CampaignId = id, InvitationId = invitation.Id }, ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task RespondToInvitationAsync(Guid id, RespondToCampaignInvitationRequest request,
+        CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        var actorId = authContext.GetUserIdOrThrow();
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var instant = timeProvider.GetUtcNow();
+            var actor = await LoadActorAsync(actorId, instant.UtcDateTime, ct);
+            var invitation = await context.CampaignInvitations.SingleOrDefaultAsync(item => item.Id == id
+                && item.RecipientUserId == actorId, ct) ?? throw new NotFoundException(StringConstants.CampaignInvitationNotFound);
+            if (invitation.Decision is not null)
+                throw new ConflictException(StringConstants.CampaignInvitationAlreadyAnswered);
+
+            await CoordinateAccountsAsync([invitation.SenderUserId], actor, ct);
+            var accept = request.Decision == RespondToCampaignInvitationRequest.Accept;
+            if (accept)
+                await JoinAsync(invitation.CampaignId, actorId, instant, transaction, ct);
+
+            invitation.Decision = accept ? CampaignInvitationDecision.Accepted : CampaignInvitationDecision.Declined;
+            await NotifyAsync(transaction, [invitation.SenderUserId],
+                accept ? NotificationKind.InvitationAccepted : NotificationKind.InvitationDeclined,
+                accept ? StringConstants.InvitationAcceptedTitle : StringConstants.InvitationDeclinedTitle,
+                accept ? StringConstants.InvitationAcceptedDescription : StringConstants.InvitationDeclinedDescription,
+                new NotificationContext { ActorUserId = actorId, CampaignId = invitation.CampaignId, InvitationId = id }, ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<PagedResponse<CampaignInvitationResponse>> QueryInvitationsAsync(CampaignInvitationQueryRequest request,
+        CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        var recipientId = authContext.GetUserIdOrThrow();
+        var page = new PagedRequest { Page = request.Page, PageSize = request.PageSize };
+        var visibleSenders = context.VisibleDirectoryUsers(timeProvider.GetUtcNow().UtcDateTime);
+        return context.CampaignInvitations.AsNoTracking()
+            .Where(invitation => invitation.RecipientUserId == recipientId && invitation.Decision == null)
+            .ToPagedResponseAsync(page, query => query.OrderByDescending(invitation => invitation.CreatedAt)
+                .ThenBy(invitation => invitation.Id), CampaignInvitationMapper.Project(visibleSenders), item => item, ct);
     }
 
     /// <inheritdoc />
