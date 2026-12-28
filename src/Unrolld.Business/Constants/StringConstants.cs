@@ -97,6 +97,16 @@ public static class StringConstants
     public const string CampaignCompletedTitle = "Campaign completed";
     public const string CampaignCompletedDescription = "The campaign has ended.";
 
+    // Campaign sessions
+    public const string CampaignSessionNotFound = "Campaign session not found.";
+    public const string CampaignSessionDateRequiresOneshot = "Only oneshots can receive a first session date.";
+    public const string CampaignSessionDateBeforeCreation = "The session date cannot be before campaign creation.";
+    public const string CampaignSessionDateAlreadyAssigned = "The session already has a date.";
+    public const string CampaignSessionDateRequiresOngoing = "The campaign must be Ongoing to assign a session date.";
+    public const string CampaignSessionRecordingRequiresRecurring = "Only recurring campaigns can record occurrences.";
+    public const string CampaignSessionDateChangedTitle = "Campaign session date changed";
+    public const string CampaignSessionDateChangedDescription = "A date was assigned to the campaign session.";
+
     // Campaign invitations
     public const string CampaignInvitationNotFound = "Campaign invitation not found.";
     public const string CampaignInvitationAlreadyPending = "The account already has a pending invitation.";

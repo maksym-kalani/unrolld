@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
+using Unrolld.Business.Extensions;
 using Unrolld.Business.Models.Auth;
-using Unrolld.Business.Services;
 using Unrolld.Data;
 using Unrolld.Data.Entities;
 

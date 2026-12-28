@@ -1,6 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
+using Unrolld.Business.Extensions;
+using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Game;
 using Unrolld.Business.Models.Notifications;
 using Unrolld.Business.Models.Users;
@@ -54,6 +56,8 @@ internal static class RequestValidationHelper
                 Validate((object?)link);
         else if (request is CreateNotificationRequest notificationRequest)
             ValidateNotificationContext(notificationRequest.Kind, notificationRequest.Context);
+        else if (request is CreateCampaignRequest { IsOneshot: false, OneshotSessionDate: not null })
+            throw new BusinessValidationException(StringConstants.CampaignSessionDateRequiresOneshot);
     }
 
     public static void Validate(IReadOnlyList<GameLinkRequest?>? links)

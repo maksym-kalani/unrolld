@@ -14,7 +14,7 @@ using Unrolld.Business.Models.Notifications;
 using Unrolld.Business.Models.StoredFiles;
 using Unrolld.Business.Models.Users;
 using Unrolld.Data;
-using Unrolld.Data.Configurations;
+using Unrolld.Data.Constants;
 using Unrolld.Data.Entities;
 
 namespace Unrolld.Business.Services;
@@ -508,7 +508,7 @@ public class UsersService(
             .ExecuteDeleteAsync(ct);
         await dbContext.UserFollows.Where(follow => follow.FollowerId == user.Id || follow.FollowedId == user.Id)
             .ExecuteDeleteAsync(ct);
-        await dbContext.UserFavoriteGames.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+        await dbContext.UserFavoriteGames.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(favorite => favorite.UserId == user.Id).ExecuteDeleteAsync(ct);
         await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id, ct);
         var picture = await RetireProfilePictureAsync(user, ct);

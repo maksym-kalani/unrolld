@@ -31,6 +31,15 @@ public static class CampaignMapper
             PictureId = character.PictureId,
         };
 
+    internal static CampaignSessionResponse ToResponse(this CampaignSessionRow row) =>
+        new()
+        {
+            Id = row.Session.Id,
+            Date = row.Session.Date,
+            MasterUserId = row.MasterUserId,
+            Status = row.Status.ToString(),
+        };
+
     internal static CampaignHistoryItem ToResponse(this CampaignHistoryRow row)
     {
         var (previousStatus, newStatus) = row.LifecycleKind switch

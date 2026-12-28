@@ -14,7 +14,7 @@ using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Game;
 using Unrolld.Business.Models.StoredFiles;
 using Unrolld.Data;
-using Unrolld.Data.Configurations;
+using Unrolld.Data.Constants;
 using Unrolld.Data.Entities;
 
 namespace Unrolld.Business.Services;
@@ -47,7 +47,7 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
         IQueryable<Game> query = context.Games.AsNoTracking()
             .Include(g => g.Links).Include(g => g.Tags).AsSplitQuery();
         if (includeDeletionTime)
-            query = query.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]);
+            query = query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]);
         if (request.State == GameState.Deleted)
             query = query.Where(g => g.DeletedAt != null);
         if (PostgresLikePattern.ForLiteralSubstring(request.Name) is { } pattern)
@@ -298,7 +298,7 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
     public async Task<bool> RestoreAsync(Guid id, CancellationToken ct = default)
     {
         var existing = await context.Games
-            .IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .SingleOrDefaultAsync(g => g.Id == id && g.DeletedAt != null, ct);
         if (existing is null)
             return false;

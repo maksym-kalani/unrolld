@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Unrolld.Jobs;
+namespace Unrolld.Jobs.Extensions;
 
 public static class ServiceCollectionExtensions
 {

@@ -24,7 +24,7 @@ Deletion does not inspect retained content for PII or define log and backup rete
 It checks missing and already-deleted accounts before starting its transaction.
 It removes roles and password, then replaces username and email with values derived from the unchanged account ID.
 It clears phone fields, disables two-factor authentication, sets permanent Identity lockout, and sets `DeletedAt`.
-It revokes active refresh records through [RefreshTokenOps](../../src/Unrolld.Business/Services/RefreshTokenOps.cs).
+It revokes active refresh records through [RefreshTokenOps](../../src/Unrolld.Business/Helpers/RefreshTokenOps.cs).
 It keeps the account ID, linked bans, claims, external logins, stored Identity tokens, and old refresh rows.
 It does not explicitly clear stored authenticator keys or recovery material.
 No self-service endpoint, last-working-Admin safeguard, or complete privacy inventory exists in this flow.
@@ -88,7 +88,7 @@ Roll back the attempt. Reload state, repeat authorization checks, and try a fres
 Allow at most three name attempts across the operation, including the first attempt. Do not reset the shared concurrency retry budget.
 After three collisions, return 409 without partial changes. Do not classify unrelated failures as name collisions.
 
-[Identity configuration](../../src/Unrolld.Data/ServiceCollectionExtensions.cs) sets `RequireUniqueEmail` to true.
+[Identity configuration](../../src/Unrolld.Data/Extensions/ServiceCollectionExtensions.cs) sets `RequireUniqueEmail` to true.
 Keep that setting for active accounts. Complete all Identity writes before clearing the deleted account's email.
 In the same transaction, set `Email` and `NormalizedEmail` to null and `EmailConfirmed` to false on the tracked account.
 Use `SaveChangesAsync` with the account concurrency check. Do not call Identity updates after clearing the email.

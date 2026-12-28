@@ -1,6 +1,6 @@
 using Unrolld.Data.Entities;
 
-namespace Unrolld.Business.Services;
+namespace Unrolld.Business.Extensions;
 
 internal static class UserBanQueryExtensions
 {

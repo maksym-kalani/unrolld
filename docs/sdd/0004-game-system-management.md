@@ -146,7 +146,7 @@ No ownership boundary is required; future callers still need an authorized bound
 The [exception middleware](../../src/Unrolld.Api/Middleware/ExceptionHandlingMiddleware.cs) handles unexpected failures.
 The shared [API infrastructure SDD](0010-api-infrastructure.md) describes these mechanisms.
 
-Custom errors use [ProblemDetailsHelper](../../src/Unrolld.Api/Errors/ProblemDetailsHelper.cs), which writes `application/problem+json` with `traceId`.
+Custom errors use [ProblemDetailsHelper](../../src/Unrolld.Api/Helpers/ProblemDetailsHelper.cs), which writes `application/problem+json` with `traceId`.
 Direct `NotFound()` uses framework processing. Complete HTTP error coverage remains deferred.
 [API infrastructure](0010-api-infrastructure.md#request-logging) defines the Production formatter and its limits under TECH-11.
 
@@ -168,7 +168,7 @@ Existing migration history:
 - [AddNameMaxLength](../../src/Unrolld.Data/Migrations/20260417145019_AddNameMaxLength.cs) limits `Name` to 200 characters.
 - [AddStringMaxLengths](../../src/Unrolld.Data/Migrations/20260417150003_AddStringMaxLengths.cs) limits `Description` and `CoverImageUrl`.
 
-Runtime configuration uses PostgreSQL through [AddData](../../src/Unrolld.Data/ServiceCollectionExtensions.cs).
+Runtime configuration uses PostgreSQL through [AddData](../../src/Unrolld.Data/Extensions/ServiceCollectionExtensions.cs).
 Existing update behavior is replacement, not PATCH.
 
 ## Requirements coverage and verification

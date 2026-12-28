@@ -64,6 +64,8 @@ public sealed class CampaignServiceTests
         context.Set<Campaign>().Returns(campaigns.Rows);
         Campaign? added = null;
         campaigns.Rows.When(set => set.Add(Arg.Any<Campaign>())).Do(call => added = call.Arg<Campaign>());
+        var sessions = new MockQuery<CampaignSession>();
+        context.Set<CampaignSession>().Returns(sessions.Rows);
         var request = new CreateCampaignRequest { Name = "Campaign", GameId = game.Id, IsOneshot = failures == 1 };
 
         // Act
@@ -92,6 +94,10 @@ public sealed class CampaignServiceTests
             Assert.Equal(added.CreatedAt, period.StartedAt);
             await transactions[failures].Received(1).CommitAsync(Arg.Any<CancellationToken>());
         }
+        if (request.IsOneshot == true)
+            sessions.Rows.Received(1).Add(Arg.Is<CampaignSession>(item => item.CampaignId == added!.Id && item.Date == null));
+        else
+            sessions.Rows.DidNotReceive().Add(Arg.Any<CampaignSession>());
         Assert.Equal(Math.Min(failures + 1, 3), starts);
         foreach (var transaction in transactions.Take(failures))
             await transaction.Received(1).RollbackAsync(Arg.Any<CancellationToken>());
@@ -209,6 +215,7 @@ public sealed class CampaignServiceTests
         { new() { Name = "Campaign", IsOneshot = false } },
         { new() { Name = "Campaign", GameId = Guid.NewGuid() } },
         { new() { Name = "Campaign\0", GameId = Guid.NewGuid(), IsOneshot = true } },
+        { new() { Name = "Campaign", GameId = Guid.NewGuid(), IsOneshot = false, OneshotSessionDate = new DateOnly(2026, 1, 1) } },
     };
 
     [Theory]

@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Game;
 using Unrolld.Business.Models.Review;
-using Unrolld.Data.Configurations;
+using Unrolld.Data.Constants;
 using Unrolld.Data.Entities;
 using Xunit;
 
@@ -485,7 +485,7 @@ public sealed class ReviewTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(put, status);
         await HttpAssert.ProblemAsync(delete, status);
         await using var db = Environment.CreateDbContext();
-        var stored = await db.Reviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleAsync();
+        var stored = await db.Reviews.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().SingleAsync();
         Assert.Equal((review.Id, review.Version), (stored.Id, stored.Version));
     }
 
@@ -498,9 +498,9 @@ public sealed class ReviewTests : IntegrationTestBase
         Assert.Equal(included.Select(item => item.Id), direct.Select(item => item.Id));
         Assert.Equal(expected, included.Select(item => item.Id));
 
-        var retained = await db.Reviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+        var retained = await db.Reviews.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .AsNoTracking().SingleAsync();
-        var retainedWithParent = await db.Reviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+        var retainedWithParent = await db.Reviews.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .AsNoTracking().Include(item => item.Game).SingleAsync();
         foreach (var stored in new[] { retained, retainedWithParent })
         {

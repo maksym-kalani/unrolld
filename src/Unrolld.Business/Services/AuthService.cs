@@ -9,6 +9,7 @@ using Microsoft.IdentityModel.Tokens;
 using Unrolld.Business.Configuration;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
+using Unrolld.Business.Extensions;
 using Unrolld.Business.Helpers;
 using Unrolld.Business.Interfaces;
 using Unrolld.Business.Models.Auth;

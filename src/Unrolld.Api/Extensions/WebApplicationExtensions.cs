@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using Unrolld.Api.Errors;
+using Unrolld.Api.Helpers;
 using Unrolld.Business.Configuration;
 using Unrolld.Business.Interfaces;
 using Unrolld.Data;

@@ -1,12 +1,11 @@
 using System.Threading.RateLimiting;
-using Unrolld.Api.Errors;
+using Unrolld.Api.Constants;
+using Unrolld.Api.Helpers;
 
 namespace Unrolld.Api.Extensions;
 
 public static class RateLimitingExtensions
 {
-    public const string AuthPolicy = "auth";
-
     public static IServiceCollection AddAuthRateLimiting(this IServiceCollection services)
     {
         services.AddRateLimiter(options =>
@@ -15,7 +14,7 @@ public static class RateLimitingExtensions
             options.OnRejected = (context, _) => new ValueTask(ProblemDetailsHelper.WriteAsync(
                 context.HttpContext, StatusCodes.Status429TooManyRequests));
 
-            options.AddPolicy(AuthPolicy, httpContext =>
+            options.AddPolicy(RateLimitPolicies.Auth, httpContext =>
             {
                 var key = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
                 return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions

@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Game;
 using Unrolld.Business.Models.Review;
-using Unrolld.Data.Configurations;
+using Unrolld.Data.Constants;
 using Unrolld.Data.Entities;
 using Xunit;
 
@@ -50,7 +50,7 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         Assert.Equal(1, page.TotalCount);
         Assert.Empty(page.Items);
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(_reviewId, (await db.Reviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleAsync()).Id);
+        Assert.Equal(_reviewId, (await db.Reviews.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().SingleAsync()).Id);
     }
 
     [Fact]
@@ -160,9 +160,9 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
         await using var db = Environment.CreateDbContext();
-        var parent = await db.Games.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleAsync();
+        var parent = await db.Games.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().SingleAsync();
         Assert.NotNull(parent.DeletedAt);
-        var stored = await db.Reviews.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleOrDefaultAsync();
+        var stored = await db.Reviews.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().SingleOrDefaultAsync();
         if (method == "POST")
             Assert.Null(stored);
         else

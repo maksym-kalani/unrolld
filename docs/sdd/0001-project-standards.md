@@ -69,9 +69,14 @@ Unrolld.Data <- Unrolld.Business <- Unrolld.Api
 
 - Each layer has a `ServiceCollectionExtensions` class. The data and business methods are `AddData()` and `AddBusiness()`.
 - `Program.cs` composes the application with extension methods. It does not contain business logic or inline middleware.
-- Business services use scoped lifetimes. API setup uses static helper classes with `Add*` and `Use*` methods.
-- C# 14 `extension(Type x)` blocks group extensions for external types.
-- Single-purpose helpers and entity mappers can use classic `this` extension methods.
+- Business services use scoped lifetimes. API setup uses extension methods with `Add*` and `Use*` names.
+
+### Extensions and helpers
+
+- Put extension method classes in `Extensions`. Keep their private implementation code with them.
+- Put reusable static utilities that do not define extension methods in `Helpers`.
+- Keep mappers, constants, and EF entity configurations in their dedicated folders.
+- Use C# 14 `extension(Type x)` blocks to group extensions for external types. Use classic `this` methods for single-purpose extensions and entity mappers.
 
 ### Entities and persistence
 
@@ -137,6 +142,8 @@ These requirements do not introduce a session table, `sid`, external session cac
 - Each service implements its own `I<Name>Service` interface. Service names use `<Name>Service`.
 - Primary constructors inject dependencies.
 - Use `UserManager<User>.FindByIdAsync` to look up an account by ID. Use EF Core for account lists and filters.
+- Build each feature query in the service that owns the operation. If necessary, use a private method in that service. Do not add a separate query class or query layer.
+- Use shared pagination for paged reads and the feature mapper for response mapping. `CampaignService` history and session reads follow this pattern.
 - Business failures use typed exceptions. Normal absent-result cases can return null or false where the contract defines that behavior.
 - Structured operation messages use placeholders, not string interpolation. Do not add passwords or tokens to operation messages.
 - [API infrastructure](0010-api-infrastructure.md#request-logging) defines HTTP logging and Production console masking. Administrative audit remains separate.
@@ -225,8 +232,8 @@ Keep integration tests in `Unrolld.IntegrationTests`. Do not add infrastructure 
 ### Sources
 
 - [API composition](../../src/Unrolld.Api/Program.cs).
-- [Business registration](../../src/Unrolld.Business/ServiceCollectionExtensions.cs).
-- [Data registration](../../src/Unrolld.Data/ServiceCollectionExtensions.cs).
+- [Business registration](../../src/Unrolld.Business/Extensions/ServiceCollectionExtensions.cs).
+- [Data registration](../../src/Unrolld.Data/Extensions/ServiceCollectionExtensions.cs).
 - [Database context](../../src/Unrolld.Data/AppDbContext.cs).
 - [Business tests](../../tests/Unrolld.Business.Tests/Unrolld.Business.Tests.csproj).
 - [API tests](../../tests/Unrolld.Api.Tests/Unrolld.Api.Tests.csproj).

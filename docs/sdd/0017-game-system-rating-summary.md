@@ -34,7 +34,7 @@ The summary uses these rows without a separate store.
 
 [GameService](../../src/Unrolld.Business/Services/GameService.cs) owns the change. Keep `AsNoTracking()` and pass the request cancellation token.
 Keep the current name and state filters. The catalog count query counts matching systems and does not read reviews.
-Extend [PagedQueryExtensions](../../src/Unrolld.Business/Services/PagedQueryExtensions.cs) to let the catalog compose the item query before materialization.
+Extend [PagedQueryExtensions](../../src/Unrolld.Business/Extensions/PagedQueryExtensions.cs) to let the catalog compose the item query before materialization.
 Keep the current page envelope, page validation, and query path for other callers.
 
 | Read | Summary projection order |

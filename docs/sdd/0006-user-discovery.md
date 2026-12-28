@@ -96,7 +96,7 @@ Role matching uses exact equality without normalization or a new allowlist of ro
 PostgreSQL defines casing, collation, and null ordering. Do not substitute provider-independent rules.
 
 Capture one UTC `evaluationTime` per response before any directory reads.
-Reuse [the active-ban query](../../src/Unrolld.Business/Services/UserBanQueryExtensions.cs) for ordinary visibility, staff ban filters, and staff item status.
+Reuse [the active-ban query](../../src/Unrolld.Business/Extensions/UserBanQueryExtensions.cs) for ordinary visibility, staff ban filters, and staff item status.
 A ban is current when `UnbannedAt` is null and `BannedUntil` is null or later than `evaluationTime`.
 A ban at its end time is no longer current. Failed-password lockout does not count as a moderation ban.
 Pass the evaluated status to the staff mapper. Do not read the clock again in the mapper.
@@ -113,7 +113,7 @@ If `SortBy` is missing or blank, use the default field and direction.
 In a deleted-only email sort, treat all primary keys as equal. Only `Id` ascending determines the order, for either direction.
 For username sorting in that view, use the replacement username.
 
-Reuse the [shared paging helper](../../src/Unrolld.Business/Services/PagedQueryExtensions.cs) and `PagedResponse<T>` metadata.
+Reuse the [shared paging helper](../../src/Unrolld.Business/Extensions/PagedQueryExtensions.cs) and `PagedResponse<T>` metadata.
 Pages start at 1. The default size is 20. Valid sizes are 1 through 100.
 A page beyond the last item is empty but retains the applicable total. Reject offsets that exceed `int.MaxValue`.
 Count and item reads do not share a snapshot. Concurrent writes can change totals, membership, status, and later pages.

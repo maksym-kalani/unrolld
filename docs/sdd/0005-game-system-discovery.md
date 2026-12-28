@@ -120,7 +120,7 @@ Supporting sources:
 - [PagedRequest](../../src/Unrolld.Business/Models/Common/PagedRequest.cs)
 - [SortDirection](../../src/Unrolld.Business/Models/Common/SortDirection.cs)
 - [SortMap](../../src/Unrolld.Business/Services/SortMap.cs)
-- [PagedQueryExtensions](../../src/Unrolld.Business/Services/PagedQueryExtensions.cs)
+- [PagedQueryExtensions](../../src/Unrolld.Business/Extensions/PagedQueryExtensions.cs)
 
 ### List response and totals
 
@@ -196,7 +196,7 @@ Source test files:
 - [GameServiceTests](../../tests/Unrolld.Business.Tests/Services/GameServiceTests.cs)
 - [GamesControllerTests](../../tests/Unrolld.Api.Tests/Controllers/GamesControllerTests.cs)
 - [GameMapperTests](../../tests/Unrolld.Business.Tests/Mappers/GameMapperTests.cs)
-- [PagedQueryExtensionsTests](../../tests/Unrolld.Business.Tests/Services/PagedQueryExtensionsTests.cs)
+- [PagedQueryExtensionsTests](../../tests/Unrolld.Business.Tests/Extensions/PagedQueryExtensionsTests.cs)
 - [PagedResponseTests](../../tests/Unrolld.Business.Tests/Models/Common/PagedResponseTests.cs)
 
 | PRD criterion | Inspected evidence |

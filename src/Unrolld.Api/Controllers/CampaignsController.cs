@@ -85,6 +85,16 @@ public sealed class CampaignsController(ICampaignService service) : ControllerBa
         return NoContent();
     }
 
+    [HttpGet("{id:guid}/sessions")]
+    public async Task<ActionResult<PagedResponse<CampaignSessionResponse>>> QuerySessions(Guid id,
+        [FromQuery] CampaignSessionQueryRequest request, CancellationToken ct) =>
+        await service.QuerySessionsAsync(id, request, ct);
+
+    [HttpPut("{id:guid}/sessions/{sessionId:guid}/date")]
+    public async Task<ActionResult<CampaignSessionResponse>> AssignSessionDate(Guid id, Guid sessionId,
+        AssignCampaignSessionDateRequest request, CancellationToken ct) =>
+        await service.AssignSessionDateAsync(id, sessionId, request, ct);
+
     [HttpGet("{id:guid}/history")]
     public async Task<ActionResult<PagedResponse<CampaignHistoryItem>>> GetHistory(Guid id,
         [FromQuery] CampaignHistoryQueryRequest request, CancellationToken ct)

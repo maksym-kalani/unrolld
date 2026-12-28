@@ -4,7 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Unrolld.Business.Models.Bans;
 using Unrolld.Business.Models.Users;
-using Unrolld.Data.Configurations;
+using Unrolld.Data.Constants;
 using Unrolld.Data.Entities;
 using Xunit;
 
@@ -197,7 +197,7 @@ public sealed class UserFavoritesTests : IntegrationTestBase
 
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
         await using var db = Environment.CreateDbContext();
-        Assert.False(await db.UserFavoriteGames.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AnyAsync());
+        Assert.False(await db.UserFavoriteGames.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AnyAsync());
     }
 
     [Fact]
@@ -249,7 +249,7 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         using var deletedProfile = await admin.GetAsync($"/api/users/{owner.Id}");
         await HttpAssert.ProblemAsync(deletedProfile, HttpStatusCode.NotFound);
         await using var db = Environment.CreateDbContext();
-        var remaining = await db.UserFavoriteGames.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+        var remaining = await db.UserFavoriteGames.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .AsNoTracking().SingleAsync();
         Assert.NotEqual(owner.Id, remaining.UserId);
         Assert.Equal(visibleGame, remaining.GameId);

@@ -2,7 +2,7 @@ using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Interfaces;
 
-namespace Unrolld.Business.Helpers;
+namespace Unrolld.Business.Extensions;
 
 internal static class AuthContextExtensions
 {

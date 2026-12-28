@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace Unrolld.Business.Helpers;
+namespace Unrolld.Business.Extensions;
 
 internal static class CompositeFormatExtensions
 {

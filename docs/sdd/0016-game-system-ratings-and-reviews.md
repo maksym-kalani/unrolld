@@ -79,7 +79,7 @@ For each write:
 5. Mark only the parent's unchanged `DeletedAt` property as modified on the parent entry.
 6. Save both entries atomically with `SaveChangesAsync`. Return success only after commit.
 
-[SoftDeleteConfiguration](../../src/Unrolld.Data/Configurations/SoftDeleteConfiguration.cs) makes `DeletedAt` a concurrency token.
+[SoftDeleteExtensions](../../src/Unrolld.Data/Extensions/SoftDeleteExtensions.cs) makes `DeletedAt` a concurrency token.
 Loading the parent alone does not cause EF Core to check it during a review write.
 The explicit update writes null only if the stored value is still null. It does not write catalog details.
 If deletion commits first and the parent remains deleted, the update affects no row. EF rolls back the review write and returns a concurrency failure.
@@ -137,7 +137,7 @@ Return no author label, username, email address, edit date, or concurrency token
 
 ### List query
 
-Use `GameSystemReviewQueryRequest` based on `PagedRequest` and the existing [page helper](../../src/Unrolld.Business/Services/PagedQueryExtensions.cs).
+Use `GameSystemReviewQueryRequest` based on `PagedRequest` and the existing [page helper](../../src/Unrolld.Business/Extensions/PagedQueryExtensions.cs).
 Use `AsNoTracking()` and map only the selected page.
 
 | Input | Behavior |

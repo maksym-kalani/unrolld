@@ -15,6 +15,8 @@ using Unrolld.Business.Models.Notifications;
 using Unrolld.Business.Models.StoredFiles;
 using Unrolld.Data;
 using Unrolld.Data.Entities;
+using Fact = Unrolld.Business.Models.Campaign.CampaignHistoryFact;
+using Source = Unrolld.Business.Models.Campaign.CampaignHistorySource;
 
 namespace Unrolld.Business.Services;
 
@@ -46,6 +48,9 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
 
         for (var attempt = 0; attempt < 3; attempt++)
         {
+            var instant = timeProvider.GetUtcNow();
+            var date = InstanceCalendarHelper.GetDate(instant, instanceZone);
+            RequireSessionDateOnOrAfterCreation(request.OneshotSessionDate, date);
             context.ChangeTracker.Clear();
             await using var transaction = await context.Database.BeginTransactionAsync(ct);
             var creator = await UserEligibilityHelper.LoadAsync(context, creatorId, stamp,
@@ -62,10 +67,8 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
 
             var gameId = request.GameId!.Value;
             await GameTrackingHelper.TrackForWriteAsync(context, gameId, ct);
-            var instant = timeProvider.GetUtcNow();
             var now = instant.UtcDateTime;
             now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
-            var date = LocalDate(instant);
             var campaign = new Campaign
             {
                 Id = Guid.NewGuid(),
@@ -118,6 +121,8 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 RecordedAt = now,
                 NewIsOneshot = campaign.IsOneshot,
             });
+            if (campaign.IsOneshot)
+                AddSession(campaign.Id, request.OneshotSessionDate);
             await context.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return campaign.ToResponse(creatorId, [creatorId]);
@@ -199,7 +204,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
 
             var recipients = await CoordinateGroupWriteAsync(campaign, actor, ct);
             var instant = timeProvider.GetUtcNow();
-            var date = LocalDate(instant);
+            var date = InstanceCalendarHelper.GetDate(instant, instanceZone);
             EndAssignment(master, actorId, date, instant.UtcDateTime);
             await context.SaveChangesAsync(ct);
             AddMasterAssignment(master, newMaster.UserId, actorId, date, instant.UtcDateTime, CampaignHistoryCause.ManualTransfer);
@@ -236,7 +241,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             var recipients = status == CampaignStatus.Ended ? userIds.Where(userId => userId != actorId).ToArray() : [];
             await CoordinateAccountsAsync(recipients, actor, ct);
             var instant = timeProvider.GetUtcNow();
-            var date = LocalDate(instant);
+            var date = InstanceCalendarHelper.GetDate(instant, instanceZone);
             campaign.Status = status;
             await context.SaveChangesAsync(ct);
 
@@ -316,7 +321,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         CancellationToken ct)
     {
         var instant = timeProvider.GetUtcNow();
-        var date = LocalDate(instant);
+        var date = InstanceCalendarHelper.GetDate(instant, instanceZone);
         var now = instant.UtcDateTime;
         EndPeriod(participant.Periods.Single(), actorId, date, now, cause);
         await EndCharacterActivityAsync([participant.Id], date, now, ct);
@@ -448,7 +453,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             {
                 Id = Guid.NewGuid(),
                 ParticipantId = participant.Id,
-                StartedOn = LocalDate(acceptedAt),
+                StartedOn = InstanceCalendarHelper.GetDate(acceptedAt, instanceZone),
                 StartedAt = acceptedAt.UtcDateTime,
                 StartedByUserId = userId,
                 StartCause = CampaignHistoryCause.InvitationAccepted,
@@ -487,7 +492,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         await CoordinateAccountsAsync(changes.SelectMany(change => change.Recipients), null, ct);
         await AdvanceCampaignVersionsAsync(campaigns, ct);
 
-        var date = LocalDate(deletedAt);
+        var date = InstanceCalendarHelper.GetDate(deletedAt, instanceZone);
         var now = deletedAt.UtcDateTime;
         var participantIds = campaigns.Select(campaign => GetParticipant(campaign, userId).Id).ToArray();
         await EndCharacterActivityAsync(participantIds, date, now, ct);
@@ -545,7 +550,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     private void RequireCurrentTransaction(IDbContextTransaction transaction)
     {
         if (context.Database.CurrentTransaction is not { } active || !ReferenceEquals(active, transaction))
-            throw new InvalidOperationException("Campaign participation requires the current database transaction.");
+            throw new InvalidOperationException("Campaign operations require the current database transaction.");
     }
 
     private async Task CoordinateAccountsAsync(IEnumerable<string> recipients, User? actor, CancellationToken ct)
@@ -559,8 +564,6 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             throw new ConflictException(StringConstants.CampaignChangedConcurrently);
         }
     }
-
-    private DateOnly LocalDate(DateTimeOffset instant) => Instant.FromDateTimeOffset(instant).InZone(instanceZone).Date.ToDateOnly();
 
     private void AddCompletion(Guid campaignId, string actorId, DateOnly date, DateTime now,
         CampaignStatus previousStatus, CampaignHistoryCause cause) =>
@@ -598,7 +601,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         {
             Id = Guid.NewGuid(),
             CharacterId = characterId,
-            StartedOn = LocalDate(instant),
+            StartedOn = InstanceCalendarHelper.GetDate(instant, instanceZone),
             StartedAt = instant.UtcDateTime,
         });
 
@@ -737,7 +740,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 if (period is null)
                     StartCharacterActivity(characterId, instant);
                 else
-                    EndCharacterActivity(period, LocalDate(instant), instant.UtcDateTime);
+                    EndCharacterActivity(period, InstanceCalendarHelper.GetDate(instant, instanceZone), instant.UtcDateTime);
             }
 
             character.Name = request.Name;
@@ -866,6 +869,142 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         context.StoredFiles.SingleAsync(file => file.Id == id && file.Kind == StoredFileKind.Picture, ct);
 
     /// <inheritdoc />
+    public async Task<Guid> RecordSessionAsync(Guid id, DateOnly occurrenceDate, IDbContextTransaction transaction,
+        CancellationToken ct)
+    {
+        RequireCurrentTransaction(transaction);
+        try
+        {
+            var campaign = await context.Campaigns.SingleOrDefaultAsync(item => item.Id == id, ct)
+                ?? throw new NotFoundException(StringConstants.CampaignNotFound);
+            if (campaign.IsOneshot)
+                throw new ConflictException(StringConstants.CampaignSessionRecordingRequiresRecurring);
+
+            RequireSessionDateOnOrAfterCreation(occurrenceDate, await GetCampaignCreationDateAsync(id, ct));
+            await AdvanceCampaignVersionsAsync([campaign], ct);
+            var sessionId = AddSession(id, occurrenceDate);
+            await context.SaveChangesAsync(ct);
+            return sessionId;
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<CampaignSessionResponse> AssignSessionDateAsync(Guid id, Guid sessionId,
+        AssignCampaignSessionDateRequest request, CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        var date = request.Date!.Value;
+        var actorId = authContext.GetUserIdOrThrow();
+        var today = InstanceCalendarHelper.GetDate(timeProvider.GetUtcNow(), instanceZone);
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
+            RequireCampaignManager(campaign, actorId);
+            var sessions = context.CampaignSessions.Where(session => session.CampaignId == id && session.Id == sessionId);
+            var session = await sessions.SingleOrDefaultAsync(ct)
+                ?? throw new NotFoundException(StringConstants.CampaignSessionNotFound);
+            if (!campaign.IsOneshot)
+                throw new ConflictException(StringConstants.CampaignSessionDateRequiresOneshot);
+
+            if (session.Date != date)
+            {
+                if (session.Date is not null)
+                    throw new ConflictException(StringConstants.CampaignSessionDateAlreadyAssigned);
+                if (campaign.Status != CampaignStatus.Ongoing)
+                    throw new ConflictException(StringConstants.CampaignSessionDateRequiresOngoing);
+
+                RequireSessionDateOnOrAfterCreation(date, await GetCampaignCreationDateAsync(id, ct));
+                var recipients = await CoordinateGroupWriteAsync(campaign, actor, ct);
+                session.Date = date;
+                await context.SaveChangesAsync(ct);
+                await NotifyAsync(transaction, recipients, NotificationKind.SessionDateChanged,
+                    StringConstants.CampaignSessionDateChangedTitle, StringConstants.CampaignSessionDateChangedDescription,
+                    new NotificationContext { ActorUserId = actorId, CampaignId = id, SessionId = sessionId }, ct);
+            }
+
+            var result = await sessions.AsNoTracking().Select(SessionProjection(today)).SingleAsync(ct);
+            await transaction.CommitAsync(ct);
+            return result.ToResponse();
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<PagedResponse<CampaignSessionResponse>> QuerySessionsAsync(Guid id, CampaignSessionQueryRequest request,
+        CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        var today = InstanceCalendarHelper.GetDate(timeProvider.GetUtcNow(), instanceZone);
+        var sessions = context.CampaignSessions.AsNoTracking().Where(session => session.CampaignId == id)
+            .Select(SessionProjection(today));
+        if (request.Status is { } status)
+            sessions = sessions.Where(row => row.Status == status);
+
+        var page = await sessions.ToPagedResponseAsync(new PagedRequest { Page = request.Page, PageSize = request.PageSize },
+            query => query.OrderBy(row => row.Session.Date == null).ThenByDescending(row => row.Session.Date)
+                .ThenBy(row => row.Session.Id), row => row, row => row.ToResponse(), ct);
+        if (page.TotalCount == 0 && !await context.Campaigns.AnyAsync(campaign => campaign.Id == id, ct))
+            throw new NotFoundException(StringConstants.CampaignNotFound);
+
+        return page;
+    }
+
+    private Expression<Func<CampaignSession, CampaignSessionRow>> SessionProjection(DateOnly today) => session =>
+        new CampaignSessionRow
+        {
+            Session = session,
+            MasterUserId = context.CampaignMasterAssignments
+                .Where(assignment => assignment.CampaignId == session.CampaignId
+                    && assignment.StartedOn <= session.Date
+                    && (assignment.EndedOn == null || assignment.EndedOn >= session.Date)
+                    && !context.CampaignMasterAssignments.Any(next => next.CampaignId == session.CampaignId
+                        && next.PreviousAssignmentId == assignment.Id && next.StartedOn <= session.Date))
+                .Select(assignment => assignment.UserId).SingleOrDefault(),
+            Status = session.IsNotHeld
+                ? CampaignSessionStatus.Cancelled
+                : session.Date == null || session.Date >= today
+                    ? CampaignSessionStatus.Planned
+                    : (context.CampaignLifecycleChanges.Any(change => change.CampaignId == session.CampaignId
+                        && change.EffectiveOn == session.Date
+                        && (change.Kind == CampaignLifecycleChangeKind.Resumed
+                            || change.Kind == CampaignLifecycleChangeKind.Reactivated))
+                        || 1 + context.CampaignLifecycleChanges.Count(change => change.CampaignId == session.CampaignId
+                            && change.EffectiveOn < session.Date && (change.Kind == CampaignLifecycleChangeKind.Resumed
+                                || change.Kind == CampaignLifecycleChangeKind.Reactivated))
+                        > context.CampaignLifecycleChanges.Count(change => change.CampaignId == session.CampaignId
+                            && change.EffectiveOn < session.Date && change.Kind == CampaignLifecycleChangeKind.Paused)
+                        + context.CampaignCompletions.Count(completion => completion.CampaignId == session.CampaignId
+                            && completion.CompletedOn < session.Date && completion.PreviousStatus == CampaignStatus.Ongoing))
+                        ? CampaignSessionStatus.Held
+                        : CampaignSessionStatus.Cancelled,
+        };
+
+    private Guid AddSession(Guid campaignId, DateOnly? date)
+    {
+        var id = Guid.NewGuid();
+        context.CampaignSessions.Add(new CampaignSession { Id = id, CampaignId = campaignId, Date = date });
+        return id;
+    }
+
+    private Task<DateOnly> GetCampaignCreationDateAsync(Guid id, CancellationToken ct) => context.CampaignLifecycleChanges
+        .Where(change => change.CampaignId == id && change.Kind == CampaignLifecycleChangeKind.Created)
+        .Select(change => change.EffectiveOn).SingleAsync(ct);
+
+    private static void RequireSessionDateOnOrAfterCreation(DateOnly? date, DateOnly createdOn)
+    {
+        if (date < createdOn)
+            throw new BusinessValidationException(StringConstants.CampaignSessionDateBeforeCreation);
+    }
+
+    /// <inheritdoc />
     public async Task<PagedResponse<CampaignResponse>> QueryAsync(CampaignQueryRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
@@ -898,12 +1037,129 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     {
         RequestValidationHelper.Validate(request);
         var page = new PagedRequest { Page = request.Page, PageSize = request.PageSize };
-        var result = await CampaignHistoryQuery.ForCampaign(context, id)
+        var result = await HistoryForCampaign(id)
             .ToPagedResponseAsync(page, query => query.OrderByDescending(item => item.EffectiveOn)
                 .ThenByDescending(item => item.RecordedAt).ThenBy(item => item.Source).ThenBy(item => item.SourceId)
                 .ThenBy(item => item.IsEnd), item => item, item => item.ToResponse(), ct);
         return result.TotalCount > 0 || await context.Campaigns.AnyAsync(campaign => campaign.Id == id, ct)
             ? result
             : null;
+    }
+
+    private IQueryable<CampaignHistoryRow> HistoryForCampaign(Guid campaignId)
+    {
+        var periods = context.CampaignParticipants.AsNoTracking().Where(participant => participant.CampaignId == campaignId)
+            .SelectMany(participant => participant.Periods, (participant, period) => new { participant.UserId, Period = period });
+        var masters = context.CampaignMasterAssignments.AsNoTracking().Where(item => item.CampaignId == campaignId);
+
+        var lifecycle = context.CampaignLifecycleChanges.AsNoTracking().Where(change => change.CampaignId == campaignId)
+            .Select(change => new CampaignHistoryRow
+            {
+                Source = Source.Lifecycle,
+                SourceId = change.Id,
+                IsEnd = false,
+                EffectiveOn = change.EffectiveOn,
+                RecordedAt = change.RecordedAt,
+                ActorUserId = change.ActorUserId,
+                Fact = Fact.Lifecycle,
+                Cause = null,
+                UserId = null,
+                PreviousMasterUserId = null,
+                PreviousStatus = null,
+                LifecycleKind = change.Kind.ToString(),
+                PreviousIsOneshot = change.PreviousIsOneshot,
+                NewIsOneshot = change.NewIsOneshot,
+            });
+        var participationStarts = periods.Select(item => new CampaignHistoryRow
+        {
+            Source = Source.Participation,
+            SourceId = item.Period.Id,
+            IsEnd = false,
+            EffectiveOn = item.Period.StartedOn,
+            RecordedAt = item.Period.StartedAt,
+            ActorUserId = item.Period.StartedByUserId,
+            Fact = Fact.CampaignParticipationStarted,
+            Cause = item.Period.StartCause.ToString(),
+            UserId = item.UserId,
+            PreviousMasterUserId = null,
+            PreviousStatus = null,
+            LifecycleKind = null,
+            PreviousIsOneshot = null,
+            NewIsOneshot = null,
+        });
+        var participationEnds = periods.Where(item => item.Period.EndedAt != null)
+            .Select(item => new CampaignHistoryRow
+            {
+                Source = Source.Participation,
+                SourceId = item.Period.Id,
+                IsEnd = true,
+                EffectiveOn = item.Period.EndedOn!.Value,
+                RecordedAt = item.Period.EndedAt!.Value,
+                ActorUserId = item.Period.EndedByUserId!,
+                Fact = Fact.CampaignParticipationEnded,
+                Cause = item.Period.EndCause!.Value.ToString(),
+                UserId = item.UserId,
+                PreviousMasterUserId = null,
+                PreviousStatus = null,
+                LifecycleKind = null,
+                PreviousIsOneshot = null,
+                NewIsOneshot = null,
+            });
+        var masterStarts = masters.Select(item => new CampaignHistoryRow
+        {
+            Source = Source.Master,
+            SourceId = item.Id,
+            IsEnd = false,
+            EffectiveOn = item.StartedOn,
+            RecordedAt = item.StartedAt,
+            ActorUserId = item.StartedByUserId,
+            Fact = item.PreviousAssignmentId == null ? Fact.CampaignMasterAssigned : Fact.CampaignMasterChanged,
+            Cause = item.StartCause.ToString(),
+            UserId = item.UserId,
+            PreviousMasterUserId = item.PreviousAssignment!.UserId,
+            PreviousStatus = null,
+            LifecycleKind = null,
+            PreviousIsOneshot = null,
+            NewIsOneshot = null,
+        });
+        var masterEnds = masters.Where(item => item.EndedAt != null && !masters.Any(next => next.PreviousAssignmentId == item.Id))
+            .Select(item => new CampaignHistoryRow
+            {
+                Source = Source.Master,
+                SourceId = item.Id,
+                IsEnd = true,
+                EffectiveOn = item.EndedOn!.Value,
+                RecordedAt = item.EndedAt!.Value,
+                ActorUserId = item.EndedByUserId!,
+                Fact = Fact.CampaignMasterAssignmentEnded,
+                Cause = null,
+                UserId = item.UserId,
+                PreviousMasterUserId = null,
+                PreviousStatus = null,
+                LifecycleKind = null,
+                PreviousIsOneshot = null,
+                NewIsOneshot = null,
+            });
+        var completions = context.CampaignCompletions.AsNoTracking().Where(item => item.CampaignId == campaignId)
+            .Select(item => new CampaignHistoryRow
+            {
+                Source = Source.Completion,
+                SourceId = item.Id,
+                IsEnd = false,
+                EffectiveOn = item.CompletedOn,
+                RecordedAt = item.RecordedAt,
+                ActorUserId = item.ActorUserId,
+                Fact = Fact.CampaignCompleted,
+                Cause = item.Cause.ToString(),
+                UserId = null,
+                PreviousMasterUserId = null,
+                PreviousStatus = item.PreviousStatus.ToString(),
+                LifecycleKind = null,
+                PreviousIsOneshot = null,
+                NewIsOneshot = null,
+            });
+
+        return lifecycle.Concat(participationStarts).Concat(participationEnds).Concat(masterStarts).Concat(masterEnds)
+            .Concat(completions);
     }
 }
