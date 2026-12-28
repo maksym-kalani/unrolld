@@ -75,6 +75,24 @@ public static class StringConstants
     public const string NewFollowerTitle = "New follower";
     public const string NewFollowerDescription = "A user followed you.";
 
+    // Campaign participation
+    public const string CampaignNotFound = "Campaign not found.";
+    public const string CampaignParticipantNotFound = "Active participant not found.";
+    public const string CampaignEnded = "The campaign has ended.";
+    public const string CampaignAlreadyParticipating = "The account already participates in the campaign.";
+    public const string CampaignFull = "The campaign has reached its participant limit.";
+    public const string CampaignMasterMustTransfer = "Transfer the master role before leaving the campaign.";
+    public const string CampaignCannotRemoveProtectedParticipant = "The creator and current master cannot be removed.";
+    public const string CampaignCannotRemoveSelf = "Use the departure operation to leave the campaign.";
+    public const string CampaignAlreadyMaster = "The participant is already the current master.";
+    public const string CampaignChangedConcurrently = "The campaign or a participant changed concurrently.";
+    public const string CampaignParticipantLeftTitle = "Campaign participant left";
+    public const string CampaignParticipantLeftDescription = "A participant left the campaign.";
+    public const string CampaignParticipantRemovedTitle = "Campaign participant removed";
+    public const string CampaignParticipantRemovedDescription = "A participant was removed from the campaign.";
+    public const string CampaignMasterChangedTitle = "Campaign master changed";
+    public const string CampaignMasterChangedDescription = "The campaign has a new master.";
+
     // Notifications
     public const string InvalidNotificationContext = "The context fields must match the notification kind.";
     public const string NotificationSelectionNotFound = "One or more notifications are not available.";

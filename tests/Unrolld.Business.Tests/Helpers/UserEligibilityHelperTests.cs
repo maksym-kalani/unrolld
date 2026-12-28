@@ -9,7 +9,7 @@ using Unrolld.Data.Entities;
 
 namespace Unrolld.Business.Tests.Helpers;
 
-public sealed class AccountEligibilityHelperTests
+public sealed class UserEligibilityHelperTests
 {
     [Theory]
     [InlineData(AppRoles.User, true)]
@@ -38,7 +38,7 @@ public sealed class AccountEligibilityHelperTests
         bans.Provider.ExecuteAsync<Task<bool>>(Arg.Any<Expression>(), cancellation.Token).Returns(Task.FromResult(false));
 
         // Act
-        var result = await AccountEligibilityHelper.LoadAsync(context, user.Id, "stamp", now, cancellation.Token);
+        var result = await UserEligibilityHelper.LoadAsync(context, user.Id, "stamp", now, cancellation.Token);
 
         // Assert
         Assert.Same(user, result);
@@ -64,7 +64,7 @@ public sealed class AccountEligibilityHelperTests
 
         // Act
         var error = await Assert.ThrowsAsync<AuthorizationException>(() =>
-            AccountEligibilityHelper.LoadAsync(context, user.Id, "stamp", DateTime.UnixEpoch, CancellationToken.None));
+            UserEligibilityHelper.LoadAsync(context, user.Id, "stamp", DateTime.UnixEpoch, CancellationToken.None));
 
         // Assert
         Assert.Equal(StringConstants.InsufficientPermissions, error.Message);

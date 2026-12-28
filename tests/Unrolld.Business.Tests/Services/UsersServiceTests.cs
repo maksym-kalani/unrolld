@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
-using NodaTime;
 using Npgsql;
 using NSubstitute;
 using Unrolld.Business.Constants;
@@ -29,13 +28,14 @@ public sealed class UsersServiceTests
     private readonly AppDbContext context = MockDbContext.Create();
     private readonly IStoredFileService files = Substitute.For<IStoredFileService>();
     private readonly INotificationsService notifications = Substitute.For<INotificationsService>();
+    private readonly ICampaignService campaigns = Substitute.For<ICampaignService>();
     private UsersService sut;
 
     public UsersServiceTests()
     {
         sut = new UsersService(context, userManager, authContext,
-            files, notifications,
-            Substitute.For<ILogger<UsersService>>(), TimeProvider.System, DateTimeZone.Utc);
+            files, notifications, campaigns,
+            Substitute.For<ILogger<UsersService>>(), TimeProvider.System);
     }
 
     public static TheoryData<string?, string?> InvalidFilters => new()
@@ -560,10 +560,9 @@ public sealed class UsersServiceTests
     }
 
     [Theory]
-    [InlineData("empty", false)]
-    [InlineData("ongoing", true)]
-    [InlineData("ended", false)]
-    public async Task DeleteAsync_OnSelectedResources_EndsParticipationAndCleansPictureAfterCommit(string state, bool picture)
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task DeleteAsync_OnSelectedResources_DelegatesCampaignCleanupBeforeCommit(bool debug, bool picture)
     {
         // Arrange
         var setup = ConfigureAccount();
@@ -580,9 +579,8 @@ public sealed class UsersServiceTests
         var now = new DateTimeOffset(2025, 1, 1, 23, 30, 0, TimeSpan.Zero);
         clock.GetUtcNow().Returns(now);
         var logger = Substitute.For<ILogger<UsersService>>();
-        var debug = state == "ongoing";
         logger.IsEnabled(LogLevel.Debug).Returns(debug);
-        sut = new UsersService(context, userManager, authContext, files, notifications, logger, clock, DateTimeZoneProviders.Tzdb["Asia/Tokyo"]);
+        sut = new UsersService(context, userManager, authContext, files, notifications, campaigns, logger, clock);
         var profileLinks = new MockQuery<UserProfileLink>();
         var notificationRows = new MockQuery<Notification>();
         var followRows = new MockQuery<UserFollow>();
@@ -599,27 +597,6 @@ public sealed class UsersServiceTests
         var stored = new MockQuery<StoredFile>();
         context.Set<StoredFile>().Returns(stored.Rows);
         stored.Provider.ExecuteAsync<Task<StoredFile>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(file));
-        var campaign = new Campaign
-        {
-            Id = Guid.NewGuid(),
-            Status = state == "ended" ? CampaignStatus.Ended : CampaignStatus.Ongoing,
-            Participants =
-            {
-                new CampaignParticipant
-                {
-                    UserId = user.Id,
-                    Periods = { new CampaignParticipationPeriod { StartedByUserId = user.Id } },
-                },
-            },
-            MasterAssignments = { new CampaignMasterAssignment { UserId = user.Id, StartedByUserId = user.Id } },
-        };
-        var campaignRows = new MockQuery<Campaign>(state == "empty" ? [] : [campaign]);
-        context.Set<Campaign>().Returns(campaignRows.Rows);
-        MockEntry.For<Campaign, CampaignStatus>(context, campaign);
-        var completions = new MockQuery<CampaignCompletion>();
-        context.Set<CampaignCompletion>().Returns(completions.Rows);
-        CampaignCompletion? added = null;
-        completions.Rows.When(set => set.Add(Arg.Any<CampaignCompletion>())).Do(call => added = call.Arg<CampaignCompletion>());
         var committed = false;
         setup.Transaction.CommitAsync(Arg.Any<CancellationToken>()).Returns(_ => { committed = true; return Task.CompletedTask; });
         files.When(service => service.CleanUpBlob(file.BlobKey, file.Id)).Do(_ => Assert.True(committed));
@@ -637,27 +614,12 @@ public sealed class UsersServiceTests
         Assert.False(user.PhoneNumberConfirmed);
         Assert.False(user.TwoFactorEnabled);
         Assert.Equal(RevokeReason.SecurityRevocation, token.RevokeReason);
-        if (state != "empty")
+        Received.InOrder(() =>
         {
-            var period = Assert.Single(Assert.Single(campaign.Participants).Periods);
-            Assert.Equal(new DateOnly(2025, 1, 2), period.EndedOn);
-            Assert.Equal(now.UtcDateTime, period.EndedAt);
-            Assert.Equal("actor", period.EndedByUserId);
-            Assert.Equal(CampaignHistoryCause.AccountDeletion, period.EndCause);
-            Assert.Equal("actor", Assert.Single(campaign.MasterAssignments).EndedByUserId);
-            Assert.Equal(CampaignStatus.Ended, campaign.Status);
-        }
-        if (state == "ongoing")
-        {
-            Assert.NotNull(added);
-            Assert.Equal((campaign.Id, "actor", new DateOnly(2025, 1, 2)), (added.CampaignId, added.ActorUserId, added.CompletedOn));
-            Assert.Equal(CampaignStatus.Ongoing, added.PreviousStatus);
-            Assert.Equal(CampaignHistoryCause.LastParticipantAccountDeletion, added.Cause);
-        }
-        else
-            Assert.Null(added);
+            _ = campaigns.EndParticipationForDeletedUserAsync(user.Id, "actor", now, setup.Transaction, CancellationToken.None);
+            _ = setup.Transaction.CommitAsync(CancellationToken.None);
+        });
         files.Received(picture ? 1 : 0).CleanUpBlob(file.BlobKey, file.Id);
-        await setup.Transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
         var logs = logger.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log)).ToArray();
         if (debug)
         {

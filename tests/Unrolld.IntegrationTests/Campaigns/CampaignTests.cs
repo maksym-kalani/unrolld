@@ -5,8 +5,13 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
+using Npgsql;
+using Unrolld.Business.Exceptions;
+using Unrolld.Business.Interfaces;
 using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Common;
+using Unrolld.Business.Models.Notifications;
+using Unrolld.Data;
 using Unrolld.Data.Entities;
 using Xunit;
 
@@ -437,8 +442,8 @@ public sealed class CampaignTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         await db.Campaigns.Where(c => c.Id == campaign.Id).ExecuteUpdateAsync(set => set.SetProperty(c => c.Status, CampaignStatus.Ended));
         var gate = new AsyncGate();
-        _save.BeforeSave = context => context.ChangeTracker.Entries<CampaignParticipationPeriod>()
-            .Any(item => item.Entity.EndedAt != null) ? gate.EnterAsync() : Task.CompletedTask;
+        _save.BeforeSave = context => context.ChangeTracker.Entries<Campaign>()
+            .Any(item => item.Property(campaign => campaign.Status).IsModified) ? gate.EnterAsync() : Task.CompletedTask;
 
         var deletion = admin.DeleteAsync($"/api/users/{creator.Id}");
         try
@@ -465,6 +470,312 @@ public sealed class CampaignTests : IntegrationTestBase
         using var stillAuthorized = await owner.GetAsync(Route);
         Assert.Equal(HttpStatusCode.OK, stillAuthorized.StatusCode);
     }
+
+    [Fact]
+    public async Task ChangeGroup_OnAuthorizedChanges_PreservesCreatorAndParticipationHistory()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        var next = await Environment.CreateActorAsync("User");
+        var member = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        using var master = Environment.CreateBearerClient(await Environment.LoginAsync(next));
+        using var removed = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        using var staff = await Environment.CreateAuthenticatedClientAsync("Admin");
+        using var anonymous = Environment.CreateClient();
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Group changes", false);
+        var route = $"{Route}/{campaign.Id}";
+        await JoinAsync(campaign.Id, next.Id);
+        await JoinAsync(campaign.Id, member.Id);
+        await using (var arrange = Environment.CreateDbContext())
+            await arrange.Campaigns.Where(item => item.Id == campaign.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(item => item.Status, CampaignStatus.Paused));
+
+        using var anonymousLeave = await anonymous.DeleteAsync($"{route}/participation");
+        await HttpAssert.ProblemAsync(anonymousLeave, HttpStatusCode.Unauthorized);
+        using var staffRemove = await staff.DeleteAsync($"{route}/participants/{member.Id}");
+        await HttpAssert.ProblemAsync(staffRemove, HttpStatusCode.Forbidden);
+        using var masterLeave = await owner.DeleteAsync($"{route}/participation");
+        await HttpAssert.ProblemAsync(masterLeave, HttpStatusCode.Conflict);
+        using var transfer = await TransferMasterAsync(owner, campaign.Id, next.Id);
+        Assert.Equal(HttpStatusCode.NoContent, transfer.StatusCode);
+        using var protectedCreator = await master.DeleteAsync($"{route}/participants/{creator.Id}");
+        await HttpAssert.ProblemAsync(protectedCreator, HttpStatusCode.Conflict);
+        using var protectedMaster = await owner.DeleteAsync($"{route}/participants/{next.Id}");
+        await HttpAssert.ProblemAsync(protectedMaster, HttpStatusCode.Conflict);
+        using var repeatedTransfer = await owner.PutAsJsonAsync($"{route}/master", new TransferCampaignMasterRequest { UserId = next.Id });
+        await HttpAssert.ProblemAsync(repeatedTransfer, HttpStatusCode.Conflict);
+        using var removal = await owner.DeleteAsync($"{route}/participants/{member.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, removal.StatusCode);
+        using var departure = await owner.DeleteAsync($"{route}/participation");
+        Assert.Equal(HttpStatusCode.NoContent, departure.StatusCode);
+        using var formerCreator = await TransferMasterAsync(owner, campaign.Id, creator.Id);
+        await HttpAssert.ProblemAsync(formerCreator, HttpStatusCode.Forbidden);
+        await JoinAsync(campaign.Id, creator.Id);
+        using var restoredCreator = await TransferMasterAsync(owner, campaign.Id, creator.Id);
+        Assert.Equal(HttpStatusCode.NoContent, restoredCreator.StatusCode);
+        using var publicJoin = await master.PostAsync($"{route}/participants", null);
+        Assert.Equal(HttpStatusCode.NotFound, publicJoin.StatusCode);
+
+        var current = Assert.Single((await owner.GetFromJsonAsync<PagedResponse<CampaignResponse>>($"{Route}?id={campaign.Id}"))!.Items);
+        Assert.Equal((creator.Id, creator.Id, "Paused"), (current.CreatorUserId, current.MasterUserId, current.Status));
+        Assert.Equal(new[] { creator.Id, next.Id }.Order(), current.UserIds.Order());
+        var history = (await ReadHistoryAsync(owner, campaign.Id)).Items;
+        var transfers = history.Where(item => item.Kind == "CampaignMasterChanged").ToArray();
+        Assert.Equal(2, transfers.Length);
+        Assert.All(transfers, item => Assert.Equal((creator.Id, StartDate, _clock.Now.UtcDateTime, "ManualTransfer"),
+            (item.ActorUserId, item.EffectiveOn, item.RecordedAt, item.Context.Cause)));
+        Assert.DoesNotContain(history, item => item.Kind == "CampaignMasterAssignmentEnded");
+        Assert.Single(history, item => item.Kind == "CampaignParticipationEnded" && item.Context.Cause == "VoluntaryDeparture");
+        Assert.Single(history, item => item.Kind == "CampaignParticipationEnded" && item.Context.Cause == "Removal");
+
+        await using var db = Environment.CreateDbContext();
+        var founder = await db.CampaignParticipants.AsNoTracking().Include(item => item.Periods)
+            .SingleAsync(item => item.CampaignId == campaign.Id && item.UserId == creator.Id);
+        Assert.Equal(2, founder.Periods.Count);
+        Assert.Equal(CampaignHistoryCause.InvitationAccepted, Assert.Single(founder.Periods, period => period.EndedAt == null).StartCause);
+        var notices = await db.Notifications.AsNoTracking().Where(item => item.CampaignId == campaign.Id).ToListAsync();
+        Assert.Equal(6, notices.Count);
+        Assert.DoesNotContain(notices, item => item.RecipientId == creator.Id);
+        var removalNotices = notices.Where(item => item.Kind == NotificationKind.CampaignParticipantRemoved).ToArray();
+        Assert.Equal(new[] { member.Id, next.Id }.Order(), removalNotices.Select(item => item.RecipientId).Order());
+        Assert.All(removalNotices, item => Assert.Equal((creator.Id, member.Id), (item.ActorUserId, item.ParticipantUserId)));
+        var left = Assert.Single(notices, item => item.Kind == NotificationKind.CampaignParticipantLeft);
+        Assert.Equal((creator.Id, next.Id), (left.ActorUserId, left.RecipientId));
+        var inbox = await removed.GetFromJsonAsync<PagedResponse<NotificationResponse>>("/api/notifications");
+        var received = Assert.Single(inbox!.Items, item => item.Kind == "CampaignParticipantRemoved");
+        Assert.Equal((campaign.Id, creator.Id, member.Id),
+            (received.Context.CampaignId!.Value, received.Context.ActorUserId, received.Context.ParticipantUserId));
+    }
+
+    [Fact]
+    public async Task Join_OnRollbackAndDuplicate_LeavesOnlyCommittedPeriods()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        var member = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Join transaction", false);
+
+        await JoinAsync(campaign.Id, member.Id, commit: false);
+        await using (var before = Environment.CreateDbContext())
+            Assert.Equal(1, await before.CampaignParticipationPeriods.CountAsync());
+        await JoinAsync(campaign.Id, member.Id);
+        await Assert.ThrowsAsync<ConflictException>(() => JoinAsync(campaign.Id, member.Id));
+        await using (var arrange = Environment.CreateDbContext())
+            await arrange.Campaigns.Where(item => item.Id == campaign.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(item => item.Status, CampaignStatus.Ended));
+        var invitee = await Environment.CreateActorAsync("User");
+        await Assert.ThrowsAsync<ConflictException>(() => JoinAsync(campaign.Id, invitee.Id));
+        using var transfer = await TransferMasterAsync(owner, campaign.Id, member.Id);
+        using var departure = await owner.DeleteAsync($"{Route}/{campaign.Id}/participation");
+        using var removal = await owner.DeleteAsync($"{Route}/{campaign.Id}/participants/{member.Id}");
+        await HttpAssert.ProblemAsync(transfer, HttpStatusCode.Conflict);
+        await HttpAssert.ProblemAsync(departure, HttpStatusCode.Conflict);
+        await HttpAssert.ProblemAsync(removal, HttpStatusCode.Conflict);
+        await using var after = Environment.CreateDbContext();
+        Assert.Equal(2, await after.CampaignParticipationPeriods.CountAsync());
+        Assert.Single(await after.CampaignMasterAssignments.ToListAsync());
+        Assert.False(await after.Notifications.AnyAsync());
+    }
+
+    [Fact]
+    public async Task Join_OnConcurrentRequestsForLastPlace_CommitsOnlyOnePeriod()
+    {
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Last place", false);
+        for (var i = 0; i < 8; i++)
+            await JoinAsync(campaign.Id, (await Environment.CreateActorAsync("User")).Id);
+        var first = await Environment.CreateActorAsync("User");
+        var second = await Environment.CreateActorAsync("User");
+        var gate = new AsyncGate(2);
+        _save.BeforeSave = context => context.ChangeTracker.Entries<Campaign>()
+            .Any(entry => entry.Property(item => item.Status).IsModified) ? gate.EnterAsync() : Task.CompletedTask;
+
+        var attempts = new[]
+        {
+            Record.ExceptionAsync(() => JoinAsync(campaign.Id, first.Id)),
+            Record.ExceptionAsync(() => JoinAsync(campaign.Id, second.Id)),
+        };
+        try
+        {
+            await gate.Arrived;
+        }
+        finally
+        {
+            gate.Release();
+        }
+        var results = await Task.WhenAll(attempts);
+        Assert.Single(results, result => result is null);
+        Assert.Single(results, result => result is DbUpdateConcurrencyException);
+        var rejected = results[0] is null ? second : first;
+        await Assert.ThrowsAsync<ConflictException>(() => JoinAsync(campaign.Id, rejected.Id));
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(10, await db.CampaignParticipationPeriods.CountAsync(period => period.EndedAt == null));
+        Assert.False(await db.CampaignParticipants.AnyAsync(participant => participant.UserId == rejected.Id));
+    }
+
+    [Fact]
+    public async Task TransferMaster_OnConcurrentRequests_CommitsOnlyOneTransfer()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Concurrent transfers", false);
+        var first = await Environment.CreateActorAsync("User");
+        var second = await Environment.CreateActorAsync("User");
+        await JoinAsync(campaign.Id, first.Id);
+        await JoinAsync(campaign.Id, second.Id);
+        var gate = new AsyncGate(2);
+        _save.BeforeSave = context => context.ChangeTracker.Entries<User>()
+            .Any(entry => entry.Property(item => item.ConcurrencyStamp).IsModified) ? gate.EnterAsync() : Task.CompletedTask;
+
+        var attempts = new[] { TransferMasterAsync(owner, campaign.Id, first.Id), TransferMasterAsync(owner, campaign.Id, second.Id) };
+        try
+        {
+            await gate.Arrived;
+        }
+        finally
+        {
+            gate.Release();
+        }
+        var responses = await Task.WhenAll(attempts);
+        using var success = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.NoContent);
+        using var conflict = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
+        await HttpAssert.ProblemAsync(conflict, HttpStatusCode.Conflict);
+        await using var db = Environment.CreateDbContext();
+        var assignments = await db.CampaignMasterAssignments.AsNoTracking().ToListAsync();
+        Assert.Equal(2, assignments.Count);
+        var current = Assert.Single(assignments, item => item.EndedAt == null);
+        Assert.Equal(Assert.Single(assignments, item => item.UserId == creator.Id).Id, current.PreviousAssignmentId);
+        Assert.Equal(2, await db.Notifications.CountAsync(item => item.Kind == NotificationKind.CampaignMasterChanged));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteAccount_OnMasterDeletion_SelectsActiveCreatorOrEarliestCurrentDate(bool creatorLeaves)
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        var master = await Environment.CreateActorAsync("User");
+        var earlyOne = await Environment.CreateActorAsync("User");
+        var earlyTwo = await Environment.CreateActorAsync("User");
+        var later = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Succession", false);
+        await JoinAsync(campaign.Id, master.Id);
+        using var transfer = await TransferMasterAsync(owner, campaign.Id, master.Id);
+        Assert.Equal(HttpStatusCode.NoContent, transfer.StatusCode);
+        using var departure = await owner.DeleteAsync($"{Route}/{campaign.Id}/participation");
+        Assert.Equal(HttpStatusCode.NoContent, departure.StatusCode);
+        await JoinAsync(campaign.Id, earlyOne.Id);
+        await JoinAsync(campaign.Id, earlyTwo.Id);
+        _clock.Now = _clock.Now.AddDays(1);
+        await JoinAsync(campaign.Id, later.Id);
+        if (!creatorLeaves)
+            await JoinAsync(campaign.Id, creator.Id);
+        await using (var arrange = Environment.CreateDbContext())
+            await arrange.Campaigns.Where(item => item.Id == campaign.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(item => item.Status, CampaignStatus.Ended));
+
+        using var deletion = await admin.DeleteAsync($"/api/users/{master.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deletion.StatusCode);
+        using var nonMasterDeletion = await admin.DeleteAsync($"/api/users/{later.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, nonMasterDeletion.StatusCode);
+
+        await using var db = Environment.CreateDbContext();
+        var successor = await db.CampaignMasterAssignments.AsNoTracking().SingleAsync(item => item.EndedAt == null);
+        if (creatorLeaves)
+            Assert.Contains(successor.UserId, new[] { earlyOne.Id, earlyTwo.Id });
+        else
+            Assert.Equal(creator.Id, successor.UserId);
+        Assert.Equal(CampaignHistoryCause.AccountDeletionSuccession, successor.StartCause);
+        Assert.NotNull(successor.PreviousAssignmentId);
+        Assert.False(await db.CampaignCompletions.AnyAsync());
+        Assert.Equal(CampaignStatus.Ended, await db.Campaigns.Select(item => item.Status).SingleAsync());
+        var history = (await ReadHistoryAsync(admin, campaign.Id)).Items;
+        Assert.Equal(2, history.Count(item => item.Kind == "CampaignParticipationEnded" && item.Context.Cause == "AccountDeletion"));
+        Assert.Single(history, item => item.Kind == "CampaignMasterChanged" && item.Context.Cause == "AccountDeletionSuccession");
+        Assert.DoesNotContain(history, item => item.Kind == "CampaignMasterAssignmentEnded");
+        var notices = await db.Notifications.AsNoTracking().Where(item => item.ActorUserId == successor.StartedByUserId).ToListAsync();
+        var expectedRecipients = creatorLeaves ? new[] { earlyOne.Id, earlyTwo.Id } : new[] { creator.Id, earlyOne.Id, earlyTwo.Id };
+        Assert.Equal(expectedRecipients.Order(), notices.Select(item => item.RecipientId).Order());
+        Assert.All(notices, item => Assert.Equal((NotificationKind.CampaignMasterChanged, master.Id, successor.UserId),
+            (item.Kind, item.PreviousMasterUserId, item.NewMasterUserId)));
+    }
+
+    [Fact]
+    public async Task DeleteAccount_OnPostgresDeadlockDuringSuccession_RollsBackWithoutRetry()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        var master = await Environment.CreateActorAsync("User");
+        var member = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Deadlock rollback", false);
+        await JoinAsync(campaign.Id, master.Id);
+        await JoinAsync(campaign.Id, member.Id);
+        using var transfer = await TransferMasterAsync(owner, campaign.Id, master.Id);
+        Assert.Equal(HttpStatusCode.NoContent, transfer.StatusCode);
+        var historyRoute = $"{Route}/{campaign.Id}/history";
+        var priorHistory = await admin.GetStringAsync(historyRoute);
+        await using var before = Environment.CreateDbContext();
+        var priorNotices = await before.Notifications.AsNoTracking().OrderBy(item => item.Id).Select(item => item.Id).ToListAsync();
+        var priorStamp = await before.Users.Where(user => user.Id == master.Id).Select(user => user.SecurityStamp).SingleAsync();
+        const string providerMessage = "private-deadlock-fixture";
+        var attempts = 0;
+        var noticeSaves = 0;
+        var injections = 0;
+        _save.BeforeSave = context =>
+        {
+            if (context.ChangeTracker.Entries<User>().Any(entry => entry.Entity.Id == master.Id
+                    && entry.Entity.DeletedAt != null && entry.Property(user => user.DeletedAt).IsModified))
+                Interlocked.Increment(ref attempts);
+            if (context.ChangeTracker.Entries<Notification>().Any(entry => entry.State == EntityState.Added
+                    && entry.Entity.PreviousMasterUserId == master.Id) && Interlocked.Increment(ref noticeSaves) == 2)
+            {
+                Interlocked.Increment(ref injections);
+                return Task.FromException(new DbUpdateException("fixture",
+                    new PostgresException(providerMessage, "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected)));
+            }
+            return Task.CompletedTask;
+        };
+
+        using var response = await admin.DeleteAsync($"/api/users/{master.Id}");
+
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(providerMessage, body, StringComparison.Ordinal);
+        Assert.DoesNotContain(PostgresErrorCodes.DeadlockDetected, body, StringComparison.Ordinal);
+        Assert.Equal(1, attempts);
+        Assert.Equal(1, injections);
+        Assert.Equal(2, noticeSaves);
+        await using var db = Environment.CreateDbContext();
+        var account = await db.Users.AsNoTracking().SingleAsync(user => user.Id == master.Id);
+        Assert.Null(account.DeletedAt);
+        Assert.Equal(priorStamp, account.SecurityStamp);
+        Assert.Equal(3, await db.CampaignParticipationPeriods.CountAsync(period => period.EndedAt == null));
+        Assert.Equal(2, await db.CampaignMasterAssignments.CountAsync());
+        Assert.Equal(master.Id, await db.CampaignMasterAssignments.Where(item => item.EndedAt == null)
+            .Select(item => item.UserId).SingleAsync());
+        Assert.Equal(priorHistory, await admin.GetStringAsync(historyRoute));
+        Assert.Equal(priorNotices, await db.Notifications.AsNoTracking().OrderBy(item => item.Id).Select(item => item.Id).ToListAsync());
+    }
+
+    private async Task JoinAsync(Guid campaignId, string userId, bool commit = true)
+    {
+        await using var scope = Environment.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var campaign = scope.ServiceProvider.GetRequiredService<ICampaignService>();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var invitee = await db.Users.SingleAsync(user => user.Id == userId && user.DeletedAt == null);
+        invitee.ConcurrencyStamp = Guid.NewGuid().ToString();
+        await db.SaveChangesAsync();
+        await campaign.JoinAsync(campaignId, userId, _clock.Now, transaction, CancellationToken.None);
+        if (commit)
+            await transaction.CommitAsync();
+    }
+
+    private static Task<HttpResponseMessage> TransferMasterAsync(HttpClient actor, Guid campaignId, string userId) =>
+        actor.PutAsJsonAsync($"{Route}/{campaignId}/master", new TransferCampaignMasterRequest { UserId = userId });
 
     private async Task<Guid> AddGameAsync(bool hidden = false)
     {

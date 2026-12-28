@@ -16,6 +16,19 @@ internal static class UserTrackingHelper
         return user;
     }
 
+    public static async Task TrackForWriteAsync(AppDbContext context, IEnumerable<string> userIds, User? actor,
+        CancellationToken ct)
+    {
+        var accounts = actor is null ? userIds : userIds.Append(actor.Id);
+        foreach (var id in accounts.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            if (actor is not null && actor.Id == id)
+                await TrackForWriteAsync(context, actor, ct);
+            else
+                await TrackForWriteAsync(context, id, ct);
+        }
+    }
+
     public static Task TrackForWriteAsync(AppDbContext context, User user, CancellationToken ct)
     {
         user.ConcurrencyStamp = Guid.NewGuid().ToString();

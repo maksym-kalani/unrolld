@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
-using NodaTime;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Extensions;
@@ -26,9 +25,9 @@ public class UsersService(
     IAuthContext authContext,
     IStoredFileService files,
     INotificationsService notifications,
+    ICampaignService campaigns,
     ILogger<UsersService> logger,
-    TimeProvider timeProvider,
-    DateTimeZone instanceZone) : IUsersService
+    TimeProvider timeProvider) : IUsersService
 {
     private static readonly SortMap<User> DirectorySortMap =
         new SortMap<User>(nameof(User.UserName), SortDirection.Asc, u => u.Id)
@@ -273,7 +272,7 @@ public class UsersService(
         {
             dbContext.ChangeTracker.Clear();
             await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
-            var owner = await AccountEligibilityHelper.LoadAsync(dbContext, userId, securityStamp, DateTime.UtcNow, ct);
+            var owner = await UserEligibilityHelper.LoadAsync(dbContext, userId, securityStamp, DateTime.UtcNow, ct);
 
             try
             {
@@ -341,7 +340,7 @@ public class UsersService(
             try
             {
                 var now = DateTime.UtcNow;
-                var actor = await AccountEligibilityHelper.LoadAsync(dbContext, actorId, stamp, now, ct);
+                var actor = await UserEligibilityHelper.LoadAsync(dbContext, actorId, stamp, now, ct);
                 var pair = dbContext.UserFollows.Where(follow => follow.FollowerId == actorId && follow.FollowedId == targetId);
                 if (add)
                 {
@@ -465,6 +464,18 @@ public class UsersService(
         if (id == actingUserId)
             throw new BusinessValidationException(StringConstants.CannotDeleteSelf);
 
+        try
+        {
+            await DeleteUserAsync(id, actingUserId, ct);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.AccountChangedConcurrently);
+        }
+    }
+
+    private async Task DeleteUserAsync(string id, string actingUserId, CancellationToken ct)
+    {
         var user = await userManager.FindByIdAsync(id)
             ?? throw new NotFoundException(StringConstants.UserNotFound.Format(id));
 
@@ -498,56 +509,14 @@ public class UsersService(
             .Where(favorite => favorite.UserId == user.Id).ExecuteDeleteAsync(ct);
         await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id, ct);
         var picture = await RetireProfilePictureAsync(user, ct);
-        await EndCampaignParticipationAsync(user.Id, actingUserId, deletionTime, ct);
         await dbContext.SaveChangesAsync(ct);
+        await campaigns.EndParticipationForDeletedUserAsync(user.Id, actingUserId, deletionTime, transaction, ct);
 
         await transaction.CommitAsync(ct);
         if (picture is { } retired)
             files.CleanUpBlob(retired.BlobKey, retired.Id);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Deleted user {UserId}", id);
-    }
-
-    private async Task EndCampaignParticipationAsync(string userId, string actorId, DateTimeOffset deletionTime,
-        CancellationToken ct)
-    {
-        var campaigns = await dbContext.Campaigns
-            .Where(campaign => campaign.Participants.Any(participant => participant.UserId == userId
-                && participant.Periods.Any(period => period.EndedAt == null)))
-            .Include(campaign => campaign.Participants.Where(participant => participant.Periods.Any(period => period.EndedAt == null)))
-                .ThenInclude(participant => participant.Periods.Where(period => period.EndedAt == null))
-            .Include(campaign => campaign.MasterAssignments.Where(assignment => assignment.EndedAt == null))
-            .AsSplitQuery()
-            .ToListAsync(ct);
-        var date = Instant.FromDateTimeOffset(deletionTime).InZone(instanceZone).Date.ToDateOnly();
-        var now = deletionTime.UtcDateTime;
-        foreach (var campaign in campaigns)
-        {
-            var period = campaign.Participants.Single().Periods.Single();
-            period.EndedOn = date;
-            period.EndedAt = now;
-            period.EndedByUserId = actorId;
-            period.EndCause = CampaignHistoryCause.AccountDeletion;
-            var master = campaign.MasterAssignments.Single();
-            master.EndedOn = date;
-            master.EndedAt = now;
-            master.EndedByUserId = actorId;
-            dbContext.Entry(campaign).Property(item => item.Status).IsModified = true;
-            if (campaign.Status == CampaignStatus.Ended)
-                continue;
-
-            dbContext.CampaignCompletions.Add(new CampaignCompletion
-            {
-                Id = Guid.NewGuid(),
-                CampaignId = campaign.Id,
-                ActorUserId = actorId,
-                CompletedOn = date,
-                RecordedAt = now,
-                PreviousStatus = campaign.Status,
-                Cause = CampaignHistoryCause.LastParticipantAccountDeletion,
-            });
-            campaign.Status = CampaignStatus.Ended;
-        }
     }
 
     private static Task EnsureSucceededAsync(IdentityResult result)
