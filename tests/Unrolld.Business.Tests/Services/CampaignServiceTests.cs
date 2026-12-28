@@ -20,9 +20,10 @@ public sealed class CampaignServiceTests
     private readonly AppDbContext context = MockDbContext.Create();
     private readonly IAuthContext authContext = Substitute.For<IAuthContext>();
     private readonly TimeProvider clock = Substitute.For<TimeProvider>();
+    private readonly INotificationsService notifications = Substitute.For<INotificationsService>();
     private CampaignService sut;
 
-    public CampaignServiceTests() => sut = new CampaignService(context, authContext, clock, DateTimeZone.Utc);
+    public CampaignServiceTests() => sut = new CampaignService(context, authContext, clock, DateTimeZone.Utc, notifications);
 
     [Theory]
     [InlineData(0, "America/Toronto", "2025-03-10T03:30:00.1234567Z", 2025, 3, 9)]
@@ -34,7 +35,7 @@ public sealed class CampaignServiceTests
         // Arrange
         var now = DateTimeOffset.Parse(instant, CultureInfo.InvariantCulture);
         clock.GetUtcNow().Returns(now);
-        sut = new CampaignService(context, authContext, clock, DateTimeZoneProviders.Tzdb[zone]);
+        sut = new CampaignService(context, authContext, clock, DateTimeZoneProviders.Tzdb[zone], notifications);
         authContext.UserId.Returns("creator");
         authContext.SecurityStamp.Returns("stamp");
         var creator = new User { Id = "creator", SecurityStamp = "stamp", UserRoles = [new() { Role = new IdentityRole("User") }] };
@@ -150,6 +151,32 @@ public sealed class CampaignServiceTests
         Assert.Equal((campaign.Id, campaign.Name, campaign.GameId, "Ongoing", true), (item.Id, item.Name, item.GameId, item.Status, item.IsOneshot));
         Assert.Equal("member", item.MasterUserId);
         Assert.Equal("member", Assert.Single(item.UserIds));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("user\0")]
+    public async Task TransferMasterAsync_OnInvalidTarget_RejectsBeforeDatabaseAccess(string userId)
+    {
+        // Act & Assert
+        await Assert.ThrowsAsync<BusinessValidationException>(() =>
+            sut.TransferMasterAsync(Guid.NewGuid(), new TransferCampaignMasterRequest { UserId = userId }));
+        Assert.Empty(context.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task EndParticipationForDeletedUserAsync_OnDifferentTransaction_RejectsBeforeCampaignWrite()
+    {
+        // Arrange
+        var current = MockDbContext.Transaction(context);
+        context.Database.CurrentTransaction.Returns(current);
+        var other = Substitute.For<IDbContextTransaction>();
+
+        // Act & Assert
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            sut.EndParticipationForDeletedUserAsync("target", "actor", DateTimeOffset.UnixEpoch, other, CancellationToken.None));
+        context.DidNotReceive().Set<Campaign>();
+        await context.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     public static TheoryData<CreateCampaignRequest> InvalidCreation => new()

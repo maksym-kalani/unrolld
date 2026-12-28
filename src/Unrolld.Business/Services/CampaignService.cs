@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using NodaTime;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
@@ -8,14 +9,17 @@ using Unrolld.Business.Interfaces;
 using Unrolld.Business.Mappers;
 using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Common;
+using Unrolld.Business.Models.Notifications;
 using Unrolld.Data;
 using Unrolld.Data.Entities;
 
 namespace Unrolld.Business.Services;
 
 public sealed class CampaignService(AppDbContext context, IAuthContext authContext, TimeProvider timeProvider,
-    DateTimeZone instanceZone) : ICampaignService
+    DateTimeZone instanceZone, INotificationsService notifications) : ICampaignService
 {
+    private const int ParticipantLimit = 10;
+
     private static readonly SortMap<Campaign> SortMap =
         new SortMap<Campaign>(nameof(Campaign.Name), SortDirection.Asc, campaign => campaign.Id)
             .Add(nameof(Campaign.Name), campaign => campaign.Name)
@@ -49,7 +53,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             var instant = timeProvider.GetUtcNow();
             var now = instant.UtcDateTime;
             now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
-            var date = Instant.FromDateTimeOffset(instant).InZone(instanceZone).Date.ToDateOnly();
+            var date = LocalDate(instant);
             var campaign = new Campaign
             {
                 Id = Guid.NewGuid(),
@@ -108,6 +112,352 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         }
 
         throw new ConflictException(StringConstants.AccountChangedConcurrently);
+    }
+
+    /// <inheritdoc />
+    public async Task LeaveAsync(Guid id, CancellationToken ct = default)
+    {
+        var actorId = authContext.GetUserIdOrThrow();
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
+            RequireNotEndedCampaign(campaign);
+            if (campaign.MasterAssignments.Single().UserId == actorId)
+                throw new ConflictException(StringConstants.CampaignMasterMustTransfer);
+
+            var recipients = await CoordinateGroupWriteAsync(campaign, actor, ct);
+            await EndParticipationAsync(GetParticipant(campaign, actorId), actorId, CampaignHistoryCause.VoluntaryDeparture, ct);
+            await NotifyAsync(transaction, recipients, NotificationKind.CampaignParticipantLeft,
+                StringConstants.CampaignParticipantLeftTitle, StringConstants.CampaignParticipantLeftDescription,
+                new NotificationContext { ActorUserId = actorId, CampaignId = id }, ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task RemoveParticipantAsync(Guid id, string userId, CancellationToken ct = default)
+    {
+        RequestValidationHelper.ValidateId(userId);
+        var actorId = authContext.GetUserIdOrThrow();
+        if (actorId == userId)
+            throw new BusinessValidationException(StringConstants.CampaignCannotRemoveSelf);
+
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
+            var master = RequireCampaignManager(campaign, actorId);
+            RequireNotEndedCampaign(campaign);
+            var participant = GetParticipant(campaign, userId);
+            if (userId == campaign.CreatorUserId || userId == master.UserId)
+                throw new ConflictException(StringConstants.CampaignCannotRemoveProtectedParticipant);
+
+            var recipients = await CoordinateGroupWriteAsync(campaign, actor, ct);
+            await EndParticipationAsync(participant, actorId, CampaignHistoryCause.Removal, ct);
+            await NotifyAsync(transaction, recipients, NotificationKind.CampaignParticipantRemoved,
+                StringConstants.CampaignParticipantRemovedTitle, StringConstants.CampaignParticipantRemovedDescription,
+                new NotificationContext { ActorUserId = actorId, CampaignId = id, ParticipantUserId = userId }, ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task TransferMasterAsync(Guid id, TransferCampaignMasterRequest request, CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        var actorId = authContext.GetUserIdOrThrow();
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
+            var master = RequireCampaignManager(campaign, actorId);
+            RequireNotEndedCampaign(campaign);
+            var newMaster = GetParticipant(campaign, request.UserId);
+            if (newMaster.UserId == master.UserId)
+                throw new ConflictException(StringConstants.CampaignAlreadyMaster);
+
+            var recipients = await CoordinateGroupWriteAsync(campaign, actor, ct);
+            var instant = timeProvider.GetUtcNow();
+            var date = LocalDate(instant);
+            EndAssignment(master, actorId, date, instant.UtcDateTime);
+            await context.SaveChangesAsync(ct);
+            AddMasterAssignment(master, newMaster.UserId, actorId, date, instant.UtcDateTime, CampaignHistoryCause.ManualTransfer);
+            await context.SaveChangesAsync(ct);
+            await NotifyMasterChangeAsync(transaction, recipients, master, newMaster.UserId, actorId, ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    private async Task<(Campaign Campaign, User Actor)> LoadGroupAsync(Guid id, string actorId, CancellationToken ct)
+    {
+        var stamp = authContext.SecurityStamp ?? throw new AuthenticationException(StringConstants.AuthenticationRequired);
+        var actor = await UserEligibilityHelper.LoadAsync(context, actorId, stamp, timeProvider.GetUtcNow().UtcDateTime, ct);
+        var campaign = await WithActiveMembership()
+            .SingleOrDefaultAsync(item => item.Id == id, ct) ?? throw new NotFoundException(StringConstants.CampaignNotFound);
+        if (!campaign.Participants.Any(participant => participant.UserId == actorId))
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
+        return (campaign, actor);
+    }
+
+    private static CampaignMasterAssignment RequireCampaignManager(Campaign campaign, string actorId)
+    {
+        var master = campaign.MasterAssignments.Single();
+        if (actorId != campaign.CreatorUserId && actorId != master.UserId)
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
+        return master;
+    }
+
+    private static CampaignParticipant GetParticipant(Campaign campaign, string userId) =>
+        campaign.Participants.SingleOrDefault(participant => participant.UserId == userId)
+            ?? throw new NotFoundException(StringConstants.CampaignParticipantNotFound);
+
+    private async Task<string[]> CoordinateGroupWriteAsync(Campaign campaign, User actor, CancellationToken ct)
+    {
+        var recipients = campaign.Participants.Select(participant => participant.UserId)
+            .Where(userId => userId != actor.Id).ToArray();
+        await CoordinateAccountsAsync(recipients, actor, ct);
+        await AdvanceCampaignVersionsAsync([campaign], ct);
+        return recipients;
+    }
+
+    private Task<int> EndParticipationAsync(CampaignParticipant participant, string actorId, CampaignHistoryCause cause,
+        CancellationToken ct)
+    {
+        var instant = timeProvider.GetUtcNow();
+        EndPeriod(participant.Periods.Single(), actorId, LocalDate(instant), instant.UtcDateTime, cause);
+        return context.SaveChangesAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task JoinAsync(Guid id, string userId, DateTimeOffset acceptedAt, IDbContextTransaction transaction,
+        CancellationToken ct)
+    {
+        RequestValidationHelper.ValidateId(userId);
+        RequireCurrentTransaction(transaction);
+
+        try
+        {
+            var campaign = await context.Campaigns.SingleOrDefaultAsync(item => item.Id == id, ct)
+                ?? throw new NotFoundException(StringConstants.CampaignNotFound);
+            RequireNotEndedCampaign(campaign);
+
+            var activeParticipants = context.CampaignParticipants.Where(participant => participant.CampaignId == id
+                && participant.Periods.Any(period => period.EndedAt == null));
+            if (await activeParticipants.AnyAsync(participant => participant.UserId == userId, ct))
+                throw new ConflictException(StringConstants.CampaignAlreadyParticipating);
+            if (await activeParticipants.CountAsync(ct) >= ParticipantLimit)
+                throw new ConflictException(StringConstants.CampaignFull);
+
+            await AdvanceCampaignVersionsAsync([campaign], ct);
+            var participant = await context.CampaignParticipants.SingleOrDefaultAsync(
+                item => item.CampaignId == id && item.UserId == userId, ct);
+            if (participant is null)
+            {
+                participant = new CampaignParticipant { Id = Guid.NewGuid(), CampaignId = id, UserId = userId };
+                context.CampaignParticipants.Add(participant);
+            }
+
+            context.CampaignParticipationPeriods.Add(new CampaignParticipationPeriod
+            {
+                Id = Guid.NewGuid(),
+                ParticipantId = participant.Id,
+                StartedOn = LocalDate(acceptedAt),
+                StartedAt = acceptedAt.UtcDateTime,
+                StartedByUserId = userId,
+                StartCause = CampaignHistoryCause.InvitationAccepted,
+            });
+            await context.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task EndParticipationForDeletedUserAsync(string userId, string actorId, DateTimeOffset deletedAt,
+        IDbContextTransaction transaction, CancellationToken ct)
+    {
+        RequestValidationHelper.ValidateId(userId);
+        RequestValidationHelper.ValidateId(actorId);
+        RequireCurrentTransaction(transaction);
+        var campaigns = await WithActiveMembership()
+            .Where(campaign => campaign.Participants.Any(participant => participant.UserId == userId
+                && participant.Periods.Any(period => period.EndedAt == null)))
+            .OrderBy(campaign => campaign.Id).ToListAsync(ct);
+        if (campaigns.Count == 0)
+            return;
+
+        var changes = campaigns.Select(campaign =>
+        {
+            var master = campaign.MasterAssignments.Single();
+            var remaining = campaign.Participants.Where(participant => participant.UserId != userId).ToArray();
+            var successor = master.UserId == userId ? SelectSuccessor(campaign.CreatorUserId, remaining) : null;
+            var recipients = successor is null ? [] : remaining.Select(participant => participant.UserId)
+                .Where(id => id != actorId).ToArray();
+            return (Campaign: campaign, Master: master, Successor: successor, Recipients: recipients);
+        }).ToList();
+        await CoordinateAccountsAsync(changes.SelectMany(change => change.Recipients), null, ct);
+        await AdvanceCampaignVersionsAsync(campaigns, ct);
+
+        var date = LocalDate(deletedAt);
+        var now = deletedAt.UtcDateTime;
+        foreach (var (campaign, master, successor, _) in changes)
+        {
+            EndPeriod(GetParticipant(campaign, userId).Periods.Single(), actorId, date, now, CampaignHistoryCause.AccountDeletion);
+            if (master.UserId != userId)
+                continue;
+
+            EndAssignment(master, actorId, date, now);
+            if (successor is not null)
+            {
+                await context.SaveChangesAsync(ct);
+                AddMasterAssignment(master, successor, actorId, date, now, CampaignHistoryCause.AccountDeletionSuccession);
+            }
+            else if (campaign.Status != CampaignStatus.Ended)
+            {
+                context.CampaignCompletions.Add(new CampaignCompletion
+                {
+                    Id = Guid.NewGuid(),
+                    CampaignId = campaign.Id,
+                    ActorUserId = actorId,
+                    CompletedOn = date,
+                    RecordedAt = now,
+                    PreviousStatus = campaign.Status,
+                    Cause = CampaignHistoryCause.LastParticipantAccountDeletion,
+                });
+                campaign.Status = CampaignStatus.Ended;
+            }
+        }
+
+        await context.SaveChangesAsync(ct);
+        foreach (var (_, master, successor, recipients) in changes)
+            if (successor is not null)
+                await NotifyMasterChangeAsync(transaction, recipients, master, successor, actorId, ct);
+    }
+
+    private static string? SelectSuccessor(string creatorId, CampaignParticipant[] remaining)
+    {
+        if (remaining.Length == 0)
+            return null;
+        if (remaining.Any(participant => participant.UserId == creatorId))
+            return creatorId;
+
+        var earliest = remaining.Min(participant => participant.Periods.Single().StartedOn);
+        var candidates = remaining.Where(participant => participant.Periods.Single().StartedOn == earliest).ToArray();
+        return candidates[Random.Shared.Next(candidates.Length)].UserId;
+    }
+
+    private IQueryable<Campaign> WithActiveMembership() => context.Campaigns
+        .Include(campaign => campaign.Participants.Where(participant => participant.Periods.Any(period => period.EndedAt == null)))
+            .ThenInclude(participant => participant.Periods.Where(period => period.EndedAt == null))
+        .Include(campaign => campaign.MasterAssignments.Where(assignment => assignment.EndedAt == null))
+        .AsSingleQuery();
+
+    private Task<int> AdvanceCampaignVersionsAsync(IEnumerable<Campaign> campaigns, CancellationToken ct)
+    {
+        foreach (var campaign in campaigns)
+            context.Entry(campaign).Property(item => item.Status).IsModified = true;
+        return context.SaveChangesAsync(ct);
+    }
+
+    private void RequireCurrentTransaction(IDbContextTransaction transaction)
+    {
+        if (context.Database.CurrentTransaction is not { } active || !ReferenceEquals(active, transaction))
+            throw new InvalidOperationException("Campaign participation requires the current database transaction.");
+    }
+
+    private async Task CoordinateAccountsAsync(IEnumerable<string> recipients, User? actor, CancellationToken ct)
+    {
+        try
+        {
+            await UserTrackingHelper.TrackForWriteAsync(context, recipients, actor, ct);
+        }
+        catch (NotFoundException)
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    private DateOnly LocalDate(DateTimeOffset instant) => Instant.FromDateTimeOffset(instant).InZone(instanceZone).Date.ToDateOnly();
+
+    private static void EndPeriod(CampaignParticipationPeriod period, string actorId, DateOnly date, DateTime now,
+        CampaignHistoryCause cause)
+    {
+        period.EndedOn = date;
+        period.EndedAt = now;
+        period.EndedByUserId = actorId;
+        period.EndCause = cause;
+    }
+
+    private static void EndAssignment(CampaignMasterAssignment assignment, string actorId, DateOnly date, DateTime now)
+    {
+        assignment.EndedOn = date;
+        assignment.EndedAt = now;
+        assignment.EndedByUserId = actorId;
+    }
+
+    private void AddMasterAssignment(CampaignMasterAssignment previous, string userId, string actorId, DateOnly date,
+        DateTime now, CampaignHistoryCause cause)
+    {
+        context.CampaignMasterAssignments.Add(new CampaignMasterAssignment
+        {
+            Id = Guid.NewGuid(),
+            CampaignId = previous.CampaignId,
+            UserId = userId,
+            StartedOn = date,
+            StartedAt = now,
+            StartedByUserId = actorId,
+            StartCause = cause,
+            PreviousAssignmentId = previous.Id,
+        });
+    }
+
+    private Task NotifyMasterChangeAsync(IDbContextTransaction transaction, string[] recipients,
+        CampaignMasterAssignment previous, string successorId, string actorId, CancellationToken ct) =>
+        NotifyAsync(transaction, recipients, NotificationKind.CampaignMasterChanged,
+            StringConstants.CampaignMasterChangedTitle, StringConstants.CampaignMasterChangedDescription,
+            new NotificationContext
+            {
+                ActorUserId = actorId,
+                CampaignId = previous.CampaignId,
+                PreviousMasterUserId = previous.UserId,
+                NewMasterUserId = successorId,
+            }, ct);
+
+    private async Task NotifyAsync(IDbContextTransaction transaction, string[] recipients, NotificationKind kind,
+        string title, string description, NotificationContext details, CancellationToken ct)
+    {
+        foreach (var recipientId in recipients)
+        {
+            await notifications.CreateAsync(new CreateNotificationRequest
+            {
+                RecipientId = recipientId,
+                Kind = kind,
+                Title = title,
+                Description = description,
+                Context = details,
+            }, transaction, ct);
+        }
+    }
+
+    private static void RequireNotEndedCampaign(Campaign campaign)
+    {
+        if (campaign.Status == CampaignStatus.Ended)
+            throw new ConflictException(StringConstants.CampaignEnded);
     }
 
     /// <inheritdoc />

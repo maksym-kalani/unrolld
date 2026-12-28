@@ -20,6 +20,27 @@ public sealed class CampaignsController(ICampaignService service) : ControllerBa
         return CreatedAtAction(nameof(Query), new { id = created.Id }, created);
     }
 
+    [HttpDelete("{id:guid}/participation")]
+    public async Task<IActionResult> Leave(Guid id, CancellationToken ct)
+    {
+        await service.LeaveAsync(id, ct);
+        return NoContent();
+    }
+
+    [HttpDelete("{id:guid}/participants/{userId}")]
+    public async Task<IActionResult> RemoveParticipant(Guid id, string userId, CancellationToken ct)
+    {
+        await service.RemoveParticipantAsync(id, userId, ct);
+        return NoContent();
+    }
+
+    [HttpPut("{id:guid}/master")]
+    public async Task<IActionResult> TransferMaster(Guid id, TransferCampaignMasterRequest request, CancellationToken ct)
+    {
+        await service.TransferMasterAsync(id, request, ct);
+        return NoContent();
+    }
+
     [HttpGet]
     public async Task<ActionResult<PagedResponse<CampaignResponse>>> Query(
         [FromQuery] CampaignQueryRequest request, CancellationToken ct) => await service.QueryAsync(request, ct);

@@ -1,9 +1,10 @@
+using Microsoft.EntityFrameworkCore.Storage;
 using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Common;
 
 namespace Unrolld.Business.Interfaces;
 
-/// <summary>Creates campaigns and reads current campaigns and their history.</summary>
+/// <summary>Creates, reads, and manages campaign participation and master assignments.</summary>
 public interface ICampaignService
 {
     /// <summary>Creates a campaign with the caller as its only participant and master.</summary>
@@ -11,6 +12,41 @@ public interface ICampaignService
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>The new campaign's current state and active user IDs.</returns>
     Task<CampaignResponse> CreateAsync(CreateCampaignRequest request, CancellationToken ct = default);
+
+    /// <summary>Ends the current user's active participation.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    Task LeaveAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>Ends another user's active participation when the actor can remove them.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="userId">The active participant's user ID.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    Task RemoveParticipantAsync(Guid id, string userId, CancellationToken ct = default);
+
+    /// <summary>Appoints a different active participant as the current master.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="request">The new master's user ID.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    Task TransferMasterAsync(Guid id, TransferCampaignMasterRequest request, CancellationToken ct = default);
+
+    /// <summary>Starts a participation period in the caller's invitation transaction.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="userId">The eligible, coordinated account that accepts the invitation.</param>
+    /// <param name="acceptedAt">The server's invitation-acceptance instant.</param>
+    /// <param name="transaction">The current transaction on the shared database context.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    Task JoinAsync(Guid id, string userId, DateTimeOffset acceptedAt, IDbContextTransaction transaction,
+        CancellationToken ct);
+
+    /// <summary>Ends a deleted user's active participation within the account deletion transaction.</summary>
+    /// <param name="userId">The deleted account ID.</param>
+    /// <param name="actorId">The account ID of the deletion actor.</param>
+    /// <param name="deletedAt">The server's account deletion instant.</param>
+    /// <param name="transaction">The current transaction on the shared database context.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    Task EndParticipationForDeletedUserAsync(string userId, string actorId, DateTimeOffset deletedAt,
+        IDbContextTransaction transaction, CancellationToken ct);
 
     /// <summary>Lists current campaigns that match the filters.</summary>
     /// <param name="request">The filters, sort order, and page selection.</param>
