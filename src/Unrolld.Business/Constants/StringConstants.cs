@@ -93,6 +93,17 @@ public static class StringConstants
     public const string CampaignMasterChangedTitle = "Campaign master changed";
     public const string CampaignMasterChangedDescription = "The campaign has a new master.";
 
+    // Campaign invitations
+    public const string CampaignInvitationNotFound = "Campaign invitation not found.";
+    public const string CampaignInvitationAlreadyPending = "The account already has a pending invitation.";
+    public const string CampaignInvitationAlreadyAnswered = "The invitation already has a response.";
+    public const string InvitationReceivedTitle = "Campaign invitation";
+    public const string InvitationReceivedDescription = "You received a campaign invitation.";
+    public const string InvitationAcceptedTitle = "Campaign invitation accepted";
+    public const string InvitationAcceptedDescription = "The recipient accepted your invitation.";
+    public const string InvitationDeclinedTitle = "Campaign invitation declined";
+    public const string InvitationDeclinedDescription = "The recipient declined your invitation.";
+
     // Notifications
     public const string InvalidNotificationContext = "The context fields must match the notification kind.";
     public const string NotificationSelectionNotFound = "One or more notifications are not available.";

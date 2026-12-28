@@ -6,7 +6,7 @@
 - Ownership revision: The user directed that `CampaignService` own campaign cleanup without a general campaign write helper.
 - Task: [Unrolld #84](https://todo.laufin.xyz/tasks/313)
 - PRD: [Campaign participation and master transfer](../prd/0023-campaign-participation-and-master-transfer.md).
-- PRD source revision: Git blob `ce356c2a7ac8994b750e8d8acb35d6f74525826b`. It records approval of requirements blob `76dc81407726e30c190160c2349ddc6676bb7d9c`.
+- PRD source revision: Git blob `23c90d174d739004259a389defee81150c57cbab`. It includes the user-approved limit of 25 active participants and retains the original approval record.
 - Codebase inspected at: `84fd0b8cc810ba5adf003ab52dfff9e5c706c3a9`.
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md), [user deletion](0007-user-deletion.md), [notifications](0027-notifications.md), [instance time zone](0029-instance-time-zone.md), [follows](0030-user-follows.md), [campaign creation](0031-campaign-creation-and-discovery.md), and [campaign history](0032-campaign-history.md).
 
@@ -53,7 +53,7 @@ Use the existing history cause values and authoritative sources in [SDD 0032](00
 
 Add an internal join method to the scoped `ICampaignService`. It requires the caller's transaction. It accepts the campaign ID, accepting account ID, acceptance instant, and current transaction. The accepting account is the actor for the start fact. Validate the account ID and require the current transaction on the same `AppDbContext`.
 
-The #55 caller checks the invitation and accepting account and coordinates the account before join. It supplies the server's acceptance instant. It owns the commit or rollback. The join operation owns the campaign status, duplicate participation, and capacity checks. It counts open periods, including those of the creator and master. It does not inspect or reserve invitations.
+The #55 caller checks the invitation and accepting account and coordinates the account before join. It supplies the server's acceptance instant. It owns the commit or rollback. The join operation owns the campaign status, duplicate participation, and capacity checks. It counts open periods, including those of the creator and master. The limit is 25 active participants, as specified in [PRD 0023](../prd/0023-campaign-participation-and-master-transfer.md#joining-and-returning). It does not inspect or reserve invitations.
 
 Check the campaign version before inserting the new period. Reuse the stable participant if present. Otherwise create one with a new ID. Insert one period with `InvitationAccepted`. Do not send an invitation notification or write session credit. Return only after the period is saved in the supplied transaction.
 
@@ -114,7 +114,7 @@ Follow [SDD 0013](0013-unit-test-policy.md) and [SDD 0014](0014-integration-test
 | US-0023-AC-03 | Contracts and access control. | Check anonymous, unauthorized, protected target, and Ended requests. Check unchanged rows, including notifications. |
 | US-0023-AC-04 | Group writes; internal join. | Transfer away from the creator. Check rights before departure, after departure, and after rejoining. Check the same creator and both periods. |
 | US-0023-AC-05 | Internal join. | Exercise the internal operation in the caller's transaction. Check a saved join and a caller rollback. Check the absence of a public route. |
-| US-0023-AC-06 | Internal join. | Check the ninth-to-tenth join, rejection at 10, and duplicate active participation. |
+| US-0023-AC-06 | Internal join. | Check the join from 24 to 25 active participants, rejection at 25, and duplicate active participation. |
 | US-0023-AC-07 | Current state and history. | Use the fixed clock near midnight to check the local date and UTC recording time. Check retained attribution after deletion. |
 | US-0023-AC-08 | Account deletion. | Delete a non-master and a master with remaining participants. Check the unaffected assignments or succession and unchanged prior facts. Include an Ended campaign. |
 | US-0023-AC-09 | Account deletion. | Check creator preference and earliest current period by date. For a tie, check that the selection belongs to the eligible set. |

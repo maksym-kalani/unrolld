@@ -51,7 +51,7 @@ As a campaign participant, I want group changes to preserve history so that I ca
 
 ### Joining and returning
 
-1. The internal join operation starts participation on the invitation-acceptance date in the instance time zone. It rejects an already active account and a campaign with 10 active participants.
+1. The internal join operation starts participation on the invitation-acceptance date in the instance time zone. It rejects an already active account and a campaign with 25 active participants.
 2. Count each active account once, including the master and any active creator. Pending invitations do not reserve places.
 3. A user who left or was removed must accept a new invitation to return. The return starts another period and keeps all earlier periods.
 4. Joining does not credit sessions before acceptance or during gaps in participation. Session credit belongs to #52.
@@ -83,7 +83,7 @@ As a campaign participant, I want group changes to preserve history so that I ca
 1. Exclude the actor from each list. For succession, use the account-deletion actor. Account deletion sends no departure or removal notification.
 2. Use the existing notification kinds and context. Identify the removed participant for removal and both masters for a master change.
 3. Participation changes, master changes, any required completion, and required notifications succeed or fail together. If a deletion-driven change fails, the account deletion also fails.
-4. Conflicting joins cannot cause a campaign to exceed 10 active participants or start two active periods for one account. Conflicting transfers cannot create two current masters.
+4. Conflicting joins cannot cause a campaign to exceed 25 active participants or start two active periods for one account. Conflicting transfers cannot create two current masters.
 
 ## Acceptance criteria
 
@@ -94,7 +94,7 @@ As a campaign participant, I want group changes to preserve history so that I ca
 | US-0023-AC-03 | A caller lacks group authority, the target is not eligible, or the campaign is Ended. | The applicable group operation fails without changing membership, master, status, history, or notifications. |
 | US-0023-AC-04 | A creator leaves after transferring the master role, then accepts a new invitation. | Creator identity never changes. Creator management rights stop at departure and return with the new participation period. Earlier periods remain. |
 | US-0023-AC-05 | An invitation acceptance calls the internal join operation for a new or returning participant. | The operation starts one period on the acceptance date and keeps earlier periods. No public join operation or session credit is added. |
-| US-0023-AC-06 | A join targets an already active account or a campaign with 10 active participants. | The join is rejected. Pending invitations do not count toward the limit. |
+| US-0023-AC-06 | A join targets an already active account or a campaign with 25 active participants. | The join is rejected. Pending invitations do not count toward the limit. |
 | US-0023-AC-07 | A membership or master change occurs near a date boundary. | History shows the instance calendar date and the recording time. The actor and cause remain visible after account deletion. |
 | US-0023-AC-08 | Account deletion removes a non-master, a master with remaining participants, or the last active participant. | It closes the affected period. It keeps the master, selects a successor, or closes the final assignment as applicable. Earlier facts and creator identity remain. |
 | US-0023-AC-09 | Several participants could succeed a deleted master. | The active creator has priority. Otherwise, the successor comes from the earliest current start date. Equal earliest dates use random selection. |
@@ -107,7 +107,8 @@ As a campaign participant, I want group changes to preserve history so that I ca
 | Decision | User-confirmed answer or explicitly adopted source section |
 |---|---|
 | Keep creator identity, active creator permissions, immediate transfer, and current-day effective dates. | [Task #84](https://todo.laufin.xyz/tasks/313), acceptance criteria and grooming record. |
-| Limit membership to 10 active participants. Keep joining internal to invitation acceptance. | [Task #84](https://todo.laufin.xyz/tasks/313), acceptance criteria and #55 handoff. |
+| Limit membership to 25 active participants. | The user raised the limit from 10 during [task #55](https://todo.laufin.xyz/tasks/281) refinement. |
+| Keep joining internal to invitation acceptance. | [Task #84](https://todo.laufin.xyz/tasks/313), acceptance criteria and #55 handoff. |
 | Extend account deletion to select a successor or apply the existing final-participant completion rule. | [Task #84](https://todo.laufin.xyz/tasks/313) and [PRD 0021](0021-campaign-creation-and-discovery.md#business-rules). |
 | Keep existing history facts and notification context. Add the succession notification without adding departure or removal notifications for deletion. | [Task #84](https://todo.laufin.xyz/tasks/313), [PRD 0022](0022-campaign-history.md#business-rules), and [PRD 0018](0018-notifications.md#business-rules). |
 

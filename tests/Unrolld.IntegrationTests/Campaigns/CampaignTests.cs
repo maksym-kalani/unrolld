@@ -20,6 +20,7 @@ namespace Unrolld.IntegrationTests.Campaigns;
 public sealed class CampaignTests : IntegrationTestBase
 {
     private const string Route = "/api/campaigns";
+    private const string InvitationsRoute = "/api/users/me/invitations";
     private static readonly DateOnly StartDate = new(2026, 1, 1);
     private readonly CampaignClock _clock = new();
     private readonly SaveProbe _save = new();
@@ -582,7 +583,7 @@ public sealed class CampaignTests : IntegrationTestBase
     {
         using var owner = await Environment.CreateAuthenticatedClientAsync("User");
         var campaign = await CreateAsync(owner, await AddGameAsync(), "Last place", false);
-        for (var i = 0; i < 8; i++)
+        for (var i = 0; i < 23; i++)
             await JoinAsync(campaign.Id, (await Environment.CreateActorAsync("User")).Id);
         var first = await Environment.CreateActorAsync("User");
         var second = await Environment.CreateActorAsync("User");
@@ -608,9 +609,20 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Single(results, result => result is DbUpdateConcurrencyException);
         var rejected = results[0] is null ? second : first;
         await Assert.ThrowsAsync<ConflictException>(() => JoinAsync(campaign.Id, rejected.Id));
+        _save.BeforeSave = null;
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(10, await db.CampaignParticipationPeriods.CountAsync(period => period.EndedAt == null));
+        Assert.Equal(25, await db.CampaignParticipationPeriods.CountAsync(period => period.EndedAt == null));
         Assert.False(await db.CampaignParticipants.AnyAsync(participant => participant.UserId == rejected.Id));
+
+        await db.Campaigns.Where(item => item.Id == campaign.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(item => item.Status, CampaignStatus.Paused));
+        using var recipient = Environment.CreateBearerClient(await Environment.LoginAsync(rejected));
+        var invitation = await InviteAsync(owner, recipient, campaign.Id, rejected.Id);
+        using var response = await RespondAsync(recipient, invitation.Id, "accept");
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
+        Assert.Null(await db.CampaignInvitations.Where(item => item.Id == invitation.Id).Select(item => item.Decision).SingleAsync());
+        Assert.Equal(25, await db.CampaignParticipationPeriods.CountAsync(period => period.EndedAt == null));
+        Assert.False(await db.Notifications.AnyAsync(item => item.Kind == NotificationKind.InvitationAccepted));
     }
 
     [Fact]
@@ -758,6 +770,308 @@ public sealed class CampaignTests : IntegrationTestBase
             .Select(item => item.UserId).SingleAsync());
         Assert.Equal(priorHistory, await admin.GetStringAsync(historyRoute));
         Assert.Equal(priorNotices, await db.Notifications.AsNoTracking().OrderBy(item => item.Id).Select(item => item.Id).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Invitation_OnAcceptanceAndReturn_KeepsParticipationAndNotifiesOriginalSender()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        var member = await Environment.CreateActorAsync("User");
+        var nextMaster = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        using var recipient = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        using var master = Environment.CreateBearerClient(await Environment.LoginAsync(nextMaster));
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Invitation campaign", true);
+        await JoinAsync(campaign.Id, nextMaster.Id);
+        var invitation = await InviteAsync(owner, recipient, campaign.Id, member.Id);
+        Assert.Equal((campaign.Name, "Ongoing", creator.Id, creator.UserName),
+            (invitation.CampaignName, invitation.CampaignStatus, invitation.SenderUserId, invitation.SenderUsername));
+        var received = await recipient.GetFromJsonAsync<PagedResponse<NotificationResponse>>("/api/notifications");
+        var notice = Assert.Single(received!.Items, item => item.Kind == "InvitationReceived");
+        Assert.Equal((creator.Id, campaign.Id, invitation.Id),
+            (notice.Context.ActorUserId, notice.Context.CampaignId!.Value, notice.Context.InvitationId!.Value));
+        using var mark = await recipient.PostAsJsonAsync("/api/notifications/seen",
+            new MarkNotificationsAsSeenRequest { NotificationIds = [notice.Id] });
+        Assert.Equal(HttpStatusCode.NoContent, mark.StatusCode);
+        using var transfer = await TransferMasterAsync(owner, campaign.Id, nextMaster.Id);
+        Assert.Equal(HttpStatusCode.NoContent, transfer.StatusCode);
+        using var creatorLeaves = await owner.DeleteAsync($"{Route}/{campaign.Id}/participation");
+        Assert.Equal(HttpStatusCode.NoContent, creatorLeaves.StatusCode);
+        _clock.Now = _clock.Now.AddDays(31);
+        var expired = await recipient.GetFromJsonAsync<PagedResponse<NotificationResponse>>("/api/notifications?filter=all");
+        Assert.DoesNotContain(expired!.Items, item => item.Id == notice.Id);
+        Assert.Equal(invitation.Id, Assert.Single((await PendingAsync(recipient)).Items).Id);
+        Assert.Empty((await PendingAsync(owner)).Items);
+        using var wrongRecipient = await RespondAsync(master, invitation.Id, "accept");
+        await HttpAssert.ProblemAsync(wrongRecipient, HttpStatusCode.NotFound);
+
+        using var accept = await RespondAsync(recipient, invitation.Id, "accept");
+        Assert.Equal(HttpStatusCode.NoContent, accept.StatusCode);
+        Assert.Empty((await PendingAsync(recipient)).Items);
+        using var repeat = await RespondAsync(recipient, invitation.Id, "decline");
+        await HttpAssert.ProblemAsync(repeat, HttpStatusCode.Conflict);
+        using var leave = await recipient.DeleteAsync($"{Route}/{campaign.Id}/participation");
+        Assert.Equal(HttpStatusCode.NoContent, leave.StatusCode);
+        var returnInvitation = await InviteAsync(master, recipient, campaign.Id, member.Id);
+        using var returnResponse = await RespondAsync(recipient, returnInvitation.Id, "accept");
+        Assert.Equal(HttpStatusCode.NoContent, returnResponse.StatusCode);
+
+        await using var db = Environment.CreateDbContext();
+        var participant = await db.CampaignParticipants.Include(item => item.Periods).SingleAsync(item => item.UserId == member.Id);
+        Assert.Equal(2, participant.Periods.Count);
+        var active = Assert.Single(participant.Periods, period => period.EndedAt is null);
+        Assert.Equal(StartDate.AddDays(31), active.StartedOn);
+        Assert.Equal(_clock.Now.UtcDateTime, active.StartedAt);
+        Assert.Equal(member.Id, active.StartedByUserId);
+        Assert.Equal(CampaignHistoryCause.InvitationAccepted, active.StartCause);
+        var accepted = Assert.Single(await db.Notifications.Where(item => item.RecipientId == creator.Id
+            && item.Kind == NotificationKind.InvitationAccepted).ToListAsync());
+        Assert.Equal((member.Id, campaign.Id, invitation.Id),
+            (accepted.ActorUserId, accepted.CampaignId!.Value, accepted.InvitationId!.Value));
+    }
+
+    [Fact]
+    public async Task Invitation_OnEndedCampaign_RejectsSendAndAcceptButAllowsDecline()
+    {
+        var member = await Environment.CreateActorAsync("User");
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        using var recipient = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Ended campaign", false);
+        var invitation = await InviteAsync(owner, recipient, campaign.Id, member.Id);
+        await using var db = Environment.CreateDbContext();
+        await db.Campaigns.Where(item => item.Id == campaign.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(item => item.Status, CampaignStatus.Ended));
+
+        using var send = await SendInvitationAsync(owner, campaign.Id, member.Id);
+        await HttpAssert.ProblemAsync(send, HttpStatusCode.Conflict);
+        using var accept = await RespondAsync(recipient, invitation.Id, "accept");
+        await HttpAssert.ProblemAsync(accept, HttpStatusCode.Conflict);
+        Assert.Equal("Ended", Assert.Single((await PendingAsync(recipient)).Items).CampaignStatus);
+        using var decline = await RespondAsync(recipient, invitation.Id, "decline");
+        Assert.Equal(HttpStatusCode.NoContent, decline.StatusCode);
+
+        Assert.Empty((await PendingAsync(recipient)).Items);
+        Assert.Equal(CampaignInvitationDecision.Declined, await db.CampaignInvitations.Select(item => item.Decision).SingleAsync());
+        Assert.Equal(1, await db.CampaignParticipationPeriods.CountAsync());
+        var notice = await db.Notifications.SingleAsync(item => item.Kind == NotificationKind.InvitationDeclined);
+        Assert.Equal((invitation.SenderUserId, member.Id, campaign.Id, invitation.Id),
+            (notice.RecipientId, notice.ActorUserId, notice.CampaignId!.Value, notice.InvitationId!.Value));
+    }
+
+    [Fact]
+    public async Task Invitation_OnUnauthorizedOrUnavailableTarget_DoesNotSend()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        var member = await Environment.CreateActorAsync("User");
+        var deleted = await Environment.CreateActorAsync("User");
+        var banned = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        using var recipient = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
+        using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
+        using var anonymous = Environment.CreateClient();
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Private invitations", false);
+        using var deletion = await admin.DeleteAsync($"/api/users/{deleted.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deletion.StatusCode);
+        await using var db = Environment.CreateDbContext();
+        db.UserBans.Add(new UserBan
+        {
+            UserId = banned.Id,
+            BannedByUserId = creator.Id,
+            Reason = "Campaign fixture",
+            BannedAt = _clock.Now.UtcDateTime,
+        });
+        await db.SaveChangesAsync();
+
+        using var denied = await SendInvitationAsync(staff, campaign.Id, member.Id);
+        await HttpAssert.ProblemAsync(denied, HttpStatusCode.Forbidden);
+        using var unauthenticated = await anonymous.GetAsync(InvitationsRoute);
+        await HttpAssert.ProblemAsync(unauthenticated, HttpStatusCode.Unauthorized);
+        foreach (var target in new[] { deleted.Id, banned.Id, "missing" })
+        {
+            using var unavailable = await SendInvitationAsync(owner, campaign.Id, target);
+            await HttpAssert.ProblemAsync(unavailable, HttpStatusCode.NotFound);
+        }
+        var invitation = await InviteAsync(owner, recipient, campaign.Id, member.Id);
+        await JoinAsync(campaign.Id, member.Id);
+        using var active = await SendInvitationAsync(owner, campaign.Id, member.Id);
+        await HttpAssert.ProblemAsync(active, HttpStatusCode.Conflict);
+        using var duplicateJoin = await RespondAsync(recipient, invitation.Id, "accept");
+        await HttpAssert.ProblemAsync(duplicateJoin, HttpStatusCode.Conflict);
+        db.UserBans.Add(new UserBan
+        {
+            UserId = creator.Id,
+            BannedAt = _clock.Now.UtcDateTime,
+            Reason = "Hide sender profile",
+        });
+        await db.SaveChangesAsync();
+        using var body = JsonDocument.Parse(await recipient.GetStringAsync(InvitationsRoute));
+        var pending = body.RootElement.GetProperty("items")[0];
+        Assert.Equal(invitation.Id, pending.GetProperty("id").GetGuid());
+        Assert.Equal(creator.Id, pending.GetProperty("senderUserId").GetString());
+        Assert.False(pending.TryGetProperty("senderUsername", out _));
+        Assert.Equal(1, await db.Notifications.CountAsync());
+    }
+
+    [Fact]
+    public async Task Invitation_OnConcurrentManagers_KeepsOnePendingInvitation()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        var nextMaster = await Environment.CreateActorAsync("User");
+        var member = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        using var master = Environment.CreateBearerClient(await Environment.LoginAsync(nextMaster));
+        using var recipient = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Concurrent invitation", false);
+        await JoinAsync(campaign.Id, nextMaster.Id);
+        using var transfer = await TransferMasterAsync(owner, campaign.Id, nextMaster.Id);
+        Assert.Equal(HttpStatusCode.NoContent, transfer.StatusCode);
+        var gate = new AsyncGate(2);
+        _query.BeforeRead = sql => sql.Contains("FROM \"Campaigns\"", StringComparison.Ordinal)
+            ? gate.EnterAsync() : Task.CompletedTask;
+        var attempts = new[] { SendInvitationAsync(owner, campaign.Id, member.Id), SendInvitationAsync(master, campaign.Id, member.Id) };
+        try
+        {
+            await gate.Arrived;
+        }
+        finally
+        {
+            gate.Release();
+        }
+        var results = await Task.WhenAll(attempts);
+        using var first = results[0];
+        using var second = results[1];
+        _query.BeforeRead = null;
+        Assert.Single(results, response => response.StatusCode == HttpStatusCode.Created);
+        var conflict = Assert.Single(results, response => response.StatusCode != HttpStatusCode.Created);
+        await HttpAssert.ProblemAsync(conflict, HttpStatusCode.Conflict);
+        using var repeat = await SendInvitationAsync(master, campaign.Id, member.Id);
+        await HttpAssert.ProblemAsync(repeat, HttpStatusCode.Conflict);
+        Assert.Single((await PendingAsync(recipient)).Items);
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(1, await db.Notifications.CountAsync(item => item.Kind == NotificationKind.InvitationReceived));
+    }
+
+    [Fact]
+    public async Task Invitation_OnFailedAndConcurrentResponses_LeavesOnlyTheWinningDecision()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        var member = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        using var recipient = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Response race", false);
+        var invitation = await InviteAsync(owner, recipient, campaign.Id, member.Id);
+        _save.BeforeSave = context => context.ChangeTracker.Entries<Notification>().Any(entry => entry.State == EntityState.Added
+                && entry.Entity.Kind == NotificationKind.InvitationAccepted)
+            ? Task.FromException(new InvalidOperationException("injected-invitation-notification-failure")) : Task.CompletedTask;
+
+        using var failed = await RespondAsync(recipient, invitation.Id, "accept");
+        await HttpAssert.ProblemAsync(failed, HttpStatusCode.InternalServerError);
+        await using var db = Environment.CreateDbContext();
+        Assert.Null(await db.CampaignInvitations.Select(item => item.Decision).SingleAsync());
+        Assert.Equal(1, await db.CampaignParticipationPeriods.CountAsync());
+        Assert.Equal(1, await db.Notifications.CountAsync());
+
+        var gate = new AsyncGate(2);
+        var firstAccount = string.CompareOrdinal(creator.Id, member.Id) < 0 ? creator.Id : member.Id;
+        _save.BeforeSave = context => context.ChangeTracker.Entries<User>().Any(entry => entry.Entity.Id == firstAccount
+                && entry.Property(user => user.ConcurrencyStamp).IsModified) ? gate.EnterAsync() : Task.CompletedTask;
+        var attempts = new[] { RespondAsync(recipient, invitation.Id, "accept"), RespondAsync(recipient, invitation.Id, "decline") };
+        try
+        {
+            await gate.Arrived;
+        }
+        finally
+        {
+            gate.Release();
+        }
+        var results = await Task.WhenAll(attempts);
+        using var accept = results[0];
+        using var decline = results[1];
+        var accepted = accept.StatusCode == HttpStatusCode.NoContent;
+        Assert.Equal(HttpStatusCode.NoContent, (accepted ? accept : decline).StatusCode);
+        await HttpAssert.ProblemAsync(accepted ? decline : accept, HttpStatusCode.Conflict);
+        Assert.Equal(accepted ? CampaignInvitationDecision.Accepted : CampaignInvitationDecision.Declined,
+            await db.CampaignInvitations.Select(item => item.Decision).SingleAsync());
+        Assert.Equal(accepted ? 2 : 1, await db.CampaignParticipationPeriods.CountAsync());
+        Assert.Equal(1, await db.Notifications.CountAsync(item => item.RecipientId == creator.Id));
+    }
+
+    [Fact]
+    public async Task Invitation_OnDeletionDuringResponse_RemovesPendingButKeepsEarlierDecisions()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        var member = await Environment.CreateActorAsync("User");
+        var other = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        using var recipient = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        using var anotherSender = Environment.CreateBearerClient(await Environment.LoginAsync(other));
+        using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
+        var game = await AddGameAsync();
+        var campaign = await CreateAsync(owner, game, "Outgoing invitations", false);
+        var otherCampaign = await CreateAsync(anotherSender, game, "Incoming invitations", false);
+        var earlier = await InviteAsync(owner, recipient, campaign.Id, member.Id);
+        using var decline = await RespondAsync(recipient, earlier.Id, "decline");
+        Assert.Equal(HttpStatusCode.NoContent, decline.StatusCode);
+        var pending = await InviteAsync(owner, recipient, campaign.Id, member.Id);
+        _clock.Now = _clock.Now.AddSeconds(1);
+        var second = await InviteAsync(anotherSender, recipient, otherCampaign.Id, member.Id);
+        var firstPage = await PendingAsync(recipient, "?pageSize=1");
+        Assert.Equal(2, firstPage.TotalCount);
+        Assert.Equal(second.Id, Assert.Single(firstPage.Items).Id);
+        Assert.Equal(pending.Id, Assert.Single((await PendingAsync(recipient, "?page=2&pageSize=1")).Items).Id);
+        var gate = new AsyncGate();
+        _save.BeforeSave = context => context.ChangeTracker.Entries<CampaignInvitation>().Any(entry => entry.Entity.Id == pending.Id)
+            && context.ChangeTracker.Entries<User>().Any(entry => entry.Property(user => user.ConcurrencyStamp).IsModified)
+                ? gate.EnterAsync() : Task.CompletedTask;
+        var response = RespondAsync(recipient, pending.Id, "accept");
+        try
+        {
+            await gate.Arrived;
+            using var delete = await admin.DeleteAsync($"/api/users/{creator.Id}");
+            Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+        }
+        finally
+        {
+            gate.Release();
+        }
+        using var rejected = await response;
+        await HttpAssert.ProblemAsync(rejected, HttpStatusCode.Conflict);
+        Assert.Equal(second.Id, Assert.Single((await PendingAsync(recipient)).Items).Id);
+        using var deleteRecipient = await admin.DeleteAsync($"/api/users/{member.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleteRecipient.StatusCode);
+
+        await using var db = Environment.CreateDbContext();
+        var retained = await db.CampaignInvitations.SingleAsync();
+        Assert.Equal(earlier.Id, retained.Id);
+        Assert.Equal(CampaignInvitationDecision.Declined, retained.Decision);
+        Assert.False(await db.CampaignParticipants.AnyAsync(item => item.UserId == member.Id));
+        Assert.False(await db.Notifications.AnyAsync(item => item.Kind == NotificationKind.InvitationAccepted));
+    }
+
+    private static Task<HttpResponseMessage> SendInvitationAsync(HttpClient sender, Guid id, string userId) =>
+        sender.PostAsJsonAsync($"{Route}/{id}/invitations", new SendCampaignInvitationRequest { UserId = userId });
+
+    private static Task<HttpResponseMessage> RespondAsync(HttpClient recipient, Guid id, string decision) =>
+        recipient.PutAsJsonAsync($"/api/users/me/campaign-invitations/{id}/response",
+            new RespondToCampaignInvitationRequest { Decision = decision });
+
+    private static async Task<CampaignInvitationResponse> InviteAsync(HttpClient sender, HttpClient recipient, Guid id,
+        string userId)
+    {
+        using var send = await SendInvitationAsync(sender, id, userId);
+        Assert.Equal(HttpStatusCode.Created, send.StatusCode);
+        return Assert.Single((await PendingAsync(recipient)).Items, item => item.CampaignId == id);
+    }
+
+    private static async Task<PagedResponse<CampaignInvitationResponse>> PendingAsync(HttpClient recipient,
+        string query = "")
+    {
+        using var response = await recipient.GetAsync(InvitationsRoute + query);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        return Assert.IsType<PagedResponse<CampaignInvitationResponse>>(
+            await response.Content.ReadFromJsonAsync<PagedResponse<CampaignInvitationResponse>>());
     }
 
     private async Task JoinAsync(Guid campaignId, string userId, bool commit = true)

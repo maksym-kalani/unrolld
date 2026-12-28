@@ -14,6 +14,7 @@ public class AppDbContext : IdentityDbContext<User, IdentityRole, string, Identi
     public DbSet<GameLink> GameLinks => Set<GameLink>();
     public DbSet<GameTag> GameTags => Set<GameTag>();
     public DbSet<Campaign> Campaigns => Set<Campaign>();
+    public DbSet<CampaignInvitation> CampaignInvitations => Set<CampaignInvitation>();
     public DbSet<CampaignParticipant> CampaignParticipants => Set<CampaignParticipant>();
     public DbSet<CampaignParticipationPeriod> CampaignParticipationPeriods => Set<CampaignParticipationPeriod>();
     public DbSet<CampaignMasterAssignment> CampaignMasterAssignments => Set<CampaignMasterAssignment>();

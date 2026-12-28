@@ -4,7 +4,7 @@ using Unrolld.Business.Models.Common;
 
 namespace Unrolld.Business.Interfaces;
 
-/// <summary>Creates, reads, and manages campaign participation and master assignments.</summary>
+/// <summary>Manages campaigns, participation, master assignments, and invitations.</summary>
 public interface ICampaignService
 {
     /// <summary>Creates a campaign with the caller as its only participant and master.</summary>
@@ -29,6 +29,26 @@ public interface ICampaignService
     /// <param name="request">The new master's user ID.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     Task TransferMasterAsync(Guid id, TransferCampaignMasterRequest request, CancellationToken ct = default);
+
+    /// <summary>Sends a pending invitation to a visible account outside the campaign.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="request">The recipient's user ID.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    Task SendInvitationAsync(Guid id, SendCampaignInvitationRequest request, CancellationToken ct = default);
+
+    /// <summary>Accepts or declines a pending invitation for the current recipient.</summary>
+    /// <param name="id">The invitation ID.</param>
+    /// <param name="request">The decision to accept or decline.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    Task RespondToInvitationAsync(Guid id, RespondToCampaignInvitationRequest request,
+        CancellationToken ct = default);
+
+    /// <summary>Lists the current recipient's pending invitations, newest first.</summary>
+    /// <param name="request">The selected page and page size.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The selected page and pagination data.</returns>
+    Task<PagedResponse<CampaignInvitationResponse>> QueryInvitationsAsync(CampaignInvitationQueryRequest request,
+        CancellationToken ct = default);
 
     /// <summary>Starts a participation period in the caller's invitation transaction.</summary>
     /// <param name="id">The campaign ID.</param>
