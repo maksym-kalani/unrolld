@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Unrolld.Data.Entities;
+using Unrolld.Data.Extensions;
 
 namespace Unrolld.Data.Configurations;
 

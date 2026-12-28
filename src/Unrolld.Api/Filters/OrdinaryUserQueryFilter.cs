@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Primitives;
-using Unrolld.Api.Errors;
+using Unrolld.Api.Helpers;
 using Unrolld.Business.Constants;
 
 namespace Unrolld.Api.Filters;

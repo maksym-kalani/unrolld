@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Unrolld.Data;
 using Unrolld.Data.Entities;
 
-namespace Unrolld.Business.Services;
+namespace Unrolld.Business.Helpers;
 
 internal static class RefreshTokenOps
 {

@@ -3,6 +3,7 @@
 - Feature: `campaign-history`
 - Status: Approved baseline with a user-directed campaign response revision.
 - Approved design: Draft Git blob `d0351f0576e9009fe5663b295c9d9ff2657237f4`, approved by the user.
+- User-directed revision: Keep the history query in `CampaignService`. Do not use a separate query class.
 - Task: [Unrolld #79](https://todo.laufin.xyz/tasks/308)
 - PRD: [Campaign history foundation](../prd/0022-campaign-history.md).
 - PRD source revision: Git blob `74526d0d88a2bf25d4d76c2c3b6656536ba5e863`. It includes the user-directed response revision.
@@ -84,7 +85,7 @@ A repeated authorized status request is a no-op. Pause and resume do not write c
 4. Count the combined query before paging. `TotalCount` counts projected facts, including applicable boundaries and excluding suppressed assignment ends. Do not count source rows or page items.
 5. Order by effective date descending, then recording time descending. Break ties by source rank, source primary key, and boundary rank, ascending. Use lifecycle, participation, master, then completion for source ranks. For one source row, rank the start before the end. Apply offset and limit before materialization.
 
-`CampaignHistoryQuery` builds the database query. `CampaignService` passes it to `ToPagedResponseAsync`. `CampaignMapper` maps the materialized page rows to `CampaignHistoryItem`.
+`CampaignService` builds the database query and passes it to `ToPagedResponseAsync`. `CampaignMapper` maps the materialized page rows to `CampaignHistoryItem`.
 Use the internal keys only in the query. Do not expose them in the response. History order does not determine same-day session master attribution.
 
 Reuse the `NotificationsService.QueryAsync` binding pattern. Bind validated page inputs and use `PagedRequest` internally. Keep the existing offset and response construction in `ToPagedResponseAsync`.

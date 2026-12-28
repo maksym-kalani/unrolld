@@ -4,7 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Unrolld.Data.Entities;
 
-namespace Unrolld.Data;
+namespace Unrolld.Data.Extensions;
 
 public static class ServiceCollectionExtensions
 {

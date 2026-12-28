@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using Unrolld.Api.Errors;
+using Unrolld.Api.Helpers;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
 

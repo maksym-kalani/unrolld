@@ -1,8 +1,7 @@
-using Unrolld.Business.Services;
 using Unrolld.Data;
 using Unrolld.Data.Entities;
 
-namespace Unrolld.Business.Helpers;
+namespace Unrolld.Business.Extensions;
 
 internal static class UserDirectoryQueryExtensions
 {

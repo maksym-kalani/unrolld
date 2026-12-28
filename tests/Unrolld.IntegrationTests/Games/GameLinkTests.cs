@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Game;
 using Unrolld.Data;
-using Unrolld.Data.Configurations;
+using Unrolld.Data.Constants;
 using Xunit;
 
 namespace Unrolld.IntegrationTests.Games;
@@ -217,7 +217,7 @@ public sealed class GameLinkTests : IntegrationTestBase
 
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
         await using var db = Environment.CreateDbContext();
-        var stored = await db.Games.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName])
+        var stored = await db.Games.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .AsNoTracking().Include(game => game.Links).SingleAsync();
         Assert.Equal(original.Id, stored.Id);
         Assert.Equal(original.Name, stored.Name);
@@ -257,7 +257,7 @@ public sealed class GameLinkTests : IntegrationTestBase
         {
             Assert.Empty(await db.GameLinks.AsNoTracking().ToListAsync());
             var retained = Assert.Single(await db.GameLinks
-                .IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().ToListAsync());
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().ToListAsync());
             Assert.Equal(original.Id, retained.GameId);
             Assert.Equal("Rules", retained.Name);
         }

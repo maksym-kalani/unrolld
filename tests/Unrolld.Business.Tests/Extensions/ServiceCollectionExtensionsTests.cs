@@ -4,60 +4,15 @@ using Microsoft.Extensions.Options;
 using NodaTime;
 using NSubstitute;
 using Unrolld.Business.Configuration;
+using Unrolld.Business.Extensions;
 using Unrolld.Business.Helpers;
 using Unrolld.Business.Interfaces;
 using Unrolld.Business.Services;
 
-namespace Unrolld.Business.Tests;
+namespace Unrolld.Business.Tests.Extensions;
 
 public sealed class ServiceCollectionExtensionsTests
 {
-    [Theory]
-    [InlineData(1)]
-    [InlineData(7)]
-    public void ResolveInstanceTimeZone_OnUnsetValue_UsesSystemZone(int month)
-    {
-        // Arrange
-        var timestamp = new DateTimeOffset(2025, month, 1, 0, 0, 0, TimeSpan.Zero);
-        var systemZone = TimeZoneInfo.Local;
-
-        // Act
-        var zone = ServiceCollectionExtensions.ResolveInstanceTimeZone(null);
-
-        // Assert
-        Assert.Equal(systemZone.Id, zone.Id);
-        Assert.Equal(systemZone.GetUtcOffset(timestamp), zone.GetUtcOffset(Instant.FromDateTimeOffset(timestamp)).ToTimeSpan());
-    }
-
-    [Theory]
-    [InlineData("America/Toronto", 1)]
-    [InlineData("US/Eastern", 1)]
-    [InlineData("Asia/Tokyo", 2)]
-    public void ResolveInstanceTimeZone_OnIanaId_UsesConfiguredLocalDate(string id, int expectedDay)
-    {
-        // Arrange
-        var instant = Instant.FromUtc(2025, 1, 2, 2, 0);
-
-        // Act
-        var zone = ServiceCollectionExtensions.ResolveInstanceTimeZone(id);
-
-        // Assert
-        Assert.Equal(new LocalDate(2025, 1, expectedDay), instant.InZone(zone).Date);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData(" Europe/Kyiv ")]
-    [InlineData("Unknown/Zone")]
-    [InlineData("Eastern Standard Time")]
-    [InlineData("UTC+02")]
-    public void ResolveInstanceTimeZone_OnInvalidValue_ThrowsConfigurationError(string id)
-    {
-        // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(() => ServiceCollectionExtensions.ResolveInstanceTimeZone(id));
-        Assert.Contains("TZ must be a valid IANA time zone identifier", exception.Message, StringComparison.Ordinal);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

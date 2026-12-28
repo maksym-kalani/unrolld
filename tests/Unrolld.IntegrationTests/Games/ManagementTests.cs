@@ -3,7 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Game;
-using Unrolld.Data.Configurations;
+using Unrolld.Data.Constants;
 using Unrolld.Data.Entities;
 using Xunit;
 
@@ -148,7 +148,7 @@ public sealed class ManagementTests : IntegrationTestBase
         Assert.Empty(list.Items);
         Assert.Equal(0, list.TotalCount);
         await using var db = Environment.CreateDbContext();
-        var stored = await db.Games.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleAsync();
+        var stored = await db.Games.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().SingleAsync();
         Assert.Equal(original.Id, stored.Id);
         Assert.Equal(original.Name, stored.Name);
         Assert.Equal(original.Description, stored.Description);
@@ -186,7 +186,7 @@ public sealed class ManagementTests : IntegrationTestBase
 
         await HttpAssert.ProblemAsync(response, HttpStatusCode.Forbidden);
         await using var db = Environment.CreateDbContext();
-        var stored = await db.Games.IgnoreQueryFilters([SoftDeleteConfiguration.FilterName]).AsNoTracking().SingleAsync();
+        var stored = await db.Games.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().SingleAsync();
         Assert.Equal(original.Id, stored.Id);
         Assert.Equal(original.DeletedAt, stored.DeletedAt);
     }

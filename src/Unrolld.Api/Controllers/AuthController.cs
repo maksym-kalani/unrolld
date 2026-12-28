@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Unrolld.Api.Extensions;
+using Unrolld.Api.Constants;
 using Unrolld.Business.Interfaces;
 using Unrolld.Business.Models.Auth;
 
@@ -10,7 +10,7 @@ namespace Unrolld.Controllers;
 [ApiController]
 [Route("api/auth")]
 [ResponseCache(NoStore = true)]
-[EnableRateLimiting(RateLimitingExtensions.AuthPolicy)]
+[EnableRateLimiting(RateLimitPolicies.Auth)]
 public class AuthController(IAuthService authService) : ControllerBase
 {
     [AllowAnonymous]

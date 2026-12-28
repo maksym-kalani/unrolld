@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
+using Unrolld.Business.Extensions;
 using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Game;
 using Unrolld.Business.Models.Notifications;

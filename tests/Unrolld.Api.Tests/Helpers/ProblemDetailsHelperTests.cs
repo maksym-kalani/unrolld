@@ -1,10 +1,10 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
-using Unrolld.Api.Errors;
+using Unrolld.Api.Helpers;
 using Unrolld.Business.Constants;
 
-namespace Unrolld.Api.Tests.Errors;
+namespace Unrolld.Api.Tests.Helpers;
 
 public class ProblemDetailsHelperTests
 {

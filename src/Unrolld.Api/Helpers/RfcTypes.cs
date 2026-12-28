@@ -1,6 +1,6 @@
 using System.Collections.Frozen;
 
-namespace Unrolld.Api.Errors;
+namespace Unrolld.Api.Helpers;
 
 public static class RfcTypes
 {

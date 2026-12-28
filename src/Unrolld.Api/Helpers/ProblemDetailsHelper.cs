@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Unrolld.Business.Constants;
 
-namespace Unrolld.Api.Errors;
+namespace Unrolld.Api.Helpers;
 
 public static class ProblemDetailsHelper
 {

@@ -1,7 +1,7 @@
 using Unrolld.Api.Extensions;
-using Unrolld.Business;
-using Unrolld.Data;
-using Unrolld.Jobs;
+using Unrolld.Business.Extensions;
+using Unrolld.Data.Extensions;
+using Unrolld.Jobs.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddRuntimeCredentials();

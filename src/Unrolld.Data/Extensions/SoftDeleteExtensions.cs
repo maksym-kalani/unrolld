@@ -1,19 +1,18 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Unrolld.Data.Constants;
 using Unrolld.Data.Entities;
 
-namespace Unrolld.Data.Configurations;
+namespace Unrolld.Data.Extensions;
 
-public static class SoftDeleteConfiguration
+public static class SoftDeleteExtensions
 {
-    public const string FilterName = "SoftDelete";
-
     public static void ConfigureSoftDelete<TEntity>(this EntityTypeBuilder<TEntity> builder)
         where TEntity : class, ISoftDeletable
     {
         builder.Property(entity => entity.DeletedAt)
             .HasColumnName("deleted_at")
             .IsConcurrencyToken();
-        builder.HasQueryFilter(FilterName, entity => entity.DeletedAt == null);
+        builder.HasQueryFilter(QueryFilterNames.SoftDelete, entity => entity.DeletedAt == null);
     }
 }

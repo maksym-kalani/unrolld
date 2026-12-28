@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Unrolld.Data.Constants;
 using Unrolld.Data.Entities;
 
 namespace Unrolld.Data.Configurations;
@@ -14,6 +15,6 @@ public sealed class GameTagConfiguration : IEntityTypeConfiguration<GameTag>
         builder.HasIndex(tag => new { tag.GameId, tag.Value }).IsUnique();
         builder.HasOne(tag => tag.Game).WithMany(game => game.Tags)
             .HasForeignKey(tag => tag.GameId).OnDelete(DeleteBehavior.Cascade);
-        builder.HasQueryFilter(SoftDeleteConfiguration.FilterName, tag => tag.Game.DeletedAt == null);
+        builder.HasQueryFilter(QueryFilterNames.SoftDelete, tag => tag.Game.DeletedAt == null);
     }
 }
