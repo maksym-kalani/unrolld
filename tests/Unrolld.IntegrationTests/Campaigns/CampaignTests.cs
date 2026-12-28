@@ -549,6 +549,130 @@ public sealed class CampaignTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task UpdateStatus_OnAllowedTransitions_PreservesTheGroupAndRecordsEachChangeOnce()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        var member = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        using var master = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Campaign status", false);
+        await JoinAsync(campaign.Id, member.Id);
+        using var transfer = await TransferMasterAsync(owner, campaign.Id, member.Id);
+        Assert.Equal(HttpStatusCode.NoContent, transfer.StatusCode);
+
+        (HttpClient Actor, string ActorId, string Status, string Kind, string PreviousStatus)[] transitions =
+        [
+            (owner, creator.Id, "Paused", "CampaignPaused", "Ongoing"),
+            (master, member.Id, "Ongoing", "CampaignResumed", "Paused"),
+            (master, member.Id, "Paused", "CampaignPaused", "Ongoing"),
+            (owner, creator.Id, "Ended", "CampaignCompleted", "Paused"),
+            (master, member.Id, "Ongoing", "CampaignReactivated", "Ended"),
+            (master, member.Id, "Ended", "CampaignCompleted", "Ongoing"),
+        ];
+        var recorded = new List<DateTime>();
+        foreach (var (actor, _, status, _, _) in transitions)
+        {
+            _clock.Now = _clock.Now.AddMinutes(1);
+            recorded.Add(_clock.Now.UtcDateTime);
+            using var response = await UpdateStatusAsync(actor, campaign.Id, status);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            var updated = Assert.IsType<CampaignResponse>(await response.Content.ReadFromJsonAsync<CampaignResponse>());
+            Assert.Equal((campaign.Id, campaign.Name, campaign.GameId, status, creator.Id, member.Id),
+                (updated.Id, updated.Name, updated.GameId, updated.Status, updated.CreatorUserId, updated.MasterUserId));
+            Assert.Equal(new[] { creator.Id, member.Id }.Order(), updated.UserIds.Order());
+        }
+
+        using var repeat = await UpdateStatusAsync(master, campaign.Id, "Ended");
+        await HttpAssert.ProblemAsync(repeat, HttpStatusCode.BadRequest);
+        using var invalidTransition = await UpdateStatusAsync(owner, campaign.Id, "Paused");
+        await HttpAssert.ProblemAsync(invalidTransition, HttpStatusCode.Conflict);
+
+        var history = await ReadHistoryAsync(owner, campaign.Id);
+        Assert.Equal(11, history.TotalCount);
+        Assert.Equal(transitions.Select((change, index) => (change.Kind, change.ActorId, (string?)change.PreviousStatus,
+                (string?)change.Status, StartDate, recorded[index])).Reverse(),
+            history.Items.Take(transitions.Length).Select(item => (item.Kind, item.ActorUserId,
+                item.Context.PreviousStatus, item.Context.NewStatus, item.EffectiveOn, item.RecordedAt)));
+        Assert.All(history.Items.Where(item => item.Kind == "CampaignCompleted"),
+            item => Assert.Equal("ManualCompletion", item.Context.Cause));
+
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(CampaignStatus.Ended, await db.Campaigns.Select(item => item.Status).SingleAsync());
+        Assert.Equal(2, await db.CampaignParticipationPeriods.CountAsync(period => period.EndedAt == null));
+        Assert.Equal(member.Id, await db.CampaignMasterAssignments.Where(item => item.EndedAt == null)
+            .Select(item => item.UserId).SingleAsync());
+        Assert.Equal(5, await db.CampaignLifecycleChanges.CountAsync());
+        Assert.Equal(2, await db.CampaignCompletions.CountAsync());
+        var notices = await db.Notifications.Where(item => item.Kind != NotificationKind.CampaignMasterChanged).ToListAsync();
+        Assert.Equal(2, notices.Count);
+        Assert.All(notices, item =>
+        {
+            Assert.Equal(NotificationKind.CampaignCompleted, item.Kind);
+            Assert.Equal(campaign.Id, item.CampaignId);
+        });
+        Assert.Contains(notices, item => item.RecipientId == member.Id && item.ActorUserId == creator.Id);
+        Assert.Contains(notices, item => item.RecipientId == creator.Id && item.ActorUserId == member.Id);
+    }
+
+    [Fact]
+    public async Task UpdateStatus_OnUnauthorizedOrInvalidRequest_LeavesStateUnchanged()
+    {
+        var staffMember = await Environment.CreateActorAsync("Moderator");
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        using var staff = Environment.CreateBearerClient(await Environment.LoginAsync(staffMember));
+        using var anonymous = Environment.CreateClient();
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Status permissions", false);
+        await JoinAsync(campaign.Id, staffMember.Id);
+        _save.BeforeSave = _ => throw new InvalidOperationException("Rejected status requests must not write.");
+
+        using var unauthenticated = await UpdateStatusAsync(anonymous, campaign.Id, "Paused");
+        using var unauthorized = await UpdateStatusAsync(staff, campaign.Id, "Ended");
+        using var unauthorizedRepeat = await UpdateStatusAsync(staff, campaign.Id, "Ongoing");
+        using var missing = await UpdateStatusAsync(owner, Guid.NewGuid(), "Paused");
+        using var invalid = await UpdateStatusAsync(owner, campaign.Id, "paused");
+        using var repeat = await UpdateStatusAsync(owner, campaign.Id, "Ongoing");
+        await HttpAssert.ProblemAsync(unauthenticated, HttpStatusCode.Unauthorized);
+        await HttpAssert.ProblemAsync(unauthorized, HttpStatusCode.Forbidden);
+        await HttpAssert.ProblemAsync(unauthorizedRepeat, HttpStatusCode.Forbidden);
+        await HttpAssert.ProblemAsync(missing, HttpStatusCode.NotFound);
+        await HttpAssert.ProblemAsync(invalid, HttpStatusCode.BadRequest);
+        await HttpAssert.ProblemAsync(repeat, HttpStatusCode.BadRequest);
+
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(CampaignStatus.Ongoing, await db.Campaigns.Select(item => item.Status).SingleAsync());
+        Assert.Equal(CampaignLifecycleChangeKind.Created, await db.CampaignLifecycleChanges.Select(item => item.Kind).SingleAsync());
+        Assert.False(await db.CampaignCompletions.AnyAsync());
+        Assert.False(await db.Notifications.AnyAsync());
+    }
+
+    [Fact]
+    public async Task UpdateStatus_OnLateNotificationFailure_RollsBackCompletion()
+    {
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Completion rollback", true);
+        await JoinAsync(campaign.Id, (await Environment.CreateActorAsync("User")).Id);
+        await JoinAsync(campaign.Id, (await Environment.CreateActorAsync("User")).Id);
+        var attempts = 0;
+        _save.BeforeSave = context =>
+        {
+            if (context.ChangeTracker.Entries<Notification>().Any(entry => entry.State == EntityState.Added
+                    && entry.Entity.Kind == NotificationKind.CampaignCompleted) && ++attempts == 2)
+                throw new InvalidOperationException("Injected completion notification failure.");
+            return Task.CompletedTask;
+        };
+
+        using var response = await UpdateStatusAsync(owner, campaign.Id, "Ended");
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.InternalServerError);
+
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(2, attempts);
+        Assert.Equal(CampaignStatus.Ongoing, await db.Campaigns.Select(item => item.Status).SingleAsync());
+        Assert.False(await db.CampaignCompletions.AnyAsync());
+        Assert.False(await db.Notifications.AnyAsync());
+    }
+
+    [Fact]
     public async Task Join_OnRollbackAndDuplicate_LeavesOnlyCommittedPeriods()
     {
         var creator = await Environment.CreateActorAsync("User");
@@ -838,9 +962,9 @@ public sealed class CampaignTests : IntegrationTestBase
         using var recipient = Environment.CreateBearerClient(await Environment.LoginAsync(member));
         var campaign = await CreateAsync(owner, await AddGameAsync(), "Ended campaign", false);
         var invitation = await InviteAsync(owner, recipient, campaign.Id, member.Id);
+        using var completed = await UpdateStatusAsync(owner, campaign.Id, "Ended");
+        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
         await using var db = Environment.CreateDbContext();
-        await db.Campaigns.Where(item => item.Id == campaign.Id)
-            .ExecuteUpdateAsync(set => set.SetProperty(item => item.Status, CampaignStatus.Ended));
 
         using var send = await SendInvitationAsync(owner, campaign.Id, member.Id);
         await HttpAssert.ProblemAsync(send, HttpStatusCode.Conflict);
@@ -1090,6 +1214,9 @@ public sealed class CampaignTests : IntegrationTestBase
 
     private static Task<HttpResponseMessage> TransferMasterAsync(HttpClient actor, Guid campaignId, string userId) =>
         actor.PutAsJsonAsync($"{Route}/{campaignId}/master", new TransferCampaignMasterRequest { UserId = userId });
+
+    private static Task<HttpResponseMessage> UpdateStatusAsync(HttpClient actor, Guid campaignId, string status) =>
+        actor.PutAsJsonAsync($"{Route}/{campaignId}/status", new UpdateCampaignStatusRequest { Status = status });
 
     private async Task<Guid> AddGameAsync(bool hidden = false)
     {

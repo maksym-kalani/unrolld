@@ -201,6 +201,68 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         }
     }
 
+    /// <inheritdoc />
+    public async Task<CampaignResponse> UpdateStatusAsync(Guid id, UpdateCampaignStatusRequest request,
+        CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        var status = Enum.Parse<CampaignStatus>(request.Status);
+        var actorId = authContext.GetUserIdOrThrow();
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
+            var master = RequireCampaignManager(campaign, actorId);
+            var previousStatus = campaign.Status;
+            if (status == previousStatus)
+                throw new BusinessValidationException(StringConstants.CampaignStatusUnchanged);
+            if (status == CampaignStatus.Paused)
+                RequireNotEndedCampaign(campaign);
+
+            var userIds = campaign.Participants.OrderBy(participant => participant.Id)
+                .Select(participant => participant.UserId).ToArray();
+            var recipients = status == CampaignStatus.Ended ? userIds.Where(userId => userId != actorId).ToArray() : [];
+            await CoordinateAccountsAsync(recipients, actor, ct);
+            var instant = timeProvider.GetUtcNow();
+            var date = LocalDate(instant);
+            campaign.Status = status;
+            await context.SaveChangesAsync(ct);
+
+            if (status == CampaignStatus.Ended)
+            {
+                AddCompletion(id, actorId, date, instant.UtcDateTime, previousStatus, CampaignHistoryCause.ManualCompletion);
+                await NotifyAsync(transaction, recipients, NotificationKind.CampaignCompleted,
+                    StringConstants.CampaignCompletedTitle, StringConstants.CampaignCompletedDescription,
+                    new NotificationContext { ActorUserId = actorId, CampaignId = id }, ct);
+            }
+            else
+            {
+                context.CampaignLifecycleChanges.Add(new CampaignLifecycleChange
+                {
+                    Id = Guid.NewGuid(),
+                    CampaignId = id,
+                    ActorUserId = actorId,
+                    EffectiveOn = date,
+                    RecordedAt = instant.UtcDateTime,
+                    Kind = status switch
+                    {
+                        CampaignStatus.Paused => CampaignLifecycleChangeKind.Paused,
+                        _ when previousStatus == CampaignStatus.Paused => CampaignLifecycleChangeKind.Resumed,
+                        _ => CampaignLifecycleChangeKind.Reactivated,
+                    },
+                });
+            }
+
+            await context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return campaign.ToResponse(master.UserId, userIds);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
     private Task<User> LoadActorAsync(string actorId, DateTime now, CancellationToken ct)
     {
         var stamp = authContext.SecurityStamp ?? throw new AuthenticationException(StringConstants.AuthenticationRequired);
@@ -426,16 +488,8 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             }
             else if (campaign.Status != CampaignStatus.Ended)
             {
-                context.CampaignCompletions.Add(new CampaignCompletion
-                {
-                    Id = Guid.NewGuid(),
-                    CampaignId = campaign.Id,
-                    ActorUserId = actorId,
-                    CompletedOn = date,
-                    RecordedAt = now,
-                    PreviousStatus = campaign.Status,
-                    Cause = CampaignHistoryCause.LastParticipantAccountDeletion,
-                });
+                AddCompletion(campaign.Id, actorId, date, now, campaign.Status,
+                    CampaignHistoryCause.LastParticipantAccountDeletion);
                 campaign.Status = CampaignStatus.Ended;
             }
         }
@@ -490,6 +544,19 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     private DateOnly LocalDate(DateTimeOffset instant) => Instant.FromDateTimeOffset(instant).InZone(instanceZone).Date.ToDateOnly();
+
+    private void AddCompletion(Guid campaignId, string actorId, DateOnly date, DateTime now,
+        CampaignStatus previousStatus, CampaignHistoryCause cause) =>
+        context.CampaignCompletions.Add(new CampaignCompletion
+        {
+            Id = Guid.NewGuid(),
+            CampaignId = campaignId,
+            ActorUserId = actorId,
+            CompletedOn = date,
+            RecordedAt = now,
+            PreviousStatus = previousStatus,
+            Cause = cause,
+        });
 
     private static void EndPeriod(CampaignParticipationPeriod period, string actorId, DateOnly date, DateTime now,
         CampaignHistoryCause cause)
