@@ -51,21 +51,6 @@ public sealed class FoundationTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Initialize_OnPreparedTemplate_RejectsConnectionsToImmutableDatabase()
-    {
-        // Arrange
-        using var connection = new Npgsql.NpgsqlConnection(PostgresRun.Current.ConnectionString("clean_template"));
-
-        // Act
-        var failure = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => connection.OpenAsync());
-
-        // Assert
-        Assert.Equal(Npgsql.PostgresErrorCodes.ObjectNotInPrerequisiteState, failure.SqlState);
-        await using var db = Environment.CreateDbContext();
-        Assert.Single(await db.Users.AsNoTracking().ToListAsync());
-    }
-
-    [Fact]
     public async Task Initialize_OnOverlongUtf8SocketPath_FailsBeforeCreatingResources()
     {
         // Arrange

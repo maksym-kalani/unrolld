@@ -60,12 +60,14 @@ Pin the Noda Time package in the Nix NuGet inputs. Updates to that package can u
 | US-0019-AC-01 | Configuration and validation | Resolve an absent value. Check that the identifier and offsets match the process's local `TimeZoneInfo`. |
 | US-0019-AC-02 | Configuration and validation | Resolve a valid override and check a local date near midnight. Start the API with a valid override and confirm readiness. |
 | US-0019-AC-03 | Configuration and validation | Verify that an empty value and an unknown identifier fail startup with a `TZ` configuration error before database work. Use an isolated process for each case. |
-| US-0019-AC-04 | Calendar calculations and UTC | Check local dates near midnight and both a 23-hour and a 25-hour day with the resolved zone. Check the first valid time on a date that skips midnight. |
+| US-0019-AC-04 | Calendar calculations and UTC | Exercise application calendar operations near midnight and on 23-hour and 25-hour days. Include a date that skips midnight. Check saved application dates, not Noda Time calculations alone. |
 | US-0019-AC-05 | Calendar calculations and UTC | Review that event timestamp writes, reads, and elapsed-time rules are unchanged. Run the existing UTC and retention tests. |
 | US-0019-AC-06 | Migration and rollout | Review the README and NixOS deployment guide for the system default, container behavior, and override instructions. |
 | US-0019-AC-07 | Configuration and validation | Extend the Nix module check for the omitted option and an override. Use the existing deployment VM to check service startup and its environment after an option change. |
 
-Use the project test policies. Run the solution checks and the applicable Nix flake checks. Do not change process environment variables in the in-process test suite.
+Use the project test policies. Resolver unit tests check selection, accepted identifiers, and configuration errors.
+Calendar verification must exercise application behavior. A library-only day-length assertion does not verify that behavior.
+Run the solution checks and the applicable Nix flake checks. Do not change process environment variables in the in-process test suite.
 
 ## Open questions and risks
 

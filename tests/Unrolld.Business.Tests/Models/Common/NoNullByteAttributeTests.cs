@@ -18,4 +18,14 @@ public sealed class NoNullByteAttributeTests
         // Assert
         Assert.Equal(expected, valid);
     }
+
+    [Fact]
+    public void IsValid_OnNonStringValue_AcceptsValue()
+    {
+        // Act
+        var valid = sut.IsValid(42);
+
+        // Assert
+        Assert.True(valid);
+    }
 }

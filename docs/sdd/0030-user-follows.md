@@ -114,7 +114,9 @@ Use `UserFavoritesTests` for owner writes and deletion races, `DirectoryTests` f
 | US-0020-AC-08 | Storage and reads; Follow and unfollow writes. | Verify bans hide entries without removing pairs. Race deletion with follow creation for either account. Check that completed deletion leaves no related pairs. |
 | US-0020-AC-09 | Storage and reads; Follow and unfollow writes. | Read committed directed pairs after follow and unfollow. Verify actual feed results separately in #66. |
 
-Apply the migration to the preceding PostgreSQL schema. Run the required repository checks after implementation. These checks have not run.
+Review the additive migration for unchanged account and notification data. Use shared startup coverage under [SDD 0014](0014-integration-test-policy.md#migration-and-rollout).
+Do not maintain an old schema model for an empty follow table.
+Run the required repository checks after implementation. These checks have not run.
 
 ## Open questions and risks
 

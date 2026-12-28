@@ -99,7 +99,9 @@ Use the shared Problem Details path. Invalid input returns `400`. Missing or inv
 
 Generate one EF migration, its designer, and the model snapshot update with the local `dotnet-ef` tool. Add only the campaign tables and their keys, foreign keys, and integrity indexes. Keep EF's foreign key index conventions. No data backfill, seed change, or new dependency is necessary. Use the existing startup migration process.
 
-Verify migration from the preceding schema and from an empty database. Application rollback can leave the tables in place. A down migration removes the campaign data, so do not use it to preserve saved campaigns.
+Review the additive migration for data safety. Use the shared template and empty-database startup smoke under [SDD 0014](0014-integration-test-policy.md#migration-and-rollout).
+Do not maintain a preceding-schema replica for these empty tables.
+Application rollback can leave the tables in place. A down migration removes the campaign data, so do not use it to preserve saved campaigns.
 
 ## Requirements coverage and verification
 
@@ -122,7 +124,8 @@ Follow [SDD 0013](0013-unit-test-policy.md) and [SDD 0014](0014-integration-test
 
 Review generated PostgreSQL queries on a disposable local database with synthetic campaign data. Check the directory count and page with and without combined filters, and the detail statements with longer histories. Inspect plans and measured timings before adding a query performance index. Record any measured need and the effect of the index. Do not access the production database.
 
-The Release build passed all 865 tests. Standalone local HTTP checks passed after application startup upgraded the preceding schema.
+Keep campaign verification in [Campaigns](../../tests/Unrolld.IntegrationTests/Campaigns/).
+Keep execution results outside this specification. Shared startup coverage does not prove every supported data transformation.
 
 Local PostgreSQL 16 plans covered 10,000 synthetic campaigns and a campaign with 250 earlier history records of each type. The nine generated statements took 0.05 to 7.28 ms each in the sampled run. The review did not identify a need for an additional performance index. These timings do not set a production performance target.
 

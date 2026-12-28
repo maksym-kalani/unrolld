@@ -48,6 +48,48 @@ public sealed class StoredFileMapperTests
         Assert.Equal(content.Size, original.Size);
     }
 
+    [Fact]
+    public void ToEntity_OnPictureWithoutGame_LeavesParentUnset()
+    {
+        // Arrange
+        var content = Content();
+
+        // Act
+        var result = content.ToEntity(StoredFileKind.Picture, "uploader");
+
+        // Assert
+        Assert.Equal(StoredFileKind.Picture, result.Kind);
+        Assert.Null(result.GameId);
+        Assert.Equal(content.BlobKey, result.BlobKey);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ToAttachmentResponse_OnEntityOrFields_MapsMetadataAndLowercaseExtension(bool fieldsOnly)
+    {
+        // Arrange
+        var file = new StoredFile
+        {
+            Id = Guid.NewGuid(),
+            FileName = "Rules.PDF",
+            Size = 42,
+            UploaderId = "uploader",
+        };
+
+        // Act
+        var result = fieldsOnly
+            ? StoredFileMapper.ToAttachmentResponse(file.Id, file.FileName, file.Size, null)
+            : file.ToAttachmentResponse();
+
+        // Assert
+        Assert.Equal(file.Id, result.Id);
+        Assert.Equal(file.FileName, result.FileName);
+        Assert.Equal(file.Size, result.Size);
+        Assert.Equal(".pdf", result.Extension);
+        Assert.Equal(fieldsOnly ? null : file.UploaderId, result.UploaderId);
+    }
+
     private static StoredFileContent Content() => new()
     {
         BlobKey = Guid.NewGuid(),

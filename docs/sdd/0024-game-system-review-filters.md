@@ -114,9 +114,13 @@ For rollback, stop the new instances and reverse the database rename before rest
 
 ## Requirements coverage and verification
 
-These checks are planned. Follow [SDD 0013](0013-unit-test-policy.md) and [SDD 0014](0014-integration-test-policy.md). Keep existing review, concurrency, rating summary, and migration assertions when updating requests and code names.
+Follow [SDD 0013](0013-unit-test-policy.md) and [SDD 0014](0014-integration-test-policy.md).
+Keep current review and concurrency cases in [Reviews](../../tests/Unrolld.IntegrationTests/Reviews/). Keep catalog rating summaries in `Games`.
 
-Extend the existing [migration tests](../../tests/Unrolld.IntegrationTests/Infrastructure/MigrationTests.cs) to upgrade a database that contains reviews and reverse the rename. Check that both directions keep IDs, content, and both relationships. Check that the upgrade keeps uniqueness and that duplicate creation still returns 409. Use the old schema mapping when a fixture seeds reviews before the rename.
+Review forward and reverse rename operations for unchanged rows, keys, and relationships.
+Use the shared migrated template and empty-database startup smoke. Do not maintain historical model replicas or routine rename roundtrips.
+Check current-schema attribution, retained content, relationships, and duplicate creation through the review API.
+No separate data transformation is required by this rename.
 
 | PRD criterion | Design section | Planned verification |
 |---|---|---|
@@ -141,5 +145,5 @@ No design question remains open. Old clients cannot use the nested routes after 
 1. Rename the review code and update the EF Core model.
 2. Add the database rename migration. Update the duplicate review error mapping.
 3. Consolidate the list query. Change write binding and routes without changing permissions or concurrency checks.
-4. Update callers and tests. Check removed routes, required body fields, and migration data preservation.
+4. Update callers and tests. Check removed routes, required body fields, retained review data, and duplicate handling. Review migration data safety.
 5. Run the required solution checks and live review API checks.

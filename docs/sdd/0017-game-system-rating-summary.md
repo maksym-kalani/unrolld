@@ -125,7 +125,7 @@ Application rollback removes the summary field and rejects the new sort keys. It
 ## Requirements coverage and verification
 
 These are planned checks. Use [SDD 0013](0013-unit-test-policy.md) for mapper tests and [SDD 0014](0014-integration-test-policy.md) for PostgreSQL HTTP tests.
-Reuse setup from [DiscoveryTests](../../tests/Unrolld.IntegrationTests/Games/DiscoveryTests.cs) and [ReviewTests](../../tests/Unrolld.IntegrationTests/Games/ReviewTests.cs).
+Reuse setup from [DiscoveryTests](../../tests/Unrolld.IntegrationTests/Games/DiscoveryTests.cs) and [ReviewTests](../../tests/Unrolld.IntegrationTests/Reviews/ReviewTests.cs).
 
 | PRD criterion | Design section | Planned verification |
 |---|---|---|

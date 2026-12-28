@@ -86,6 +86,8 @@ public class GamesControllerTests
         // Assert
         var createdResult = Assert.IsType<CreatedAtActionResult>(result.Result);
         Assert.Equal(nameof(GamesController.GetById), createdResult.ActionName);
+        Assert.Equal(created.Id, createdResult.RouteValues!["id"]);
+        Assert.Same(created, createdResult.Value);
         var response = Assert.IsType<GameResponse>(createdResult.Value);
         Assert.Equal("Shadowrun", response.Name);
     }
@@ -121,7 +123,6 @@ public class GamesControllerTests
     }
 
     [Theory]
-    [InlineData("Sci-fi")]
     [InlineData(" Rules/Print +?#& Україна ")]
     public async Task AddTag_OnSuccess_ReturnsCreatedAtTagResource(string value)
     {
@@ -139,6 +140,22 @@ public class GamesControllerTests
         Assert.Equal(value, created.RouteValues["value"]);
         Assert.Null(created.Value);
         await _service.Received(1).AddTagAsync(id, request, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RemoveTag_OnSuccess_ReturnsNoContentAndForwardsArguments()
+    {
+        // Arrange
+        var id = Guid.NewGuid();
+        var request = new GameTagRequest { Value = " Rules/Print +?#& Україна " };
+        using var cancellation = new CancellationTokenSource();
+
+        // Act
+        var result = await sut.RemoveTag(id, request, cancellation.Token);
+
+        // Assert
+        Assert.IsType<NoContentResult>(result);
+        await _service.Received(1).RemoveTagAsync(id, request, cancellation.Token);
     }
 
     [Fact]

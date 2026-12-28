@@ -91,7 +91,9 @@ Use [SDD 0013](0013-unit-test-policy.md) and [SDD 0014](0014-integration-test-po
 | US-0015-AC-06 | Storage and profile reads; Validation and writes. | Soft-delete a saved game. Verify omission, then restoration in the original order without reinsertion. |
 | US-0015-AC-07 | Validation and writes. | Ban and lift a ban without removing rows. Delete an account with active and hidden favorites. Race deletion with addition and verify no favorites survive deletion. |
 
-Verify the migration on the preceding schema. Verify split query translation and the named filter bypass in PostgreSQL.
+Review the additive migration for data safety. Use shared startup coverage under [SDD 0014](0014-integration-test-policy.md#migration-and-rollout).
+Keep favorite retention and deletion checks in `Users`, without a historical schema replica.
+Verify split query translation and the named filter bypass in PostgreSQL.
 Run repository checks and independent live HTTP verification against the completed build. These checks are planned.
 
 ## Open questions and risks

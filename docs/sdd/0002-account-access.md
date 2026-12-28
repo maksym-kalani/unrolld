@@ -294,10 +294,10 @@ The following facts describe inspected source at the recorded revision, not the 
 ### Existing test definitions and limits
 
 [AuthServiceTests](../../tests/Unrolld.Business.Tests/Services/AuthServiceTests.cs) substitutes `UserManager`, `SignInManager`, and notifications.
-Its EF InMemory fixture suppresses transaction-ignored warnings.
-Existing definitions include registration conflicts, login claims, lockout disclosure, rotation, replay refresh revocation, recovery calls, reset, and password change.
-`RefreshTokenAsync_OnRevokedToken_RevokesAllUserTokensAndThrows` does not prove stamp-based account-wide termination.
-`RegisterAsync_OnSuccess_ReturnsTokensAndCreatesUserWithRequestedUserName` does not prove real default-role persistence or transactional registration.
+Its context is a substitute, not an EF InMemory database.
+Unit cases cover validation order, Identity result mapping, missing accounts, lockout disclosure, recovery delegation, and password-proof failures.
+[Auth integration tests](../../tests/Unrolld.IntegrationTests/Auth/) check real credentials, persistence, expiry, restart, and credential logging.
+These tests do not prove every target account-write guarantee.
 [AuthControllerTests](../../tests/Unrolld.Api.Tests/Controllers/AuthControllerTests.cs) directly calls actions with a substituted service.
 Its revoke test exercises the old required-body contract, not the target logout contract.
 

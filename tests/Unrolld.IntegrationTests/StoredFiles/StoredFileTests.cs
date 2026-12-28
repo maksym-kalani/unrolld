@@ -15,7 +15,7 @@ using Unrolld.Data.Entities;
 using Unrolld.Middleware;
 using Xunit;
 
-namespace Unrolld.IntegrationTests.Games;
+namespace Unrolld.IntegrationTests.StoredFiles;
 
 public sealed class StoredFileTests : IntegrationTestBase
 {

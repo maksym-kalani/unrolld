@@ -98,7 +98,9 @@ Use [SDD 0013](0013-unit-test-policy.md) and [SDD 0014](0014-integration-test-po
 | US-0014-AC-09 | Replacement and deletion; Migration and rollout. | Check that a ban leaves link rows intact. After a ban ends, verify that the profile shows changes made by an Admin during the ban. Overlap Admin replacement with account deletion. Verify that no links survive a completed deletion. |
 | US-0014-AC-10 | Persistence and reads; Contracts and access control. | Read staff results as Moderator and Admin. Check link order and fields, an empty list, links on a banned account, and omission on a deleted item. Verify that the existing `id` filter still selects the requested account. |
 
-Check migration from the preceding schema with an existing account and avatar reference. Run the repository checks and independent live HTTP verification against the completed build. These checks are planned, not executed.
+Review the additive migration for unchanged account and avatar references. Use the shared startup coverage under [SDD 0014](0014-integration-test-policy.md#migration-and-rollout).
+Keep profile and account-deletion checks in `Users`. Do not maintain historical account models for this table.
+Run the repository checks and independent live HTTP verification against the completed build. These checks are planned, not executed.
 
 ## Open questions and risks
 
