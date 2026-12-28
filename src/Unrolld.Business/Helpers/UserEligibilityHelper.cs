@@ -8,7 +8,7 @@ using Unrolld.Data.Entities;
 
 namespace Unrolld.Business.Helpers;
 
-internal static class AccountEligibilityHelper
+internal static class UserEligibilityHelper
 {
     public static async Task<User> LoadAsync(AppDbContext context, string userId, string securityStamp,
         DateTime now, CancellationToken ct)

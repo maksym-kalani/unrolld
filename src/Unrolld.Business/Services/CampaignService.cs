@@ -32,7 +32,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         {
             context.ChangeTracker.Clear();
             await using var transaction = await context.Database.BeginTransactionAsync(ct);
-            var creator = await AccountEligibilityHelper.LoadAsync(context, creatorId, stamp,
+            var creator = await UserEligibilityHelper.LoadAsync(context, creatorId, stamp,
                 timeProvider.GetUtcNow().UtcDateTime, ct);
             try
             {

@@ -273,7 +273,7 @@ public class UsersService(
         {
             dbContext.ChangeTracker.Clear();
             await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
-            var owner = await AccountEligibilityHelper.LoadAsync(dbContext, userId, securityStamp, DateTime.UtcNow, ct);
+            var owner = await UserEligibilityHelper.LoadAsync(dbContext, userId, securityStamp, DateTime.UtcNow, ct);
 
             try
             {
@@ -341,7 +341,7 @@ public class UsersService(
             try
             {
                 var now = DateTime.UtcNow;
-                var actor = await AccountEligibilityHelper.LoadAsync(dbContext, actorId, stamp, now, ct);
+                var actor = await UserEligibilityHelper.LoadAsync(dbContext, actorId, stamp, now, ct);
                 var pair = dbContext.UserFollows.Where(follow => follow.FollowerId == actorId && follow.FollowedId == targetId);
                 if (add)
                 {

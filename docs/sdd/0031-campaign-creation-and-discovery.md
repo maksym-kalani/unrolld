@@ -50,7 +50,7 @@ Store effective dates as `DateOnly` in PostgreSQL `date` columns. Store recordin
 Expose the create and read operations through a scoped `ICampaignService`. Keep EF operations in the service and map responses with `CampaignMapper`.
 
 1. Run `RequestValidationHelper.Validate` before accessing the database or changing tracked state. Get the creator account ID and security stamp from `IAuthContext`.
-2. Open an EF transaction. Use `AccountEligibilityHelper.LoadAsync` for the same checks as favorites and follows. Require a non-deleted account, matching security stamp, current recognized role, and no active ban. Keep these checks separate from concurrency writes.
+2. Open an EF transaction. Use `UserEligibilityHelper.LoadAsync` for the same checks as favorites and follows. Require a non-deleted account, matching security stamp, current recognized role, and no active ban. Keep these checks separate from concurrency writes.
 3. Call `UserTrackingHelper.TrackForWriteAsync` to save the new Identity concurrency stamp inside the transaction. Call `GameTrackingHelper.TrackForWriteAsync` to load the active game and include its `DeletedAt` token in the next save.
 4. Add the Ongoing campaign, one stable participant for the creator, one open period, and one open master assignment. Use the submitted name and mode unchanged. Do not add a completion or a notification.
 5. Save the graph and commit. Return the summary only after the commit succeeds.
