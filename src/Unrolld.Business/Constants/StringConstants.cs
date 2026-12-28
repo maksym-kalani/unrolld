@@ -79,6 +79,7 @@ public static class StringConstants
     public const string CampaignNotFound = "Campaign not found.";
     public const string CampaignParticipantNotFound = "Active participant not found.";
     public const string CampaignEnded = "The campaign has ended.";
+    public const string CampaignStatusUnchanged = "The campaign already has the requested status.";
     public const string CampaignAlreadyParticipating = "The account already participates in the campaign.";
     public const string CampaignFull = "The campaign has reached its participant limit.";
     public const string CampaignMasterMustTransfer = "Transfer the master role before leaving the campaign.";
@@ -92,6 +93,8 @@ public static class StringConstants
     public const string CampaignParticipantRemovedDescription = "A participant was removed from the campaign.";
     public const string CampaignMasterChangedTitle = "Campaign master changed";
     public const string CampaignMasterChangedDescription = "The campaign has a new master.";
+    public const string CampaignCompletedTitle = "Campaign completed";
+    public const string CampaignCompletedDescription = "The campaign has ended.";
 
     // Campaign invitations
     public const string CampaignInvitationNotFound = "Campaign invitation not found.";

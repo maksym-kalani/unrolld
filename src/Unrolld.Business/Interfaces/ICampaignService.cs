@@ -4,7 +4,7 @@ using Unrolld.Business.Models.Common;
 
 namespace Unrolld.Business.Interfaces;
 
-/// <summary>Manages campaigns, participation, master assignments, and invitations.</summary>
+/// <summary>Manages campaign status, participation, master assignments, and invitations.</summary>
 public interface ICampaignService
 {
     /// <summary>Creates a campaign with the caller as its only participant and master.</summary>
@@ -29,6 +29,14 @@ public interface ICampaignService
     /// <param name="request">The new master's user ID.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     Task TransferMasterAsync(Guid id, TransferCampaignMasterRequest request, CancellationToken ct = default);
+
+    /// <summary>Changes campaign status and records history and required notifications.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="request">The new campaign status.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The updated campaign and its active user IDs.</returns>
+    Task<CampaignResponse> UpdateStatusAsync(Guid id, UpdateCampaignStatusRequest request,
+        CancellationToken ct = default);
 
     /// <summary>Sends a pending invitation to a visible account outside the campaign.</summary>
     /// <param name="id">The campaign ID.</param>

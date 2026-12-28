@@ -48,6 +48,10 @@ public sealed class CampaignsController(ICampaignService service) : ControllerBa
         return NoContent();
     }
 
+    [HttpPut("{id:guid}/status")]
+    public async Task<ActionResult<CampaignResponse>> UpdateStatus(Guid id, UpdateCampaignStatusRequest request,
+        CancellationToken ct) => await service.UpdateStatusAsync(id, request, ct);
+
     [HttpGet]
     public async Task<ActionResult<PagedResponse<CampaignResponse>>> Query(
         [FromQuery] CampaignQueryRequest request, CancellationToken ct) => await service.QueryAsync(request, ct);
