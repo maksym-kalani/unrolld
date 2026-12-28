@@ -63,24 +63,6 @@ public sealed class ManagementTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(response, HttpStatusCode.NotFound);
     }
 
-    [Fact]
-    public async Task Create_OnOmittedOptionals_PersistsNulls()
-    {
-        // Arrange
-        using var client = await Environment.CreateAuthenticatedClientAsync("Moderator");
-        var request = new { Name = "only required field" };
-
-        // Act
-        using var response = await client.PostAsJsonAsync("/api/games", request);
-
-        // Assert
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        await using var db = Environment.CreateDbContext();
-        var stored = await db.Games.AsNoTracking().SingleAsync();
-        Assert.Equal(request.Name, stored.Name);
-        Assert.Null(stored.Description);
-    }
-
     [Theory]
     [InlineData("Admin", false)]
     [InlineData("Moderator", false)]
@@ -138,23 +120,6 @@ public sealed class ManagementTests : IntegrationTestBase
             using var read = await client.GetAsync($"/api/games/{original.Id}");
             Assert.Equal(HttpStatusCode.OK, read.StatusCode);
         }
-    }
-
-    [Fact]
-    public async Task Delete_OnOrdinaryUser_DeniesAndRetainsReadAccess()
-    {
-        // Arrange
-        var original = await SeedAsync();
-        using var client = await Environment.CreateAuthenticatedClientAsync("User");
-
-        // Act
-        using var response = await client.DeleteAsync($"/api/games/{original.Id}");
-
-        // Assert
-        await HttpAssert.ProblemAsync(response, HttpStatusCode.Forbidden);
-        await AssertOriginalAsync(original);
-        using var read = await client.GetAsync($"/api/games/{original.Id}");
-        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
     }
 
     [Theory]

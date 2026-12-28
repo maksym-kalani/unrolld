@@ -118,6 +118,56 @@ public class ProblemDetailsResultFilterTests
         Assert.Same(original, context.Result);
     }
 
+    public static TheoryData<IActionResult> UnspecifiedStatusCases => new()
+    {
+        new EmptyResult(),
+        new ObjectResult(null),
+        new ObjectResult("unchanged"),
+        new ObjectResult(new ProblemDetails()),
+        new JsonResult("unchanged")
+    };
+
+    [Theory]
+    [MemberData(nameof(UnspecifiedStatusCases))]
+    public void OnResultExecuting_OnUnspecifiedStatus_LeavesResultUnchanged(IActionResult original)
+    {
+        // Arrange
+        var context = CreateContext(original);
+
+        // Act
+        sut.OnResultExecuting(context);
+
+        // Assert
+        Assert.Same(original, context.Result);
+        Assert.Empty(context.HttpContext.Response.Headers);
+    }
+
+    [Theory]
+    [InlineData(399, 500)]
+    [InlineData(400, 200)]
+    public void OnResultExecuting_OnExplicitObjectStatus_OverridesEmbeddedStatus(int status, int embeddedStatus)
+    {
+        // Arrange
+        var original = new ObjectResult(new ProblemDetails { Status = embeddedStatus }) { StatusCode = status };
+        var context = CreateContext(original);
+
+        // Act
+        sut.OnResultExecuting(context);
+
+        // Assert
+        if (status < 400)
+        {
+            Assert.Same(original, context.Result);
+        }
+        else
+        {
+            var result = Assert.IsType<ObjectResult>(context.Result);
+            Assert.NotSame(original, result);
+            Assert.Equal(status, result.StatusCode);
+            Assert.Equal(status, Assert.IsType<ProblemDetails>(result.Value).Status);
+        }
+    }
+
     private static ResultExecutingContext CreateContext(IActionResult result)
     {
         var httpContext = new DefaultHttpContext { TraceIdentifier = "filter-trace" };

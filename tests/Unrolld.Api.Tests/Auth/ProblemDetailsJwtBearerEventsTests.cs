@@ -1,3 +1,5 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -13,8 +15,79 @@ namespace Unrolld.Api.Tests.Auth;
 public sealed class ProblemDetailsJwtBearerEventsTests
 {
     private static readonly AuthenticationScheme Scheme = new("Bearer", null, typeof(JwtBearerHandler));
-    private readonly ProblemDetailsJwtBearerEvents sut = new(Substitute.For<UserManager<User>>(
-        Substitute.For<IUserStore<User>>(), null, null, null, null, null, null, null, null));
+    private readonly UserManager<User> userManager = Substitute.For<UserManager<User>>(
+        Substitute.For<IUserStore<User>>(), null, null, null, null, null, null, null, null);
+    private readonly ProblemDetailsJwtBearerEvents sut;
+
+    public ProblemDetailsJwtBearerEventsTests()
+    {
+        sut = new ProblemDetailsJwtBearerEvents(userManager);
+    }
+
+    [Theory]
+    [InlineData("nullprincipal")]
+    [InlineData("missingsubject")]
+    [InlineData("emptysubject")]
+    [InlineData("missingstamp")]
+    public async Task TokenValidated_OnMissingRequiredClaim_FailsWithoutAccountLookup(string category)
+    {
+        // Arrange
+        ClaimsPrincipal? principal = category switch
+        {
+            "nullprincipal" => null,
+            "missingsubject" => new ClaimsPrincipal(new ClaimsIdentity([
+                new Claim(StringConstants.SecurityStampClaim, "stamp")])),
+            "emptysubject" => new ClaimsPrincipal(new ClaimsIdentity([
+                new Claim(JwtRegisteredClaimNames.Sub, ""), new Claim(StringConstants.SecurityStampClaim, "stamp")])),
+            "missingstamp" => new ClaimsPrincipal(new ClaimsIdentity([new Claim(JwtRegisteredClaimNames.Sub, "user-1")])),
+            _ => throw new ArgumentOutOfRangeException(nameof(category))
+        };
+        var context = new TokenValidatedContext(new DefaultHttpContext(), Scheme, new JwtBearerOptions())
+        {
+            Principal = principal
+        };
+
+        // Act
+        await sut.TokenValidated(context);
+
+        // Assert
+        Assert.Equal("Missing required claims.", context.Result?.Failure?.Message);
+        await userManager.DidNotReceive().FindByIdAsync(Arg.Any<string>());
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "different-stamp")]
+    [InlineData(true, null)]
+    [InlineData(true, "stamp")]
+    [InlineData(true, "")]
+    public async Task TokenValidated_OnAccountStamp_RejectsMissingOrMismatchedAccount(bool found, string? stamp)
+    {
+        // Arrange
+        var tokenStamp = stamp == "" ? "" : "stamp";
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(JwtRegisteredClaimNames.Sub, "user-1"), new Claim(StringConstants.SecurityStampClaim, tokenStamp)]));
+        var context = new TokenValidatedContext(new DefaultHttpContext(), Scheme, new JwtBearerOptions())
+        {
+            Principal = principal
+        };
+        userManager.FindByIdAsync("user-1").Returns(found ? new User { SecurityStamp = stamp } : null);
+
+        // Act
+        await sut.TokenValidated(context);
+
+        // Assert
+        if (found && stamp == tokenStamp)
+        {
+            Assert.Null(context.Result);
+            Assert.Same(principal, context.Principal);
+        }
+        else
+        {
+            Assert.Equal("Security stamp mismatch.", context.Result?.Failure?.Message);
+        }
+        await userManager.Received(1).FindByIdAsync("user-1");
+    }
 
     [Fact]
     public async Task Challenge_OnAuthenticationFailure_WritesSafeUnauthorizedProblem()

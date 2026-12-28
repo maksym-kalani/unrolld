@@ -14,4 +14,17 @@ public sealed class CreateGameRequestTests
 
         Assert.Equal(expected, Validator.TryValidateObject(sut, new ValidationContext(sut), [], true));
     }
+
+    [Fact]
+    public void Validate_OnMaximumNameAndAbsentDescription_AcceptsValue()
+    {
+        // Arrange
+        var sut = new CreateGameRequest { Name = new string('n', 198) + "😀", Description = null };
+
+        // Act
+        var valid = Validator.TryValidateObject(sut, new ValidationContext(sut), [], true);
+
+        // Assert
+        Assert.True(valid);
+    }
 }

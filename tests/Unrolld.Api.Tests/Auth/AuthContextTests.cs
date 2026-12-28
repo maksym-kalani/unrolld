@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using NSubstitute;
 using Unrolld.Api.Auth;
+using Unrolld.Business.Constants;
 
 namespace Unrolld.Api.Tests.Auth;
 
@@ -58,6 +59,65 @@ public class AuthContextTests
 
         // Assert
         Assert.Null(userId);
+    }
+
+    [Theory]
+    [InlineData("current-stamp")]
+    [InlineData(null)]
+    public void SecurityStamp_OnPresentContext_ReturnsClaimOrNull(string? stamp)
+    {
+        // Arrange
+        var identity = new ClaimsIdentity(stamp is null ? [] : [new Claim(StringConstants.SecurityStampClaim, stamp)]);
+        _httpContextAccessor.HttpContext.Returns(new DefaultHttpContext { User = new ClaimsPrincipal(identity) });
+
+        // Act
+        var result = sut.SecurityStamp;
+
+        // Assert
+        Assert.Equal(stamp, result);
+    }
+
+    [Fact]
+    public void SecurityStamp_OnMissingHttpContext_ReturnsNull()
+    {
+        // Arrange
+        _httpContextAccessor.HttpContext.Returns((HttpContext?)null);
+
+        // Act
+        var result = sut.SecurityStamp;
+
+        // Assert
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task IsAuthorizedAsync_OnMissingHttpContext_DeniesWithoutPolicyCheck()
+    {
+        // Arrange
+        _httpContextAccessor.HttpContext.Returns((HttpContext?)null);
+
+        // Act
+        var result = await sut.IsAuthorizedAsync("test-policy");
+
+        // Assert
+        Assert.False(result);
+        Assert.Empty(_authorization.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task IsAuthorizedAsync_OnLaterAuthenticatedIdentity_ChecksPolicyForWholePrincipal()
+    {
+        // Arrange
+        var principal = new ClaimsPrincipal([new ClaimsIdentity(), new ClaimsIdentity("test")]);
+        _httpContextAccessor.HttpContext.Returns(new DefaultHttpContext { User = principal });
+        _authorization.AuthorizeAsync(principal, null, "test-policy").Returns(AuthorizationResult.Success());
+
+        // Act
+        var result = await sut.IsAuthorizedAsync("test-policy");
+
+        // Assert
+        Assert.True(result);
+        await _authorization.Received(1).AuthorizeAsync(principal, null, "test-policy");
     }
 
     [Theory]

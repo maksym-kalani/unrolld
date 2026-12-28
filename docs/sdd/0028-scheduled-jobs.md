@@ -80,7 +80,7 @@ Use the existing test policies. Verify these controls with the first job and its
 | Technical check | Design section | Planned verification |
 |---|---|---|
 | Project and file boundaries. | Components and data. | Check the project references and verify that each background service has its own file in `Unrolld.Jobs`. |
-| Migration precedes execution. | Execution and shutdown. | Start the API with the feature migration pending. Verify the first attempt can use the migrated schema. |
+| Migration precedes execution. | Execution and shutdown. | Start notification cleanup with an empty isolated database. Verify the first attempt uses the migrated schema. Do not pin a previous migration ID. |
 | Runs do not overlap. | Execution and shutdown. | Control the attempt duration and time. Verify that the next run starts only after the full delay. |
 | The first job has no retries and keeps HTTP available. | Failure and data safety. | Make notification cleanup fail. Verify no retry, continued HTTP responses, and a new run after the full interval. |
 | Feature-defined retries stay bounded. | Failure and data safety. | For later jobs that require retries, fail an attempt. Verify its attempt limit, delay, and fresh scope. |

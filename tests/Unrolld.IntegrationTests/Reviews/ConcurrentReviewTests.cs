@@ -8,7 +8,7 @@ using Unrolld.Data.Configurations;
 using Unrolld.Data.Entities;
 using Xunit;
 
-namespace Unrolld.IntegrationTests.Games;
+namespace Unrolld.IntegrationTests.Reviews;
 
 public sealed class ConcurrentReviewTests : IntegrationTestBase
 {

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -25,6 +26,15 @@ public sealed class ExceptionHandlingMiddlewareTests
         { new DbUpdateConcurrencyException("private-canary"), 409, "Conflict", LogLevel.Error, "Unhandled exception" },
         { UniqueViolation("UserNameIndex"), 409, StringConstants.UsernameAlreadyInUse, LogLevel.Error, "Unhandled exception" },
         { UniqueViolation("EmailIndex"), 409, StringConstants.EmailAlreadyInUse, LogLevel.Error, "Unhandled exception" },
+        { UniqueViolation("IX_Reviews_GameId_AuthorId"), 409, StringConstants.EditExistingReview, LogLevel.Error, "Unhandled exception" },
+        { UniqueViolation("IX_GameTags_GameId_Value"), 409, StringConstants.GameTagAlreadyAssigned, LogLevel.Error, "Unhandled exception" },
+        { UniqueViolation("PK_UserFavoriteGames"), 409, StringConstants.FavoriteGameAlreadyAdded, LogLevel.Error, "Unhandled exception" },
+        { UniqueViolation("PK_UserFollows"), 409, StringConstants.UserAlreadyFollowed, LogLevel.Error, "Unhandled exception" },
+        { UniqueViolation("UnrelatedIndex"), 500, StringConstants.InternalError, LogLevel.Error, "Unhandled exception" },
+        { new DbUpdateException("private-canary", new PostgresException("private-canary", "ERROR", "ERROR",
+            PostgresErrorCodes.ForeignKeyViolation, constraintName: "UserNameIndex")),
+            500, StringConstants.InternalError, LogLevel.Error, "Unhandled exception" },
+        { new DbUpdateException("private-canary"), 500, StringConstants.InternalError, LogLevel.Error, "Unhandled exception" },
         { new InvalidOperationException("private-canary"), 500, StringConstants.InternalError, LogLevel.Error, "Unhandled exception" },
     };
 
@@ -128,6 +138,42 @@ public sealed class ExceptionHandlingMiddlewareTests
 
         // Assert
         Assert.Equal(StatusCodes.Status204NoContent, context.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_OnCurrentActivity_UsesActivityTraceAndPreservesFullExceptionDiagnostics()
+    {
+        // Arrange
+        using var activity = new Activity("unit-exception").Start();
+        var exception = new InvalidOperationException("diagnostic-canary", new IOException("inner-canary"));
+        var logger = Substitute.For<ILogger<ExceptionHandlingMiddleware>>();
+        var next = Substitute.For<RequestDelegate>();
+        next(Arg.Any<HttpContext>()).Returns(async _ =>
+        {
+            await Task.Yield();
+            throw exception;
+        });
+        var sut = new ExceptionHandlingMiddleware(next, logger);
+        using var output = new MemoryStream();
+        var context = new DefaultHttpContext { TraceIdentifier = "fallback-trace" };
+        context.Response.Body = output;
+
+        // Act
+        await sut.InvokeAsync(context);
+
+        // Assert
+        using var problem = JsonDocument.Parse(output.ToArray());
+        Assert.Equal(activity.Id, problem.RootElement.GetProperty("traceId").GetString());
+        Assert.Equal(500, context.Response.StatusCode);
+        Assert.DoesNotContain("diagnostic-canary", problem.RootElement.GetRawText());
+        var arguments = Assert.Single(logger.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .GetArguments();
+        Assert.Same(exception, arguments[3]);
+        Assert.NotEmpty(exception.StackTrace!);
+        Assert.Contains("inner-canary", exception.ToString());
+        var state = Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(arguments[2]);
+        Assert.Contains(new KeyValuePair<string, object?>("TraceId", activity.Id), state);
+        Assert.Equal(LogLevel.Error, arguments[0]);
     }
 
     private static DbUpdateException UniqueViolation(string index) => new("private-canary",

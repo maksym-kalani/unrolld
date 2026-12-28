@@ -74,6 +74,39 @@ public class AuthControllerTests
     }
 
     [Fact]
+    public async Task ForgotPassword_OnSuccess_ReturnsOkAndForwardsRequest()
+    {
+        // Arrange
+        var request = new ForgotPasswordRequest { Email = "test@example.com" };
+
+        // Act
+        var result = await sut.ForgotPassword(request);
+
+        // Assert
+        Assert.IsType<OkResult>(result);
+        await _authService.Received(1).ForgotPasswordAsync(request);
+    }
+
+    [Fact]
+    public async Task ResetPassword_OnSuccess_ReturnsOkAndForwardsRequest()
+    {
+        // Arrange
+        var request = new ResetPasswordRequest
+        {
+            Email = "test@example.com",
+            Token = "reset-token",
+            NewPassword = "New!Pass1"
+        };
+
+        // Act
+        var result = await sut.ResetPassword(request);
+
+        // Assert
+        Assert.IsType<OkResult>(result);
+        await _authService.Received(1).ResetPasswordAsync(request);
+    }
+
+    [Fact]
     public async Task Revoke_OnSuccess_ReturnsNoContentAndPassesRequestToService()
     {
         // Arrange

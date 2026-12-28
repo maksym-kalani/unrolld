@@ -1,6 +1,13 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Linq.Expressions;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Unrolld.Business.Configuration;
@@ -26,14 +33,20 @@ public sealed class AuthServiceTests
     private readonly IPasswordResetTokenSender passwordResetTokenSender = Substitute.For<IPasswordResetTokenSender>();
     private readonly IAuthContext authContext = Substitute.For<IAuthContext>();
     private readonly SignInManager<User> signInManager;
+    private readonly AppDbContext context = Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>());
+    private readonly JwtSettings settings = new()
+    {
+        Key = new string('k', 64),
+        Issuer = "unit-issuer",
+        Audience = "unit-audience",
+    };
     private readonly AuthService sut;
 
     public AuthServiceTests()
     {
         signInManager = Substitute.For<SignInManager<User>>(userManager, Substitute.For<IHttpContextAccessor>(),
             Substitute.For<IUserClaimsPrincipalFactory<User>>(), null, null, null, null);
-        var context = Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>());
-        sut = new AuthService(userManager, signInManager, context, Options.Create(new JwtSettings()), passwordResetTokenSender, authContext);
+        sut = new AuthService(userManager, signInManager, context, Options.Create(settings), passwordResetTokenSender, authContext);
     }
 
     public static TheoryData<string?, string?, string?> InvalidRegistration => new()
@@ -508,6 +521,378 @@ public sealed class AuthServiceTests
         // Assert
         Assert.Equal("Not allowed", Assert.Single(error.Errors));
         Assert.Empty(signInManager.ReceivedCalls());
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("permanent")]
+    [InlineData("temporary")]
+    public async Task LoginAsync_OnLockedAccountWithCorrectProof_MapsSelectedBan(string restriction)
+    {
+        // Arrange
+        var user = new User { Id = UserId };
+        signInManager.PasswordSignInAsync(UserName, Password, false, true).Returns(SignInResult.LockedOut);
+        userManager.FindByNameAsync(UserName).Returns(user);
+        userManager.CheckPasswordAsync(user, Password).Returns(true);
+        var bans = new MockQuery<UserBan>();
+        context.Set<UserBan>().Returns(bans.Rows);
+        UserBan? ban = new UserBan { UserId = UserId, Reason = "restriction-reason", BannedUntil = restriction == "temporary" ? DateTime.UtcNow.AddDays(1) : null };
+        if (restriction == "none")
+            ban = null;
+        bans.Provider.ExecuteAsync<Task<UserBan?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(ban));
+
+        // Act
+        var error = await Assert.ThrowsAsync<AuthenticationException>(() => sut.LoginAsync(new LoginRequest { UserName = UserName, Password = Password }));
+
+        // Assert
+        var expected = restriction switch
+        {
+            "none" => StringConstants.AccountLockedOut,
+            "permanent" => string.Format(null, StringConstants.BannedPermanently, "restriction-reason"),
+            _ => string.Format(null, StringConstants.BannedTemporarily, ban!.BannedUntil, "restriction-reason"),
+        };
+        Assert.Equal(expected, error.Message);
+        await context.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("expired")]
+    [InlineData("revoked")]
+    [InlineData("replay")]
+    public async Task RefreshTokenAsync_OnUnusableLookup_MapsFailureAndReplayRevocation(string category)
+    {
+        // Arrange
+        var active = new RefreshToken { UserId = UserId, ExpiresAt = DateTime.UtcNow.AddDays(1) };
+        var tokens = new MockQuery<RefreshToken>(active);
+        context.Set<RefreshToken>().Returns(tokens.Rows);
+        RefreshToken? selected = new RefreshToken
+        {
+            UserId = UserId,
+            ExpiresAt = category == "expired" ? DateTime.UtcNow.AddDays(-1) : DateTime.UtcNow.AddDays(1),
+            RevokedAt = category is "revoked" or "replay" ? DateTime.UtcNow : null,
+            RevokeReason = category == "replay" ? RevokeReason.Rotated : RevokeReason.UserRevoked,
+        };
+        if (category == "missing")
+            selected = null;
+        tokens.Provider.ExecuteAsync<Task<RefreshToken?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(selected));
+
+        // Act
+        var error = await Assert.ThrowsAsync<AuthenticationException>(() => sut.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = "token" }));
+
+        // Assert
+        Assert.Equal(category == "replay" ? StringConstants.TokenReuseDetected : StringConstants.InvalidOrExpiredRefreshToken, error.Message);
+        Assert.Equal(category == "replay", active.RevokedAt.HasValue);
+        if (category == "replay")
+            Assert.Equal(RevokeReason.SecurityRevocation, active.RevokeReason);
+        await context.Received(category == "replay" ? 1 : 0).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RefreshTokenAsync_OnActiveLookup_RotatesThenCommitsBeforeStaleCleanup()
+    {
+        // Arrange
+        var user = new User { Id = UserId, UserName = UserName, Email = Email, SecurityStamp = "stamp" };
+        var old = new RefreshToken { Id = Guid.NewGuid(), UserId = UserId, User = user, ExpiresAt = DateTime.UtcNow.AddDays(1) };
+        var stale = new RefreshToken { Id = Guid.NewGuid(), UserId = UserId, ExpiresAt = DateTime.UtcNow.AddDays(-1) };
+        var tokens = new MockQuery<RefreshToken>(stale);
+        context.Set<RefreshToken>().Returns(tokens.Rows);
+        tokens.Provider.ExecuteAsync<Task<RefreshToken?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<RefreshToken?>(old));
+        userManager.GetRolesAsync(user).Returns(new List<string>());
+        var transaction = MockDbContext.Transaction(context);
+        RefreshToken? added = null;
+        tokens.Rows.When(set => set.Add(Arg.Any<RefreshToken>())).Do(call => added = call.Arg<RefreshToken>());
+        var committed = false;
+        transaction.CommitAsync(Arg.Any<CancellationToken>()).Returns(_ => { committed = true; return Task.CompletedTask; });
+        tokens.Rows.When(set => set.RemoveRange(Arg.Any<IEnumerable<RefreshToken>>())).Do(_ => Assert.True(committed));
+
+        // Act
+        var result = await sut.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = "token" });
+
+        // Assert
+        Assert.NotNull(old.RevokedAt);
+        Assert.Equal(RevokeReason.Rotated, old.RevokeReason);
+        Assert.NotNull(added);
+        Assert.Equal(UserId, added.UserId);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(result.RefreshToken))), added.Token);
+        tokens.Rows.Received(1).RemoveRange(Arg.Is<IEnumerable<RefreshToken>>(items => items.Contains(stale)));
+        await context.Received(3).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("expired")]
+    [InlineData("revoked")]
+    [InlineData("foreign")]
+    [InlineData("owned")]
+    public async Task RevokeRefreshTokenAsync_OnLookupAndOwnership_RevokesOnlyOwnedActiveCredential(string category)
+    {
+        // Arrange
+        authContext.UserId.Returns(UserId);
+        userManager.FindByIdAsync(UserId).Returns(new User { Id = UserId });
+        var tokens = new MockQuery<RefreshToken>();
+        context.Set<RefreshToken>().Returns(tokens.Rows);
+        RefreshToken? selected = new RefreshToken
+        {
+            UserId = category == "foreign" ? "other" : UserId,
+            ExpiresAt = category == "expired" ? DateTime.UtcNow.AddDays(-1) : DateTime.UtcNow.AddDays(1),
+            RevokedAt = category == "revoked" ? DateTime.UnixEpoch : null,
+        };
+        if (category == "missing")
+            selected = null;
+        tokens.Provider.ExecuteAsync<Task<RefreshToken?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(selected));
+
+        // Act
+        var error = await Record.ExceptionAsync(() => sut.RevokeRefreshTokenAsync(new RefreshTokenRequest { RefreshToken = "token" }));
+
+        // Assert
+        if (category == "owned")
+        {
+            Assert.Null(error);
+            Assert.NotNull(selected!.RevokedAt);
+            Assert.Equal(RevokeReason.UserRevoked, selected.RevokeReason);
+        }
+        else
+            Assert.IsType(category == "foreign" ? typeof(AuthorizationException) : typeof(AuthenticationException), error);
+        await context.Received(category == "owned" ? 1 : 0).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(false, 2)]
+    [InlineData(true, 2)]
+    public async Task PasswordChangeOrReset_OnSuccess_RevokesEverySelectedCredential(bool change, int count)
+    {
+        // Arrange
+        var user = new User { Id = UserId };
+        authContext.UserId.Returns(UserId);
+        userManager.FindByIdAsync(UserId).Returns(user);
+        userManager.FindByEmailAsync(Email).Returns(user);
+        signInManager.CheckPasswordSignInAsync(user, Password, true).Returns(SignInResult.Success);
+        userManager.ChangePasswordAsync(user, Password, Password).Returns(IdentityResult.Success);
+        userManager.ResetPasswordAsync(user, "proof", Password).Returns(IdentityResult.Success);
+        var selected = Enumerable.Range(0, count).Select(_ => new RefreshToken { UserId = UserId, ExpiresAt = DateTime.UtcNow.AddDays(1) }).ToArray();
+        var tokens = new MockQuery<RefreshToken>(selected);
+        context.Set<RefreshToken>().Returns(tokens.Rows);
+        var transaction = MockDbContext.Transaction(context);
+
+        // Act
+        if (change)
+            await sut.ChangePasswordAsync(new ChangePasswordRequest { CurrentPassword = Password, NewPassword = Password });
+        else
+            await sut.ResetPasswordAsync(new ResetPasswordRequest { Email = Email, Token = "proof", NewPassword = Password });
+
+        // Assert
+        Assert.All(selected, token =>
+        {
+            Assert.NotNull(token.RevokedAt);
+            Assert.Equal(RevokeReason.SecurityRevocation, token.RevokeReason);
+        });
+        await context.Received(count == 0 ? 0 : 1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(change ? 1 : 0).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RegisterAsync_OnSuccess_CreatesDefaultMembershipAndIssuesCredentials()
+    {
+        // Arrange
+        User? created = null;
+        RefreshToken? stored = null;
+        var tokens = Substitute.For<DbSet<RefreshToken>>();
+        context.Set<RefreshToken>().Returns(tokens);
+        tokens.When(set => set.Add(Arg.Any<RefreshToken>())).Do(call => stored = call.Arg<RefreshToken>());
+        userManager.CreateAsync(Arg.Any<User>(), Password).Returns(call =>
+        {
+            created = call.Arg<User>();
+            created.Id = UserId;
+            created.SecurityStamp = "stamp";
+            return IdentityResult.Success;
+        });
+        userManager.AddToRoleAsync(Arg.Any<User>(), AppRoles.User).Returns(IdentityResult.Success);
+        userManager.GetRolesAsync(Arg.Any<User>()).Returns(new List<string> { AppRoles.User });
+        var request = new RegisterRequest { UserName = UserName, Email = Email, Password = Password };
+        var before = DateTime.UtcNow;
+
+        // Act
+        var response = await sut.RegisterAsync(request);
+
+        // Assert
+        Assert.NotNull(created);
+        Assert.Equal(UserName, created.UserName);
+        Assert.Equal(Email, created.Email);
+        Assert.InRange(created.CreatedAt, before, DateTime.UtcNow);
+        await userManager.Received(1).AddToRoleAsync(created, AppRoles.User);
+        Assert.NotNull(stored);
+        Assert.Equal(UserId, stored.UserId);
+        Assert.NotEqual(Guid.Empty, stored.Id);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(response.RefreshToken))), stored.Token);
+        Assert.InRange(stored.ExpiresAt, before.AddDays(settings.RefreshTokenExpirationDays), DateTime.UtcNow.AddDays(settings.RefreshTokenExpirationDays));
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(response.AccessToken);
+        Assert.Equal(UserId, jwt.Subject);
+        Assert.Equal(AppRoles.User, Assert.Single(jwt.Claims, claim => claim.Type == ClaimTypes.Role).Value);
+        Assert.InRange(response.ExpiresAt, before.AddMinutes(settings.AccessTokenExpirationMinutes), DateTime.UtcNow.AddMinutes(settings.AccessTokenExpirationMinutes));
+        await context.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(1, "stamp")]
+    [InlineData(2, "stamp")]
+    public async Task LoginAsync_OnSuccessfulProof_MapsEveryRoleAndOptionalStamp(int roleCount, string? stamp)
+    {
+        // Arrange
+        var user = new User { Id = UserId, UserName = UserName, Email = Email, SecurityStamp = stamp };
+        var roles = new[] { AppRoles.User, AppRoles.Moderator }.Take(roleCount).ToList();
+        signInManager.PasswordSignInAsync(UserName, Password, false, true).Returns(SignInResult.Success);
+        userManager.FindByNameAsync(UserName).Returns(user);
+        userManager.GetRolesAsync(user).Returns(roles);
+        var tokens = Substitute.For<DbSet<RefreshToken>>();
+        context.Set<RefreshToken>().Returns(tokens);
+
+        // Act
+        var response = await sut.LoginAsync(new LoginRequest { UserName = UserName, Password = Password });
+
+        // Assert
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(response.AccessToken);
+        Assert.Equal(UserId, jwt.Subject);
+        Assert.Equal(Email, Assert.Single(jwt.Claims, claim => claim.Type == JwtRegisteredClaimNames.Email).Value);
+        Assert.Equal(UserName, Assert.Single(jwt.Claims, claim => claim.Type == StringConstants.UserNameClaim).Value);
+        Assert.Equal(stamp ?? string.Empty, Assert.Single(jwt.Claims, claim => claim.Type == StringConstants.SecurityStampClaim).Value);
+        Assert.Equal(roles, jwt.Claims.Where(claim => claim.Type == ClaimTypes.Role).Select(claim => claim.Value));
+        tokens.Received(1).Add(Arg.Is<RefreshToken>(token => token.UserId == UserId));
+        await context.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    public static TheoryData<string[], Type, string?> MixedRegistrationErrors => new()
+    {
+        { ["DuplicateEmail", "PasswordBlocked", "DuplicateUserName"], typeof(ConflictException), StringConstants.UsernameAlreadyInUse },
+        { ["PasswordBlocked", "DuplicateEmail"], typeof(ConflictException), StringConstants.EmailAlreadyInUse },
+        { ["InvalidUserName", "PasswordBlocked"], typeof(PasswordValidationException), null },
+    };
+
+    [Theory]
+    [MemberData(nameof(MixedRegistrationErrors))]
+    public async Task RegisterAsync_OnMixedIdentityErrors_AppliesFailurePrecedence(string[] codes, Type expectedType, string? message)
+    {
+        // Arrange
+        userManager.CreateAsync(Arg.Any<User>(), Password).Returns(IdentityResult.Failed(
+            codes.Select(code => new IdentityError { Code = code, Description = "error:" + code }).ToArray()));
+        var request = new RegisterRequest { UserName = UserName, Email = Email, Password = Password };
+
+        // Act
+        var error = await Record.ExceptionAsync(() => sut.RegisterAsync(request));
+
+        // Assert
+        Assert.IsType(expectedType, error);
+        if (error is PasswordValidationException password)
+            Assert.Equal(codes.Select(code => "error:" + code), password.Errors);
+        else
+            Assert.Equal(message, error.Message);
+        await userManager.DidNotReceive().AddToRoleAsync(Arg.Any<User>(), Arg.Any<string>());
+    }
+
+    [Theory]
+    [InlineData("nul")]
+    [InlineData("overflow")]
+    public async Task RegisterAsync_OnInvalidNormalizedName_RejectsBeforeAccountCreation(string category)
+    {
+        // Arrange
+        userManager.NormalizeName(UserName).Returns(category == "nul" ? "name\0" : new string('n', 257));
+        var request = new RegisterRequest { UserName = UserName, Email = Email, Password = Password };
+
+        // Act & Assert
+        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.RegisterAsync(request));
+        await userManager.DidNotReceive().CreateAsync(Arg.Any<User>(), Arg.Any<string>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PasswordRecovery_OnInvalidNormalizedEmail_RejectsBeforeLookup(bool reset)
+    {
+        // Arrange
+        userManager.NormalizeEmail(Email).Returns("email\0");
+        Func<Task> action = reset
+            ? () => sut.ResetPasswordAsync(new ResetPasswordRequest { Email = Email, Token = "token", NewPassword = Password })
+            : () => sut.ForgotPasswordAsync(new ForgotPasswordRequest { Email = Email });
+
+        // Act & Assert
+        await Assert.ThrowsAsync<BusinessValidationException>(action);
+        await userManager.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangePasswordAsync_OnMultipleValidators_AggregatesFailuresWithoutCheckingProof(bool firstPasses)
+    {
+        // Arrange
+        var user = new User { Id = UserId };
+        authContext.UserId.Returns(UserId);
+        userManager.FindByIdAsync(UserId).Returns(user);
+        var first = Substitute.For<IPasswordValidator<User>>();
+        var second = Substitute.For<IPasswordValidator<User>>();
+        first.ValidateAsync(userManager, user, Password).Returns(firstPasses ? IdentityResult.Success : Failure("PasswordFirst", "first"));
+        second.ValidateAsync(userManager, user, Password).Returns(Failure("PasswordSecond", "second"));
+        userManager.PasswordValidators.Add(first);
+        userManager.PasswordValidators.Add(second);
+
+        // Act
+        var error = await Assert.ThrowsAsync<PasswordValidationException>(() => sut.ChangePasswordAsync(
+            new ChangePasswordRequest { CurrentPassword = Password, NewPassword = Password }));
+
+        // Assert
+        string[] expected = firstPasses ? ["second"] : ["first", "second"];
+        Assert.Equal(expected, error.Errors);
+        await first.Received(1).ValidateAsync(userManager, user, Password);
+        await second.Received(1).ValidateAsync(userManager, user, Password);
+        Assert.Empty(signInManager.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_OnPassingValidator_ChecksCurrentProof()
+    {
+        // Arrange
+        var user = new User { Id = UserId };
+        authContext.UserId.Returns(UserId);
+        userManager.FindByIdAsync(UserId).Returns(user);
+        var validator = Substitute.For<IPasswordValidator<User>>();
+        validator.ValidateAsync(userManager, user, Password).Returns(IdentityResult.Success);
+        userManager.PasswordValidators.Add(validator);
+        signInManager.CheckPasswordSignInAsync(user, Password, true).Returns(SignInResult.Failed);
+
+        // Act
+        var error = await Assert.ThrowsAsync<AuthenticationException>(() => sut.ChangePasswordAsync(
+            new ChangePasswordRequest { CurrentPassword = Password, NewPassword = Password }));
+
+        // Assert
+        Assert.Equal(StringConstants.IncorrectCurrentPassword, error.Message);
+        await signInManager.Received(1).CheckPasswordSignInAsync(user, Password, true);
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_OnIdentityFailureAfterProof_ReturnsErrorsWithoutCommit()
+    {
+        // Arrange
+        var user = new User { Id = UserId };
+        authContext.UserId.Returns(UserId);
+        userManager.FindByIdAsync(UserId).Returns(user);
+        signInManager.CheckPasswordSignInAsync(user, Password, true).Returns(SignInResult.Success);
+        userManager.ChangePasswordAsync(user, Password, Password).Returns(Failure("PasswordRejected", "rejected-after-proof"));
+        var transaction = Substitute.For<IDbContextTransaction>();
+        var database = Substitute.For<DatabaseFacade>(context);
+        database.BeginTransactionAsync(Arg.Any<CancellationToken>()).Returns(transaction);
+        context.Database.Returns(database);
+
+        // Act
+        var error = await Assert.ThrowsAsync<PasswordValidationException>(() => sut.ChangePasswordAsync(
+            new ChangePasswordRequest { CurrentPassword = Password, NewPassword = Password }));
+
+        // Assert
+        Assert.Equal("rejected-after-proof", Assert.Single(error.Errors));
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).DisposeAsync();
     }
 
     private static IdentityResult Failure(string code, string description) =>

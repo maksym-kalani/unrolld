@@ -57,17 +57,22 @@ public class RedactingConsoleFormatterTests
     }
 
     [Theory]
-    [InlineData("maria@example.com", "m***@example.com")]
-    [InlineData("m@example.com", "***@example.com")]
-    [InlineData("invalid-email-canary", "[REDACTED]")]
-    public void Write_OnEmailField_MasksLocalPartInMessageAndState(string email, string expected)
+    [InlineData("RecipientEmail", "maria@example.com", "m***@example.com")]
+    [InlineData("RecipientEmail", "m@example.com", "***@example.com")]
+    [InlineData("RecipientEmail", "invalid-email-canary", "[REDACTED]")]
+    [InlineData("RecipientEmailAddress", "e\u0301@example.com", "***@example.com")]
+    [InlineData("RecipientEmailAddress", "e\u0301va@example.com", "é***@example.com")]
+    [InlineData("RecipientEmailAddress", "x\u0301@example.com", "***@example.com")]
+    [InlineData("RecipientEmailAddress", "x\u0301yz@example.com", "x\u0301***@example.com")]
+    [InlineData("RecipientEmailAddress", "\"e\u0301\"@example.com", "***@example.com")]
+    public void Write_OnEmailField_MasksLocalPartInMessageAndState(string property, string email, string expected)
     {
         // Arrange
         var options = Substitute.For<IOptionsMonitor<RedactingConsoleFormatterOptions>>();
         options.CurrentValue.Returns(new RedactingConsoleFormatterOptions());
         var sut = new RedactingConsoleFormatter(options);
         var entry = new LogEntry<KeyValuePair<string, object?>[]>(LogLevel.Information, "Unrolld.Notifications", new EventId(1),
-            [new("RecipientEmail", email), new("{OriginalFormat}", "Sent to {RecipientEmail}")],
+            [new(property, email), new("{OriginalFormat}", "Sent to {" + property + "}")],
             null, (_, _) => $"Sent to {email}");
         using var writer = new StringWriter(CultureInfo.InvariantCulture);
 
@@ -79,7 +84,231 @@ public class RedactingConsoleFormatterTests
         Assert.DoesNotContain(email, output);
         using var json = JsonDocument.Parse(output);
         Assert.Equal($"Sent to {expected}", json.RootElement.GetProperty("Message").GetString());
-        Assert.Equal(expected, json.RootElement.GetProperty("State").GetProperty("RecipientEmail").GetString());
+        Assert.Equal(expected, json.RootElement.GetProperty("State").GetProperty(property).GetString());
     }
 
+    [Fact]
+    public void Write_OnUnstructuredState_UsesFormatterAndKeepsMetadata()
+    {
+        // Arrange
+        var options = Substitute.For<IOptionsMonitor<RedactingConsoleFormatterOptions>>();
+        options.CurrentValue.Returns(new RedactingConsoleFormatterOptions());
+        var sut = new RedactingConsoleFormatter(options);
+        var entry = new LogEntry<string>(LogLevel.Debug, "Unrolld.Plain", new EventId(7),
+            "plain state", null, (state, _) => "Rendered " + state);
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+
+        // Act
+        sut.Write(entry, null, writer);
+
+        // Assert
+        using var json = JsonDocument.Parse(writer.ToString());
+        var log = json.RootElement;
+        Assert.Equal("Rendered plain state", log.GetProperty("Message").GetString());
+        Assert.Equal("Debug", log.GetProperty("LogLevel").GetString());
+        Assert.Equal("Unrolld.Plain", log.GetProperty("Category").GetString());
+        Assert.Equal(7, log.GetProperty("EventId").GetInt32());
+        Assert.Equal(JsonValueKind.Null, log.GetProperty("State").ValueKind);
+        Assert.Equal(JsonValueKind.Null, log.GetProperty("Timestamp").ValueKind);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Write_OnNullMessage_WritesOnlyWhenExceptionExists(bool hasException)
+    {
+        // Arrange
+        var options = Substitute.For<IOptionsMonitor<RedactingConsoleFormatterOptions>>();
+        options.CurrentValue.Returns(new RedactingConsoleFormatterOptions { IncludeScopes = true });
+        var sut = new RedactingConsoleFormatter(options);
+        Action fail = () => throw new InvalidOperationException("diagnostic-canary");
+        var exception = hasException ? Assert.Throws<InvalidOperationException>(fail) : null;
+        var entry = new LogEntry<object?>(LogLevel.Error, "Unrolld.Empty", new EventId(1),
+            null, exception, (_, _) => null!);
+        var scopes = Substitute.For<IExternalScopeProvider>();
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+
+        // Act
+        sut.Write(entry, scopes, writer);
+
+        // Assert
+        if (hasException)
+        {
+            using var json = JsonDocument.Parse(writer.ToString());
+            Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("Message").ValueKind);
+            Assert.NotEmpty(exception!.StackTrace!);
+            Assert.Equal(exception.ToString(), json.RootElement.GetProperty("Exception").GetString());
+            Assert.Empty(json.RootElement.GetProperty("Scopes").EnumerateArray());
+        }
+        else
+        {
+            Assert.Equal(string.Empty, writer.ToString());
+            Assert.Empty(scopes.ReceivedCalls());
+        }
+    }
+
+    public static TheoryData<object?, string> StateValueCases => new()
+    {
+        { null, "null" },
+        { "visible", "\"visible\"" },
+        { true, "true" },
+        { ulong.MaxValue, "18446744073709551615" },
+        { 1.25m, "1.25" },
+        { 1.5d, "1.5" },
+        { 2.5f, "2.5" },
+        { double.NaN, "\"NaN\"" },
+        { float.PositiveInfinity, "\"Infinity\"" },
+        { new Version(1, 2), "\"1.2\"" },
+        { TimeSpan.FromMinutes(90), "\"01:30:00\"" }
+    };
+
+    [Theory]
+    [MemberData(nameof(StateValueCases))]
+    public void Write_OnSafeStructuredValue_PreservesSupportedTypesOrConvertsToText(object? value, string expectedJson)
+    {
+        // Arrange
+        var options = Substitute.For<IOptionsMonitor<RedactingConsoleFormatterOptions>>();
+        options.CurrentValue.Returns(new RedactingConsoleFormatterOptions());
+        var sut = new RedactingConsoleFormatter(options);
+        var entry = new LogEntry<KeyValuePair<string, object?>[]>(LogLevel.Information, "Unrolld.State", new EventId(1),
+            [new("Value", value), new("EmailAddress", 42)], null, (_, _) => "formatter output");
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+
+        // Act
+        sut.Write(entry, null, writer);
+
+        // Assert
+        using var json = JsonDocument.Parse(writer.ToString());
+        Assert.Equal("formatter output", json.RootElement.GetProperty("Message").GetString());
+        var state = json.RootElement.GetProperty("State");
+        Assert.Equal(expectedJson, state.GetProperty("Value").GetRawText());
+        Assert.Equal(42, state.GetProperty("EmailAddress").GetInt32());
+    }
+
+    [Fact]
+    public void Write_OnEmptyStructuredState_KeepsEmptyStateAndUsesFormatter()
+    {
+        // Arrange
+        var options = Substitute.For<IOptionsMonitor<RedactingConsoleFormatterOptions>>();
+        options.CurrentValue.Returns(new RedactingConsoleFormatterOptions());
+        var sut = new RedactingConsoleFormatter(options);
+        var entry = new LogEntry<KeyValuePair<string, object?>[]>(LogLevel.Information, "Unrolld.Empty", new EventId(1),
+            [], null, (_, _) => "empty state message");
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+
+        // Act
+        sut.Write(entry, null, writer);
+
+        // Assert
+        using var json = JsonDocument.Parse(writer.ToString());
+        Assert.Equal("empty state message", json.RootElement.GetProperty("Message").GetString());
+        Assert.Empty(json.RootElement.GetProperty("State").EnumerateObject());
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void Write_OnUnavailableOrDisabledScopes_DoesNotReadScopeProvider(bool includeScopes, bool provideScopes)
+    {
+        // Arrange
+        var options = Substitute.For<IOptionsMonitor<RedactingConsoleFormatterOptions>>();
+        options.CurrentValue.Returns(new RedactingConsoleFormatterOptions { IncludeScopes = includeScopes });
+        var sut = new RedactingConsoleFormatter(options);
+        var scopes = Substitute.For<IExternalScopeProvider>();
+        var entry = new LogEntry<string>(LogLevel.Information, "Unrolld.Scopes", new EventId(1),
+            "message", null, (state, _) => state);
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+
+        // Act
+        sut.Write(entry, provideScopes ? scopes : null, writer);
+
+        // Assert
+        using var json = JsonDocument.Parse(writer.ToString());
+        Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("Scopes").ValueKind);
+        Assert.Empty(scopes.ReceivedCalls());
+    }
+
+    [Fact]
+    public void Write_OnUnstructuredScopes_PreservesScopeTextAndNull()
+    {
+        // Arrange
+        var options = Substitute.For<IOptionsMonitor<RedactingConsoleFormatterOptions>>();
+        options.CurrentValue.Returns(new RedactingConsoleFormatterOptions { IncludeScopes = true });
+        var sut = new RedactingConsoleFormatter(options);
+        var scopes = Substitute.For<IExternalScopeProvider>();
+        scopes.When(provider => provider.ForEachScope(Arg.Any<Action<object?, List<object?>>>(), Arg.Any<List<object?>>()))
+            .Do(call =>
+            {
+                var append = call.Arg<Action<object?, List<object?>>>();
+                var output = call.Arg<List<object?>>();
+                append("visible scope", output);
+                append(null, output);
+            });
+        var entry = new LogEntry<string>(LogLevel.Information, "Unrolld.Scopes", new EventId(1),
+            "message", null, (state, _) => state);
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+
+        // Act
+        sut.Write(entry, scopes, writer);
+
+        // Assert
+        using var json = JsonDocument.Parse(writer.ToString());
+        var output = json.RootElement.GetProperty("Scopes");
+        Assert.Equal(2, output.GetArrayLength());
+        Assert.Equal("visible scope", output[0].GetString());
+        Assert.Equal(JsonValueKind.Null, output[1].ValueKind);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Write_OnTimestampFormat_UsesConfiguredClockAndFormat(bool useUtc)
+    {
+        // Arrange
+        var options = Substitute.For<IOptionsMonitor<RedactingConsoleFormatterOptions>>();
+        options.CurrentValue.Returns(new RedactingConsoleFormatterOptions { TimestampFormat = "O", UseUtcTimestamp = useUtc });
+        var sut = new RedactingConsoleFormatter(options);
+        var entry = new LogEntry<string>(LogLevel.Information, "Unrolld.Time", new EventId(1),
+            "message", null, (state, _) => state);
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+        var before = DateTimeOffset.UtcNow;
+
+        // Act
+        sut.Write(entry, null, writer);
+
+        // Assert
+        var after = DateTimeOffset.UtcNow;
+        using var json = JsonDocument.Parse(writer.ToString());
+        var timestamp = DateTimeOffset.ParseExact(json.RootElement.GetProperty("Timestamp").GetString()!,
+            "O", CultureInfo.InvariantCulture);
+        Assert.InRange(timestamp, before, after);
+        Assert.Equal(useUtc ? TimeSpan.Zero : TimeZoneInfo.Local.GetUtcOffset(timestamp), timestamp.Offset);
+    }
+
+    [Theory]
+    [InlineData(null, "[REDACTED]")]
+    [InlineData("Password {Password", "Password {Password")]
+    [InlineData("{Password} {Absent}", "[REDACTED] ")]
+    public void Write_OnMissingOrInvalidTemplate_UsesRedactionFallback(string? template, string expected)
+    {
+        // Arrange
+        var options = Substitute.For<IOptionsMonitor<RedactingConsoleFormatterOptions>>();
+        options.CurrentValue.Returns(new RedactingConsoleFormatterOptions());
+        var sut = new RedactingConsoleFormatter(options);
+        List<KeyValuePair<string, object?>> state = [new("Password", "secret-canary")];
+        if (template is not null)
+            state.Add(new("{OriginalFormat}", template));
+        var entry = new LogEntry<List<KeyValuePair<string, object?>>>(LogLevel.Warning, "Unrolld.Template", new EventId(1),
+            state, null, (_, _) => "secret-canary");
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+
+        // Act
+        sut.Write(entry, null, writer);
+
+        // Assert
+        using var json = JsonDocument.Parse(writer.ToString());
+        Assert.Equal(expected, json.RootElement.GetProperty("Message").GetString());
+        Assert.Equal("[REDACTED]", json.RootElement.GetProperty("State").GetProperty("Password").GetString());
+        Assert.DoesNotContain("secret-canary", writer.ToString());
+    }
 }

@@ -230,17 +230,16 @@ These facts describe source at the recorded revision. They do not override the t
 
 ### Existing test definitions and limits
 
-[AuthServiceTests](../../tests/Unrolld.Business.Tests/Services/AuthServiceTests.cs), lines 592–669, contains five assignment unit tests.
-They cover successful Identity calls, missing target, invalid role, existing role, and failed Identity addition.
-`AssignRoleAsync_OnSuccess_AddsRole` checks the Identity call, not persisted additive membership, audit, or real security-stamp behavior.
-The fixture substitutes Identity managers and uses EF InMemory with transaction warnings suppressed.
+[AuthServiceTests](../../tests/Unrolld.Business.Tests/Services/AuthServiceTests.cs) covers assignment validation, normalization rejection, missing accounts, and membership outcomes.
+It checks successful addition, existing membership without a write, and failed Identity addition with substitutes.
+[AssignmentTests](../../tests/Unrolld.IntegrationTests/Roles/AssignmentTests.cs) checks persisted membership, access, credential behavior, and a persistence failure.
 
 [UserRolesControllerTests](../../tests/Unrolld.Api.Tests/Controllers/UserRolesControllerTests.cs) checks new and existing membership results.
 It calls the action directly with a substituted service.
 It does not establish authorization, automatic model validation, middleware errors, or actual persistence.
-`LoginAsync_OnSuccess_ReturnsTokensWithCorrectClaims` checks substituted role issuance, not assignment followed by real login or refresh.
+The integration cases check assignment followed by real login or refresh and the behavior of existing JWTs.
 
-These definitions do not prove PostgreSQL races, transaction rollback, persisted audit, real Identity stamps, old JWT behavior, or complete HTTP enforcement.
+These definitions do not prove durable audit or every coordinated assignment race.
 The register records an earlier unit-test run. This revision reports no fresh test results.
 
 ## Open questions and risks

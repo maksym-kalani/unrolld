@@ -1,4 +1,12 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using NodaTime;
+using NSubstitute;
+using Unrolld.Business.Configuration;
+using Unrolld.Business.Helpers;
+using Unrolld.Business.Interfaces;
+using Unrolld.Business.Services;
 
 namespace Unrolld.Business.Tests;
 
@@ -51,22 +59,61 @@ public sealed class ServiceCollectionExtensionsTests
     }
 
     [Theory]
-    [InlineData("America/Toronto", 2025, 3, 9, 5, 23)]
-    [InlineData("America/Toronto", 2025, 11, 2, 4, 25)]
-    [InlineData("America/Sao_Paulo", 2018, 11, 4, 3, 23)]
-    public void ResolveInstanceTimeZone_OnTransitionDay_UsesLocalDayBoundaries(
-        string id, int year, int month, int day, int startHourUtc, int hoursInDay)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AddBusiness_OnDefaultsOrOverrides_RegistersContractsAndBindsConfiguration(bool overrides)
     {
         // Arrange
-        var date = new LocalDate(year, month, day);
+        var services = new ServiceCollection();
+        var clock = Substitute.For<TimeProvider>();
+        var fileSystem = Substitute.For<IFileSystem>();
+        if (overrides)
+        {
+            services.AddSingleton(clock);
+            services.AddSingleton(fileSystem);
+        }
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Jwt:Issuer"] = "issuer",
+            ["Jwt:AccessTokenExpirationMinutes"] = "3",
+            ["FileStorage:RootPath"] = "/configured/uploads",
+        }).Build();
 
         // Act
-        var zone = ServiceCollectionExtensions.ResolveInstanceTimeZone(id);
-        var start = zone.AtStartOfDay(date).ToInstant();
-        var end = zone.AtStartOfDay(date.PlusDays(1)).ToInstant();
+        var result = services.AddBusiness(configuration, "Asia/Tokyo");
 
         // Assert
-        Assert.Equal(Instant.FromUtc(year, month, day, startHourUtc, 0), start);
-        Assert.Equal(Duration.FromHours(hoursInDay), end - start);
+        Assert.Same(services, result);
+        using var provider = services.BuildServiceProvider();
+        Assert.Equal("Asia/Tokyo", provider.GetRequiredService<DateTimeZone>().Id);
+        Assert.Same(overrides ? clock : TimeProvider.System, provider.GetRequiredService<TimeProvider>());
+        var fileDescriptor = Assert.Single(services, item => item.ServiceType == typeof(IFileSystem));
+        Assert.Equal(ServiceLifetime.Singleton, fileDescriptor.Lifetime);
+        if (overrides)
+            Assert.Same(fileSystem, fileDescriptor.ImplementationInstance);
+        else
+            Assert.Equal(typeof(FileSystemHelper), fileDescriptor.ImplementationType);
+        var jwt = provider.GetRequiredService<IOptions<JwtSettings>>().Value;
+        Assert.Equal("issuer", jwt.Issuer);
+        Assert.Equal(3, jwt.AccessTokenExpirationMinutes);
+        Assert.Equal("/configured/uploads", provider.GetRequiredService<IOptions<StoredFileSettings>>().Value.RootPath);
+        Dictionary<Type, Type> contracts = new()
+        {
+            [typeof(IStoredFileService)] = typeof(StoredFileService),
+            [typeof(IGameService)] = typeof(GameService),
+            [typeof(ICampaignService)] = typeof(CampaignService),
+            [typeof(IReviewService)] = typeof(ReviewService),
+            [typeof(IAuthService)] = typeof(AuthService),
+            [typeof(IBansService)] = typeof(BansService),
+            [typeof(IUsersService)] = typeof(UsersService),
+            [typeof(INotificationsService)] = typeof(NotificationsService),
+            [typeof(IPasswordResetTokenSender)] = typeof(ConsolePasswordResetTokenSender),
+        };
+        foreach (var (contract, implementation) in contracts)
+        {
+            var descriptor = Assert.Single(services, item => item.ServiceType == contract);
+            Assert.Equal(implementation, descriptor.ImplementationType);
+            Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
+        }
     }
 }

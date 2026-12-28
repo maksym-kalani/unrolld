@@ -123,7 +123,8 @@ Use existing catalog and interleaved-write fixtures. Verify committed data with 
 | US-0013-AC-07 | Storage and mapping; Reads and filtering. | Verify `[]` on a system without tags and unchanged results without a tag filter. |
 | US-0013-AC-08 | Writes and concurrency; Reads and filtering. | Verify tag retention during deletion and restoration. Check recovery visibility, tag filter denial in recovery, and a tag write that races deletion. |
 
-Verify the migration against the preceding catalog schema with saved catalog data.
+Review the additive migration for data safety. Use the shared startup coverage under [SDD 0014](0014-integration-test-policy.md#migration-and-rollout).
+Keep tag retention and catalog-edit checks in the feature tests, without a historical catalog model.
 Verify the PostgreSQL query translation and that loading the two collections does not multiply their SQL rows.
 Run the required repository checks on the final candidate. Use isolated live HTTP checks to verify the approved scenarios against the finished build.
 

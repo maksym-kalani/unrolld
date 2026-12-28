@@ -287,14 +287,12 @@ Run the offset check with a non-UTC process time zone to detect incorrect relabe
 
 ### Existing verification evidence
 
-[BansServiceTests](../../tests/Unrolld.Business.Tests/Services/BansServiceTests.cs) contains current sequential ban, replacement, lift, active-filter, and pagination definitions.
-Examples include `BanUserAsync_WhenActiveBanExists_ClosesPriorBanAsSuperseded_InsertsNewRow` and `UnbanUserAsync_OnSuccess_SetsUnbannedAt_ClearsLockout_ResetsFailedCount`.
-Those definitions do not prove concurrent single-active-ban enforcement or independent-restriction preservation.
-[AuthServiceTests](../../tests/Unrolld.Business.Tests/Services/AuthServiceTests.cs) contains correct-password permanent/temporary feedback and wrong-password generic-failure definitions.
-Its expired-ban login definition substitutes successful Identity sign-in rather than exercising real lockout expiry.
+[BansServiceTests](../../tests/Unrolld.Business.Tests/Services/BansServiceTests.cs) checks validation order, missing targets, self-ban, past deadlines, and equal-rank denial.
+It uses substituted Identity services and a substituted context.
+[AuthServiceTests](../../tests/Unrolld.Business.Tests/Services/AuthServiceTests.cs) checks generic lockout feedback without password proof.
 [BansControllerTests](../../tests/Unrolld.Api.Tests/Controllers/BansControllerTests.cs) calls actions directly and checks forwarding and results.
-Service tests use EF InMemory, substituted Identity services, and ignored transaction warnings.
-They do not prove PostgreSQL rollback, constraints, real stamp persistence, HTTP authentication, or limiter enforcement.
+[Moderation integration tests](../../tests/Unrolld.IntegrationTests/Moderation/) check restrictions, replacement, history, rollback, persisted credentials, and expiry.
+These cases do not prove every coordinated-write or independent-restriction requirement.
 Verify unchanged participant IDs in storage and responses. Check matching history and totals after deletion.
 
 ## Open questions and risks

@@ -5,6 +5,7 @@
 - Approved visible account ID revision: Draft Git blob `9cb7f22525d0afc76fc7caed5aa9f890c554568c`, approved by the user.
 - Approved internal account ID revision: Draft Git blob `8579da7b7708f81564ed608bd1f3dd6b69d9ca5c`, approved by the user.
 - Baseline Git blob: `4da0ea504b63dcbf087c6a527bf92916ff544a3f`.
+- Current test-policy amendment: The user authorized test-value cleanup and feature-first integration test ownership. Historical approvals remain unchanged.
 - PRD: Not applicable. Shared technical policy.
 - PRD source revision: Not applicable.
 - Codebase inspected at: `22e0814` (baseline), `a5ae178` (internal account IDs).
@@ -46,9 +47,21 @@ Use isolated signing material and DataProtection keys. Do not change process-wid
 
 Use xUnit `Assert.*`, typed requests, and `Method_OnCondition_DoesThat` names.
 Mark Arrange, Act, and Assert stages with matching comments.
-Group tests by feature. Keep reusable setup, lifecycle, and helper files in the `Unrolld.IntegrationTests` project root.
-Keep only test files in `Infrastructure`.
-Fixture controls may inspect host configuration, database lifecycle, and resource permissions directly.
+Group integration test folders and namespaces by feature: `Auth`, `Users`, `Roles`, `Moderation`, `Games`, `Reviews`, `StoredFiles`, `Notifications`, and `Campaigns`.
+Use `Common` for cross-feature boundary checks and `Infrastructure` for shared runtime checks.
+Keep reusable setup, lifecycle, and helper files in the `Unrolld.IntegrationTests` project root.
+Keep feature assertions with their owner, including startup, restart, logging, and expiry checks.
+Unit tests retain source-folder alignment under SDD 0013.
+Fixture controls may inspect lifecycle, isolation, and resource safety directly. Do not test fixture bookkeeping alone.
+
+### Test value and review
+
+- Identify the application contract and concrete failure that each case detects.
+- Choose the smallest boundary that detects that failure. Parameterize equivalent inputs.
+- Keep HTTP, provider, persistence, atomicity, race, expiry, privacy, and cleanup checks when those boundaries matter.
+- Do not repeat unit assertions without a distinct integration boundary.
+- Reject fixed schema inventories, fixture self-observation, and duplicate empty-table checks.
+- Remove unused helpers, historical contexts, and test data after case removal. Update affected coverage links.
 
 ### Cleanup
 
@@ -72,6 +85,14 @@ Do not use `EnsureCreated`, InMemory, SQLite, or a separate test schema.
 Each clone retains the schema, seed data, and migration history. API startup still runs `ApplyMigrations`.
 Administrative SQL is limited to cluster and database lifecycle operations. Application data uses EF Core or Identity.
 
+The shared template executes the production migration chain on every run.
+Keep one empty-database API startup smoke test. Check completed migrations and the seed contract without fixed migration counts, IDs, or order.
+Keep seed and credential survival checks across host restart with their feature owner.
+Do not add an automated test for each migration or copy historical models for routine schema changes.
+Review generated migration operations for data safety. Do not treat schema rollback as an application rollback contract.
+Add a compact feature-owned transformation test only when an explicit requirement needs a distinct data-transformation or safety guarantee.
+Name that guarantee and explain why current-schema behavior and shared startup coverage cannot detect its failure.
+
 ## Requirements coverage and verification
 
 The suite tests implemented behavior without changing production contracts.
@@ -83,7 +104,12 @@ The suite tests implemented behavior without changing production contracts.
 | CRUD, access, matching, ordering, pagination, and overlapping catalog writes. | [Game systems](../../tests/Unrolld.IntegrationTests/Games/). |
 | Staff queries and implemented administrative deletion. | [Users](../../tests/Unrolld.IntegrationTests/Users/). |
 | Ban, lift, history, rollback, and expiry. | [Moderation](../../tests/Unrolld.IntegrationTests/Moderation/). |
-| HTTP errors, logging, throttling, migration startup, restart, and fixture isolation. | [Infrastructure](../../tests/Unrolld.IntegrationTests/Infrastructure/). |
+| Review access, attribution, replacement, and overlapping writes. | [Reviews](../../tests/Unrolld.IntegrationTests/Reviews/). |
+| Uploads, downloads, file access, storage startup, and byte cleanup. | [Stored files](../../tests/Unrolld.IntegrationTests/StoredFiles/). |
+| Recipient isolation, seen status, and scheduled cleanup. | [Notifications](../../tests/Unrolld.IntegrationTests/Notifications/). |
+| Campaign creation, discovery, history, and deletion coordination. | [Campaigns](../../tests/Unrolld.IntegrationTests/Campaigns/). |
+| Shared list validation before reads. | [Common](../../tests/Unrolld.IntegrationTests/Common/). |
+| HTTP errors, console formatting, migration startup, and fixture safety. | [Infrastructure](../../tests/Unrolld.IntegrationTests/Infrastructure/). |
 
 The tables below define the full target. They are not a claim that every contract is implemented or covered.
 Missing product behavior is not represented by skipped tests or passing assertions for the conflicting behavior.
@@ -247,7 +273,9 @@ Source: [SDD 0010](0010-api-infrastructure.md#requirements-coverage-and-verifica
 - Check the eleventh request per IP in a window returns 429 without a queue. Check trusted forwarding, untrusted header rejection, and independent client IP partitions.
 - Check HTTPS and protected signing material in an isolated, single-instance host. Check reset-token validity across restart with persistent DataProtection keys.
 - Check rejected credential lifetimes and signing keys, including byte and multibyte boundaries, missing keys, and the development marker. Length does not establish entropy.
-- Check startup migrations and unchanged seeding on isolated fresh and upgraded databases and across restarts. The first production password change remains an operational step.
+- Check empty-database API startup and completed migrations through the shared smoke test. Check unchanged seeds across restart in `Auth`.
+- Use the shared migrated template for current-schema feature checks. Do not maintain historical migration frontiers.
+- The first production password change remains an operational step.
 - Wait for TECH-12 and separate test authorization. Then check the SMTP adapter with a controlled transport or isolated test SMTP endpoint.
 - Distinguish source configuration from actual runtime enforcement. Report blocked cases, source observations, results, and unverified deployment requirements separately.
 

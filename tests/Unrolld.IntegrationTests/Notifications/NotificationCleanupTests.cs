@@ -4,8 +4,6 @@ using System.Net.Http.Json;
 using System.Threading.Channels;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Unrolld.Business.Models.Common;
@@ -24,15 +22,6 @@ public sealed class NotificationCleanupTests : IntegrationTestBase
     protected override void ConfigureEnvironment()
     {
         Environment.EmptyDatabase = true;
-        Environment.PrepareDatabase = async db =>
-        {
-            await db.GetService<IMigrator>().MigrateAsync("20261225153907_RenameGameSystemsToGames");
-            var pending = (await db.Database.GetPendingMigrationsAsync()).ToArray();
-            Assert.Equal(3, pending.Length);
-            Assert.EndsWith("_AddNotifications", pending[0], StringComparison.Ordinal);
-            Assert.EndsWith("_AddUserFollows", pending[1], StringComparison.Ordinal);
-            Assert.EndsWith("_AddCampaigns", pending[2], StringComparison.Ordinal);
-        };
         Environment.ConfigureServices = services => services.AddSingleton<TimeProvider>(_clock);
         Environment.Interceptors.Add(_probe);
     }

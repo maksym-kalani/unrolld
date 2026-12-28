@@ -63,7 +63,9 @@ Previously removed rows remain absent. Review any rollback that removes `deleted
 | US-0009-AC-05 | Reads and writes. | Check ordinary lookup and edit after deletion. Race an edit that loaded an active row against deletion and verify that the stale edit does not save. |
 | US-0009-AC-06 | Reads. | Verify that normal list items and totals exclude deleted rows and that an authorized recovery query disables only the soft-delete filter. |
 
-Also verify that the migration leaves existing game systems active and does not change account deletion.
+Review the migration's nullable column and unchanged account mapping.
+Use the shared startup coverage in [SDD 0014](0014-integration-test-policy.md#migration-and-rollout).
+Use feature tests for active records, retained rows, and account deletion. Do not copy an older model for this column.
 
 ## Open questions and risks
 

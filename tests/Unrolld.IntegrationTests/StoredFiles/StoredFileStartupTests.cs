@@ -3,7 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Xunit;
 
-namespace Unrolld.IntegrationTests.Infrastructure;
+namespace Unrolld.IntegrationTests.StoredFiles;
 
 public sealed class StoredFileStartupTests : IntegrationTestBase
 {

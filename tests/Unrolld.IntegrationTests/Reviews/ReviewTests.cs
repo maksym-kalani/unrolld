@@ -3,55 +3,17 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Game;
 using Unrolld.Business.Models.Review;
-using Unrolld.Data;
 using Unrolld.Data.Configurations;
 using Unrolld.Data.Entities;
 using Xunit;
-using Xunit.Abstractions;
 
-namespace Unrolld.IntegrationTests.Games;
+namespace Unrolld.IntegrationTests.Reviews;
 
-public sealed class ReviewTests(ITestOutputHelper output) : IntegrationTestBase
+public sealed class ReviewTests : IntegrationTestBase
 {
-    [Fact]
-    public void Model_OnFreshInitialization_KeepsRequiredReviewParentWithoutFilterWarning()
-    {
-        // Arrange
-        using var provider = new ServiceCollection().AddEntityFrameworkNpgsql().BuildServiceProvider();
-        List<string> warnings = [];
-        using var sut = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql(Environment.Settings["ConnectionStrings:DefaultConnection"])
-            .UseInternalServiceProvider(provider)
-            .LogTo(message =>
-            {
-                output.WriteLine(message);
-                warnings.Add(message);
-            }, [CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning])
-            .Options);
-
-        // Act
-        var model = sut.Model;
-
-        // Assert
-        Assert.Empty(warnings);
-        var review = model.FindEntityType(typeof(Review));
-        Assert.NotNull(review);
-        var navigation = review.FindNavigation(nameof(Review.Game));
-        Assert.NotNull(navigation);
-        Assert.True(navigation.ForeignKey.IsRequired);
-        Assert.Equal(DeleteBehavior.Restrict, navigation.ForeignKey.DeleteBehavior);
-        var property = Assert.Single(navigation.ForeignKey.Properties);
-        Assert.Equal(nameof(Review.GameId), property.Name);
-        Assert.Equal(typeof(Guid), property.ClrType);
-        Assert.False(property.IsNullable);
-        Assert.Null(review.FindProperty("DeletedAt"));
-    }
-
     [Theory]
     [InlineData("User")]
     [InlineData("Moderator")]

@@ -168,8 +168,10 @@ Keep unit tests with their source file. Use HTTP for integration application act
 | US-0012-AC-07 | Reads and deletion visibility. | Check exact public fields and text in writes, detail, normal pages, and rating-sorted pages with several systems. |
 | US-0012-AC-08 | Contracts and access control. | Keep the caller-role checks. Verify denied writes and recovery reads do not change or disclose data. |
 | US-0012-AC-09 | Reads and deletion visibility. | Delete, inspect permitted recovery states, and restore. Compare retained rows. Race a link-only update against deletion after lookup. |
-| US-0012-AC-10 | Migration and rollout. | Upgrade the exact preceding stored-file schema with existing catalog, file, review, and deletion data. Check preservation, empty links, and migration history. |
+| US-0012-AC-10 | Migration and rollout. | Review additive operations and the description limit for data safety. Use shared startup coverage. Keep current-schema checks for catalog, file, review, and deletion behavior. |
 
+Use the shared migration coverage in [SDD 0014](0014-integration-test-policy.md#migration-and-rollout).
+Do not maintain historical catalog and review models for this additive table.
 Verify the EF Core query translation, page totals, rating order, and included children with PostgreSQL.
 Verify field attributes and single-entity mapping without a database.
 Verify direct service validation with mocks, including rejection before database or save access.

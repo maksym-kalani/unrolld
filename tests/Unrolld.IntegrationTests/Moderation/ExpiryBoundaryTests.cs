@@ -7,7 +7,7 @@ using Unrolld.Business.Models.Users;
 using Unrolld.Data.Entities;
 using Xunit;
 
-namespace Unrolld.IntegrationTests.Infrastructure;
+namespace Unrolld.IntegrationTests.Moderation;
 
 public sealed class ExpiryBoundaryTests : IntegrationTestBase
 {

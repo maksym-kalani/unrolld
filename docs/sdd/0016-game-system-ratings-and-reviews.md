@@ -200,7 +200,9 @@ Check committed state with a fresh context after successful and denied writes.
 | US-0008-AC-13 | List query. | Check both directions for both fields, equal keys across pages, invalid sorts, and the default with no field. |
 
 Use the gates in [ConcurrentCatalogTests](../../tests/Unrolld.IntegrationTests/Games/ConcurrentCatalogTests.cs) to control overlapping requests.
-Check the migration from the preceding schema. Verify that the parent check never overwrites a concurrent catalog edit.
+Use the shared migrated template and startup smoke under [SDD 0014](0014-integration-test-policy.md#migration-and-rollout).
+Keep review cases in [Reviews](../../tests/Unrolld.IntegrationTests/Reviews/), separate from catalog tests.
+Verify that the parent check never overwrites a concurrent catalog edit.
 
 ## Open questions and risks
 
@@ -215,4 +217,4 @@ Check the migration from the preceding schema. Verify that the parent check neve
 2. Add the entity, EF configuration, context set, and migration.
 3. Add DTOs, validation, mapper, sort map, service, and scoped registration.
 4. Add the controller, policies, duplicate error mapping, and response contracts.
-5. Add unit and PostgreSQL integration checks, including migration, race, and rollback cases.
+5. Add unit and PostgreSQL integration checks for distinct validation, mapping, access, race, and rollback failures. Reuse shared migration coverage.

@@ -206,7 +206,10 @@ A reverse migration can recreate the column but cannot recover discarded values.
 
 Do not apply the replacement to a database that already records the superseded migration.
 Such a database needs a separate upgrade plan or an explicitly authorized local reset. Do not change shared data as part of this redesign.
-Verify the new migration on a disposable database at the previous released schema. Use `dotnet tool restore` for the local EF CLI.
+Review the generated operations for the discarded cover field and new file relationships.
+Use the shared migrated template and empty-database startup smoke under [SDD 0014](0014-integration-test-policy.md#migration-and-rollout).
+Do not maintain a historical cover-reference model or repeat empty-table checks.
+Use `dotnet tool restore` for the local EF CLI.
 
 Keep `FileStorage__RootPath` for local development, CI, integration fixtures, and deployments. Reuse the local `devenv` upload directory.
 Mount the same volume before each API start. Check permissions and free space for both file storage and multipart buffering.
@@ -229,7 +232,7 @@ Verify the final build on a live API. Results from the parent-scoped implementat
 | US-0011-AC-09 | [Download authorization](#download-authorization). | Soft-delete and restore a system. Check that reads and writes are unavailable while deleted and that restored IDs work. |
 | US-0011-AC-10 | [Storage and writes](#storage-and-writes). | Race account deletion with picture replacement. Check that the slot and picture are gone and that catalog uploads keep their attribution. |
 | US-0011-AC-11 | [Discovery responses](#discovery-responses). | Use a disposable policy fixture. Check that staff see the current uploader, can remove the PDF, and can apply an existing permitted ban. |
-| US-0011-AC-12–13 | [Migration and rollout](#migration-and-rollout). | Migrate a disposable database with a saved cover value. Check that the old field is absent and that catalog edits leave file IDs and bytes unchanged. |
+| US-0011-AC-12–13 | [Migration and rollout](#migration-and-rollout). | Review removal of the old field without backfill. Use shared startup coverage. Check that catalog edits leave current file IDs and bytes unchanged. |
 | US-0011-AC-14 | [Context and constraints](#context-and-constraints). | Deferred to the campaign and one-shot designs. |
 | US-0011-AC-15 | [Discovery responses](#discovery-responses). | Check ordinary discovery with and without a picture. Check that staff discovery omits the field. |
 | US-0011-AC-16–17 | [Discovery responses](#discovery-responses). | Check picture IDs in list and detail. Check that only detail has PDF metadata and that only staff see the current uploader ID. |
@@ -241,7 +244,8 @@ Verify the persisted outcome through a fresh context and retain both blobs when 
 Check that failed removals preserve metadata and bytes. Check that confirmed rollback removes the new blob.
 Use a file system substitute to check that a delete failure does not escape file cleanup.
 Check startup with an invalid storage root and check that Debug logs omit upload and download bodies.
-Run catalog, account, moderation, migration, and API infrastructure regressions.
+Keep file scenarios in [StoredFiles](../../tests/Unrolld.IntegrationTests/StoredFiles/), including storage startup and binary-safe logging.
+Run applicable catalog, account, moderation, shared startup, and API infrastructure regressions.
 
 ## Open questions and risks
 
