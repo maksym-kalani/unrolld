@@ -1,0 +1,17 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Unrolld.Data.Entities;
+
+namespace Unrolld.Data.Configurations;
+
+public sealed class CampaignParticipationPeriodConfiguration : IEntityTypeConfiguration<CampaignParticipationPeriod>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<CampaignParticipationPeriod> builder)
+    {
+        builder.HasOne<CampaignParticipant>().WithMany(participant => participant.Periods)
+            .HasForeignKey(period => period.ParticipantId);
+        builder.HasIndex(period => period.ParticipantId, "IX_CampaignParticipationPeriods_Open")
+            .HasFilter("\"EndedAt\" IS NULL").IsUnique();
+    }
+}
