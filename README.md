@@ -20,6 +20,9 @@ devenv up
 
 This starts PostgreSQL. Run it in a separate terminal (or use `-d` for detached mode).
 
+The local database name is `unrolld`. An existing local `app` database is not renamed automatically.
+Back up data before you explicitly rename the database to `unrolld` or recreate it. Recreation deletes existing data.
+
 ### 2. Enter the dev shell
 
 In another terminal:
@@ -62,7 +65,7 @@ The API applies migrations at startup. Use the artwork upload route for new cove
 
 | Variable | Description | Example |
 |----------|-------------|---------|
-| `ConnectionStrings__DefaultConnection` | PostgreSQL connection string | `Host=db;Port=5432;Database=app;Username=api;Password=secret` |
+| `ConnectionStrings__DefaultConnection` | PostgreSQL connection string | `Host=db;Port=5432;Database=unrolld;Username=api;Password=secret` |
 | `Jwt__Key` | JWT signing key (min 32 bytes, must not contain "dev-key") | |
 | `FileStorage__RootPath` | Required absolute path to a private, writable, persistent directory outside the web root. | `/var/lib/unrolld/files` |
 | `TZ` | IANA calendar time zone. Default: process time zone. | `Europe/Paris` |
