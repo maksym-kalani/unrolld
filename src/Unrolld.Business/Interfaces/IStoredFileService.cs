@@ -21,11 +21,11 @@ public interface IStoredFileService
     /// <param name="fileId">The stored file ID.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The type, optional PDF name, and open stream, or null.</returns>
-    Task<(string MediaType, string? DownloadName, Stream Content)?> OpenAsync(Guid fileId,
+    Task<(string MediaType, string? DownloadName, Stream Content)?> OpenAsync(long fileId,
         CancellationToken ct = default);
 
     /// <summary>Attempts to delete file bytes after their reference is removed.</summary>
     /// <param name="blobKey">The storage key.</param>
     /// <param name="fileId">The file ID, if a row had been assigned.</param>
-    void CleanUpBlob(Guid blobKey, Guid? fileId);
+    void CleanUpBlob(Guid blobKey, long? fileId);
 }

@@ -2,8 +2,8 @@ namespace Unrolld.Data.Entities;
 
 public sealed class CampaignParticipant
 {
-    public Guid Id { get; init; }
-    public Guid CampaignId { get; init; }
-    public string UserId { get; init; } = default!;
+    public long Id { get; init; }
+    public long CampaignId { get; init; }
+    public long UserId { get; init; }
     public ICollection<CampaignParticipationPeriod> Periods { get; } = [];
 }

@@ -2,7 +2,7 @@ namespace Unrolld.Data.Entities;
 
 public class RefreshToken
 {
-    public Guid Id { get; set; }
+    public long Id { get; set; }
     public string Token { get; set; } = string.Empty;
     public DateTime ExpiresAt { get; set; }
     public DateTime CreatedAt { get; set; }
@@ -12,6 +12,6 @@ public class RefreshToken
     public bool IsRevoked => RevokedAt is not null;
     public bool IsActive => !IsExpired && !IsRevoked;
 
-    public string UserId { get; set; } = string.Empty;
+    public long UserId { get; set; }
     public User User { get; set; } = null!;
 }

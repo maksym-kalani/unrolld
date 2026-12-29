@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Linq.Expressions;
 using System.Security.Claims;
@@ -26,7 +27,7 @@ public sealed class AuthServiceTests
     private const string UserName = "member";
     private const string Email = "member@example.com";
     private const string Password = "Valid123!";
-    private const string UserId = "user-1";
+    private const long UserId = 21L;
 
     private readonly UserManager<User> userManager = Substitute.For<UserManager<User>>(
         Substitute.For<IUserStore<User>>(), null, null, null, null, null, null, null, null);
@@ -230,7 +231,7 @@ public sealed class AuthServiceTests
     public async Task RevokeRefreshTokenAsync_OnInvalidUserId_RejectsBeforeStorage()
     {
         // Arrange
-        var request = new RefreshTokenRequest { RefreshToken = "valid-token", UserId = "canary\0" };
+        var request = new RefreshTokenRequest { RefreshToken = "valid-token", UserId = -1L };
 
         // Act
         var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.RevokeRefreshTokenAsync(request));
@@ -244,7 +245,7 @@ public sealed class AuthServiceTests
     {
         // Arrange
         var user = new User { Id = UserId };
-        userManager.FindByIdAsync(UserId).Returns(user);
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
         userManager.IsInRoleAsync(user, AppRoles.Moderator).Returns(false);
         userManager.AddToRoleAsync(user, AppRoles.Moderator).Returns(IdentityResult.Success);
         var request = new AssignRoleRequest { UserId = UserId, Role = AppRoles.Moderator };
@@ -292,7 +293,7 @@ public sealed class AuthServiceTests
     public async Task AssignRoleAsync_OnMissingAccount_ReturnsNotFound()
     {
         // Arrange
-        userManager.FindByIdAsync(UserId).Returns((User?)null);
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns((User?)null);
         var request = new AssignRoleRequest { UserId = UserId, Role = AppRoles.User };
 
         // Act & Assert
@@ -304,7 +305,7 @@ public sealed class AuthServiceTests
     {
         // Arrange
         var user = new User { Id = UserId };
-        userManager.FindByIdAsync(UserId).Returns(user);
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
         userManager.IsInRoleAsync(user, AppRoles.User).Returns(true);
         var request = new AssignRoleRequest { UserId = UserId, Role = AppRoles.User };
 
@@ -321,7 +322,7 @@ public sealed class AuthServiceTests
     {
         // Arrange
         var user = new User { Id = UserId };
-        userManager.FindByIdAsync(UserId).Returns(user);
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
         userManager.AddToRoleAsync(user, AppRoles.Admin).Returns(Failure("InvalidRole", "Role store error"));
         var request = new AssignRoleRequest { UserId = UserId, Role = AppRoles.Admin };
 
@@ -333,9 +334,9 @@ public sealed class AuthServiceTests
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("invalid\0id")]
-    public async Task AssignRoleAsync_OnInvalidAccountId_RejectsBeforeIdentity(string userId)
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    public async Task AssignRoleAsync_OnInvalidAccountId_RejectsBeforeIdentity(long userId)
     {
         // Arrange
         var request = new AssignRoleRequest { UserId = userId, Role = AppRoles.User };
@@ -472,11 +473,11 @@ public sealed class AuthServiceTests
     [Theory]
     [InlineData(null)]
     [InlineData(UserId)]
-    public async Task ChangePasswordAsync_OnMissingIdentity_ReturnsAuthenticationError(string? id)
+    public async Task ChangePasswordAsync_OnMissingIdentity_ReturnsAuthenticationError(long? id)
     {
         // Arrange
         authContext.UserId.Returns(id);
-        userManager.FindByIdAsync(UserId).Returns((User?)null);
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns((User?)null);
         var request = new ChangePasswordRequest { CurrentPassword = Password, NewPassword = "NewPass1!" };
 
         // Act & Assert
@@ -491,7 +492,7 @@ public sealed class AuthServiceTests
         // Arrange
         var user = new User { Id = UserId };
         authContext.UserId.Returns(UserId);
-        userManager.FindByIdAsync(UserId).Returns(user);
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
         signInManager.CheckPasswordSignInAsync(user, Password, true).Returns(lockedOut ? SignInResult.LockedOut : SignInResult.Failed);
         var request = new ChangePasswordRequest { CurrentPassword = Password, NewPassword = "NewPass1!" };
 
@@ -513,7 +514,7 @@ public sealed class AuthServiceTests
         validator.ValidateAsync(userManager, user, request.NewPassword).Returns(Failure("PasswordBlocked", "Not allowed"));
         userManager.PasswordValidators.Add(validator);
         authContext.UserId.Returns(UserId);
-        userManager.FindByIdAsync(UserId).Returns(user);
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
 
         // Act
         var error = await Assert.ThrowsAsync<PasswordValidationException>(() => sut.ChangePasswordAsync(request));
@@ -593,8 +594,8 @@ public sealed class AuthServiceTests
     {
         // Arrange
         var user = new User { Id = UserId, UserName = UserName, Email = Email, SecurityStamp = "stamp" };
-        var old = new RefreshToken { Id = Guid.NewGuid(), UserId = UserId, User = user, ExpiresAt = DateTime.UtcNow.AddDays(1) };
-        var stale = new RefreshToken { Id = Guid.NewGuid(), UserId = UserId, ExpiresAt = DateTime.UtcNow.AddDays(-1) };
+        var old = new RefreshToken { Id = 146L, UserId = UserId, User = user, ExpiresAt = DateTime.UtcNow.AddDays(1) };
+        var stale = new RefreshToken { Id = 147L, UserId = UserId, ExpiresAt = DateTime.UtcNow.AddDays(-1) };
         var tokens = new MockQuery<RefreshToken>(stale);
         context.Set<RefreshToken>().Returns(tokens.Rows);
         tokens.Provider.ExecuteAsync<Task<RefreshToken?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<RefreshToken?>(old));
@@ -630,12 +631,12 @@ public sealed class AuthServiceTests
     {
         // Arrange
         authContext.UserId.Returns(UserId);
-        userManager.FindByIdAsync(UserId).Returns(new User { Id = UserId });
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(new User { Id = UserId });
         var tokens = new MockQuery<RefreshToken>();
         context.Set<RefreshToken>().Returns(tokens.Rows);
         RefreshToken? selected = new RefreshToken
         {
-            UserId = category == "foreign" ? "other" : UserId,
+            UserId = category == "foreign" ? 13L : UserId,
             ExpiresAt = category == "expired" ? DateTime.UtcNow.AddDays(-1) : DateTime.UtcNow.AddDays(1),
             RevokedAt = category == "revoked" ? DateTime.UnixEpoch : null,
         };
@@ -667,7 +668,7 @@ public sealed class AuthServiceTests
         // Arrange
         var user = new User { Id = UserId };
         authContext.UserId.Returns(UserId);
-        userManager.FindByIdAsync(UserId).Returns(user);
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
         userManager.FindByEmailAsync(Email).Returns(user);
         signInManager.CheckPasswordSignInAsync(user, Password, true).Returns(SignInResult.Success);
         userManager.ChangePasswordAsync(user, Password, Password).Returns(IdentityResult.Success);
@@ -725,11 +726,11 @@ public sealed class AuthServiceTests
         await userManager.Received(1).AddToRoleAsync(created, AppRoles.User);
         Assert.NotNull(stored);
         Assert.Equal(UserId, stored.UserId);
-        Assert.NotEqual(Guid.Empty, stored.Id);
+        Assert.Equal(0L, stored.Id);
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(response.RefreshToken))), stored.Token);
         Assert.InRange(stored.ExpiresAt, before.AddDays(settings.RefreshTokenExpirationDays), DateTime.UtcNow.AddDays(settings.RefreshTokenExpirationDays));
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(response.AccessToken);
-        Assert.Equal(UserId, jwt.Subject);
+        Assert.Equal(UserId.ToString(CultureInfo.InvariantCulture), jwt.Subject);
         Assert.Equal(AppRoles.User, Assert.Single(jwt.Claims, claim => claim.Type == ClaimTypes.Role).Value);
         Assert.InRange(response.ExpiresAt, before.AddMinutes(settings.AccessTokenExpirationMinutes), DateTime.UtcNow.AddMinutes(settings.AccessTokenExpirationMinutes));
         await context.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
@@ -755,7 +756,7 @@ public sealed class AuthServiceTests
 
         // Assert
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(response.AccessToken);
-        Assert.Equal(UserId, jwt.Subject);
+        Assert.Equal(UserId.ToString(CultureInfo.InvariantCulture), jwt.Subject);
         Assert.Equal(Email, Assert.Single(jwt.Claims, claim => claim.Type == JwtRegisteredClaimNames.Email).Value);
         Assert.Equal(UserName, Assert.Single(jwt.Claims, claim => claim.Type == StringConstants.UserNameClaim).Value);
         Assert.Equal(stamp ?? string.Empty, Assert.Single(jwt.Claims, claim => claim.Type == StringConstants.SecurityStampClaim).Value);
@@ -830,7 +831,7 @@ public sealed class AuthServiceTests
         // Arrange
         var user = new User { Id = UserId };
         authContext.UserId.Returns(UserId);
-        userManager.FindByIdAsync(UserId).Returns(user);
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
         var first = Substitute.For<IPasswordValidator<User>>();
         var second = Substitute.For<IPasswordValidator<User>>();
         first.ValidateAsync(userManager, user, Password).Returns(firstPasses ? IdentityResult.Success : Failure("PasswordFirst", "first"));
@@ -856,7 +857,7 @@ public sealed class AuthServiceTests
         // Arrange
         var user = new User { Id = UserId };
         authContext.UserId.Returns(UserId);
-        userManager.FindByIdAsync(UserId).Returns(user);
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
         var validator = Substitute.For<IPasswordValidator<User>>();
         validator.ValidateAsync(userManager, user, Password).Returns(IdentityResult.Success);
         userManager.PasswordValidators.Add(validator);
@@ -877,7 +878,7 @@ public sealed class AuthServiceTests
         // Arrange
         var user = new User { Id = UserId };
         authContext.UserId.Returns(UserId);
-        userManager.FindByIdAsync(UserId).Returns(user);
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
         signInManager.CheckPasswordSignInAsync(user, Password, true).Returns(SignInResult.Success);
         userManager.ChangePasswordAsync(user, Password, Password).Returns(Failure("PasswordRejected", "rejected-after-proof"));
         var transaction = Substitute.For<IDbContextTransaction>();

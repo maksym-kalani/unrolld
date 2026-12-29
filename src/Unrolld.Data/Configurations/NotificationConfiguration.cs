@@ -9,6 +9,7 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<Notification> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.Property(notification => notification.Title).HasMaxLength(Notification.TitleMaxLength);
         builder.Property(notification => notification.Description).HasMaxLength(Notification.DescriptionMaxLength);
         builder.Property(notification => notification.Kind).HasConversion<string>().HasMaxLength(Notification.KindMaxLength);

@@ -10,6 +10,7 @@ public sealed class GameTagConfiguration : IEntityTypeConfiguration<GameTag>
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<GameTag> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.HasKey(tag => tag.Id);
         builder.Property(tag => tag.Value).HasMaxLength(64).UseCollation("C").IsRequired();
         builder.HasIndex(tag => new { tag.GameId, tag.Value }).IsUnique();

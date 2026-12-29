@@ -147,7 +147,7 @@ public sealed class ConcurrentCatalogTests : IntegrationTestBase
         Assert.Equal(original.Id, Assert.Single(first.Items).Id);
         await using (var arrange = Environment.CreateDbContext())
         {
-            arrange.Games.Add(new Game { Id = Guid.NewGuid(), Name = "a-before-original", CreatedAt = DateTime.UtcNow });
+            arrange.Games.Add(new Game { Name = "a-before-original", CreatedAt = DateTime.UtcNow });
             await arrange.SaveChangesAsync();
         }
 
@@ -165,7 +165,7 @@ public sealed class ConcurrentCatalogTests : IntegrationTestBase
     private async Task<Game> SeedAsync()
     {
         await using var db = Environment.CreateDbContext();
-        db.Games.Add(new Game { Id = Guid.NewGuid(), Name = "original", CreatedAt = DateTime.UtcNow });
+        db.Games.Add(new Game { Name = "original", CreatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
         return await db.Games.AsNoTracking().SingleAsync();
     }

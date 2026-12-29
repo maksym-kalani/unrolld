@@ -7,7 +7,8 @@ namespace Unrolld.Business.Models.Review;
 public class CreateReviewRequest
 {
     [Required]
-    public Guid? GameId { get; set; }
+    [Range(1, long.MaxValue)]
+    public long? GameId { get; set; }
 
     [Range(1, 5)]
     [JsonNumberHandling(JsonNumberHandling.Strict)]

@@ -28,7 +28,7 @@ public class GamesControllerTests
         var request = new GameQueryRequest { Page = 2, PageSize = 10, Name = "d" };
         var expected = new PagedResponse<GameResponse>
         {
-            Items = [new() { Id = Guid.NewGuid(), Name = "D&D 5e" }],
+            Items = [new() { Id = 220L, Name = "D&D 5e" }],
             Page = 2,
             PageSize = 10,
             TotalCount = 11,
@@ -47,7 +47,7 @@ public class GamesControllerTests
     public async Task GetById_OnFound_ReturnsItem()
     {
         // Arrange
-        var id = Guid.NewGuid();
+        var id = 221L;
         var expected = new GameDetailResponse { Id = id, Name = "D&D 5e" };
         _service.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(expected);
 
@@ -62,11 +62,11 @@ public class GamesControllerTests
     public async Task GetById_OnNotFound_ReturnsNotFound()
     {
         // Arrange
-        _service.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+        _service.GetByIdAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns((GameDetailResponse?)null);
 
         // Act
-        var result = await sut.GetById(Guid.NewGuid(), default);
+        var result = await sut.GetById(222L, default);
 
         // Assert
         Assert.IsType<NotFoundResult>(result.Result);
@@ -77,7 +77,7 @@ public class GamesControllerTests
     {
         // Arrange
         var request = new CreateGameRequest { Name = "Shadowrun" };
-        var created = new GameResponse { Id = Guid.NewGuid(), Name = "Shadowrun" };
+        var created = new GameResponse { Id = 223L, Name = "Shadowrun" };
         _service.CreateAsync(request, Arg.Any<CancellationToken>()).Returns(created);
 
         // Act
@@ -96,7 +96,7 @@ public class GamesControllerTests
     public async Task Update_OnFound_ReturnsUpdatedItem()
     {
         // Arrange
-        var id = Guid.NewGuid();
+        var id = 224L;
         var request = new UpdateGameRequest { Name = "Updated" };
         var updated = new GameResponse { Id = id, Name = "Updated" };
         _service.UpdateAsync(id, request, Arg.Any<CancellationToken>()).Returns(updated);
@@ -112,11 +112,11 @@ public class GamesControllerTests
     public async Task Update_OnNotFound_ReturnsNotFound()
     {
         // Arrange
-        _service.UpdateAsync(Arg.Any<Guid>(), Arg.Any<UpdateGameRequest>(), Arg.Any<CancellationToken>())
+        _service.UpdateAsync(Arg.Any<long>(), Arg.Any<UpdateGameRequest>(), Arg.Any<CancellationToken>())
             .Returns((GameResponse?)null);
 
         // Act
-        var result = await sut.Update(Guid.NewGuid(), new UpdateGameRequest { Name = "X" }, default);
+        var result = await sut.Update(225L, new UpdateGameRequest { Name = "X" }, default);
 
         // Assert
         Assert.IsType<NotFoundResult>(result.Result);
@@ -127,7 +127,7 @@ public class GamesControllerTests
     public async Task AddTag_OnSuccess_ReturnsCreatedAtTagResource(string value)
     {
         // Arrange
-        var id = Guid.NewGuid();
+        var id = 226L;
         var request = new GameTagRequest { Value = value };
 
         // Act
@@ -146,7 +146,7 @@ public class GamesControllerTests
     public async Task RemoveTag_OnSuccess_ReturnsNoContentAndForwardsArguments()
     {
         // Arrange
-        var id = Guid.NewGuid();
+        var id = 227L;
         var request = new GameTagRequest { Value = " Rules/Print +?#& Україна " };
         using var cancellation = new CancellationTokenSource();
 
@@ -162,7 +162,7 @@ public class GamesControllerTests
     public async Task Delete_OnSuccess_ReturnsNoContent()
     {
         // Arrange
-        var id = Guid.NewGuid();
+        var id = 228L;
         _service.DeleteAsync(id, Arg.Any<CancellationToken>()).Returns(true);
 
         // Act
@@ -176,10 +176,10 @@ public class GamesControllerTests
     public async Task Delete_OnNotFound_ReturnsNotFound()
     {
         // Arrange
-        _service.DeleteAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(false);
+        _service.DeleteAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(false);
 
         // Act
-        var result = await sut.Delete(Guid.NewGuid(), default);
+        var result = await sut.Delete(229L, default);
 
         // Assert
         Assert.IsType<NotFoundResult>(result);
@@ -190,7 +190,7 @@ public class GamesControllerTests
     [InlineData(false, typeof(NotFoundResult))]
     public async Task Restore_OnServiceResult_ReturnsExpectedResponse(bool restored, Type responseType)
     {
-        var id = Guid.NewGuid();
+        var id = 230L;
         _service.RestoreAsync(id, Arg.Any<CancellationToken>()).Returns(restored);
 
         var result = await sut.Restore(id, default);

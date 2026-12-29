@@ -28,7 +28,7 @@ public class UsersControllerTests
         var request = new UserQueryRequest { Search = "alice" };
         var expected = new PagedResponse<UserResponse>
         {
-            Items = [new() { Id = "user-1", UserName = "alice" }],
+            Items = [new() { Id = 21L, UserName = "alice" }],
             Page = 1,
             PageSize = 20,
             TotalCount = 1,
@@ -50,18 +50,18 @@ public class UsersControllerTests
     {
         // Arrange
         using var cancellation = new CancellationTokenSource();
-        var expected = found ? new UserProfileResponse { Id = "user-1", UserName = "alice" } : null;
-        _service.GetProfileAsync("user-1", cancellation.Token).Returns(expected);
+        var expected = found ? new UserProfileResponse { Id = 21L, UserName = "alice" } : null;
+        _service.GetProfileAsync(21L, cancellation.Token).Returns(expected);
 
         // Act
-        var result = await sut.GetProfile("user-1", cancellation.Token);
+        var result = await sut.GetProfile(21L, cancellation.Token);
 
         // Assert
         if (found)
             Assert.Same(expected, Assert.IsType<OkObjectResult>(result.Result).Value);
         else
             Assert.IsType<NotFoundResult>(result.Result);
-        await _service.Received(1).GetProfileAsync("user-1", cancellation.Token);
+        await _service.Received(1).GetProfileAsync(21L, cancellation.Token);
     }
 
     [Fact]
@@ -74,14 +74,14 @@ public class UsersControllerTests
             Links = [new() { Label = "Site", Url = "https://example.com" }]
         };
         IReadOnlyList<UserProfileLinkResponse> expected = [new() { Label = "Site", Url = "https://example.com" }];
-        _service.ReplaceProfileLinksAsync("user-1", request, cancellation.Token).Returns(expected);
+        _service.ReplaceProfileLinksAsync(21L, request, cancellation.Token).Returns(expected);
 
         // Act
-        var result = await sut.ReplaceProfileLinks("user-1", request, cancellation.Token);
+        var result = await sut.ReplaceProfileLinks(21L, request, cancellation.Token);
 
         // Assert
         Assert.Same(expected, Assert.IsType<OkObjectResult>(result.Result).Value);
-        await _service.Received(1).ReplaceProfileLinksAsync("user-1", request, cancellation.Token);
+        await _service.Received(1).ReplaceProfileLinksAsync(21L, request, cancellation.Token);
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public class UsersControllerTests
     {
         // Arrange
         using var cancellation = new CancellationTokenSource();
-        var request = new AddUserFavoriteGameRequest { GameId = Guid.NewGuid() };
+        var request = new AddUserFavoriteGameRequest { GameId = 248L };
 
         // Act
         var result = await sut.AddFavoriteGame(request, cancellation.Token);
@@ -104,7 +104,7 @@ public class UsersControllerTests
     {
         // Arrange
         using var cancellation = new CancellationTokenSource();
-        var gameId = Guid.NewGuid();
+        var gameId = 249L;
 
         // Act
         var result = await sut.RemoveFavoriteGame(gameId, cancellation.Token);
@@ -119,7 +119,7 @@ public class UsersControllerTests
     {
         // Arrange
         using var cancellation = new CancellationTokenSource();
-        var request = new FollowUserRequest { UserId = "user-1" };
+        var request = new FollowUserRequest { UserId = 21L };
 
         // Act
         var result = await sut.Follow(request, cancellation.Token);
@@ -136,11 +136,11 @@ public class UsersControllerTests
         using var cancellation = new CancellationTokenSource();
 
         // Act
-        var result = await sut.Unfollow("user-1", cancellation.Token);
+        var result = await sut.Unfollow(21L, cancellation.Token);
 
         // Assert
         Assert.IsType<NoContentResult>(result);
-        await _service.Received(1).UnfollowAsync("user-1", cancellation.Token);
+        await _service.Received(1).UnfollowAsync(21L, cancellation.Token);
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public class UsersControllerTests
         var request = new StaffUserQueryRequest { Search = "alice" };
         var expected = new PagedResponse<StaffUserResponse>
         {
-            Items = [new() { Id = "user-1", UserName = "alice" }],
+            Items = [new() { Id = 21L, UserName = "alice" }],
             Page = 1,
             PageSize = 20,
             TotalCount = 1
@@ -170,11 +170,11 @@ public class UsersControllerTests
     public async Task Delete_OnSuccess_ReturnsNoContentAndForwardsId()
     {
         // Act
-        var result = await sut.Delete("user-1", CancellationToken.None);
+        var result = await sut.Delete(21L, CancellationToken.None);
 
         // Assert
         Assert.IsType<NoContentResult>(result);
-        await _service.Received(1).DeleteAsync("user-1", CancellationToken.None);
+        await _service.Received(1).DeleteAsync(21L, CancellationToken.None);
     }
 
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -175,13 +176,13 @@ public sealed class ReviewTests : IntegrationTestBase
         // Arrange
         var firstAuthor = await Environment.CreateActorAsync("User");
         var secondAuthor = await Environment.CreateActorAsync("User");
-        var firstGame = new Game { Id = Guid.NewGuid(), Name = "First filter game", CreatedAt = DateTime.UnixEpoch };
-        var secondGame = new Game { Id = Guid.NewGuid(), Name = "Second filter game", CreatedAt = DateTime.UnixEpoch };
+        var firstGame = new Game { Name = "First filter game", CreatedAt = DateTime.UnixEpoch };
+        var secondGame = new Game { Name = "Second filter game", CreatedAt = DateTime.UnixEpoch };
         Review[] reviews =
         [
-            new() { Id = Guid.NewGuid(), GameId = firstGame.Id, AuthorId = firstAuthor.Id, CreatedAt = DateTime.UnixEpoch.AddDays(1), Rating = 2, Text = "First author one" },
-            new() { Id = Guid.NewGuid(), GameId = secondGame.Id, AuthorId = firstAuthor.Id, CreatedAt = DateTime.UnixEpoch.AddDays(3), Rating = 5, Text = "First author two" },
-            new() { Id = Guid.NewGuid(), GameId = firstGame.Id, AuthorId = secondAuthor.Id, CreatedAt = DateTime.UnixEpoch.AddDays(2), Rating = 4, Text = "Second author" },
+            new() { Game = firstGame, AuthorId = firstAuthor.Id, CreatedAt = DateTime.UnixEpoch.AddDays(1), Rating = 2, Text = "First author one" },
+            new() { Game = secondGame, AuthorId = firstAuthor.Id, CreatedAt = DateTime.UnixEpoch.AddDays(3), Rating = 5, Text = "First author two" },
+            new() { Game = firstGame, AuthorId = secondAuthor.Id, CreatedAt = DateTime.UnixEpoch.AddDays(2), Rating = 4, Text = "Second author" },
         ];
         await using (var db = Environment.CreateDbContext())
         {
@@ -198,7 +199,7 @@ public sealed class ReviewTests : IntegrationTestBase
         Assert.Equal(3, all.TotalCount);
         Assert.Equal(["First author two", "Second author", "First author one"], all.Items.Select(item => item.Text));
         var byAuthor = await reader.GetFromJsonAsync<PagedResponse<ReviewResponse>>(
-            $"{route}?authorId={Uri.EscapeDataString(firstAuthor.Id)}");
+            $"{route}?authorId={Uri.EscapeDataString(firstAuthor.Id.ToString(CultureInfo.InvariantCulture))}");
         Assert.NotNull(byAuthor);
         Assert.Equal(2, byAuthor.TotalCount);
         Assert.All(byAuthor.Items, item => Assert.Equal(firstAuthor.Id, item.AuthorId));
@@ -208,12 +209,12 @@ public sealed class ReviewTests : IntegrationTestBase
         Assert.Equal(2, byGame.TotalCount);
         Assert.All(byGame.Items, item => Assert.Equal(firstGame.Id, reviews.Single(review => review.Id == item.Id).GameId));
         var combined = await reader.GetFromJsonAsync<PagedResponse<ReviewResponse>>(
-            $"{route}?authorId={Uri.EscapeDataString(firstAuthor.Id)}&gameId={firstGame.Id}");
+            $"{route}?authorId={Uri.EscapeDataString(firstAuthor.Id.ToString(CultureInfo.InvariantCulture))}&gameId={firstGame.Id}");
         Assert.NotNull(combined);
         Assert.Equal(reviews[0].Id, Assert.Single(combined.Items).Id);
         Assert.Equal(1, combined.TotalCount);
         var missing = await reader.GetFromJsonAsync<PagedResponse<ReviewResponse>>(
-            $"{route}?authorId={Guid.NewGuid()}");
+            $"{route}?authorId={270L}");
         Assert.NotNull(missing);
         Assert.Empty(missing.Items);
         Assert.Equal(0, missing.TotalCount);
@@ -295,7 +296,7 @@ public sealed class ReviewTests : IntegrationTestBase
         Assert.NotNull(general);
         Assert.Equal(1, general.TotalCount);
         var generalItem = Assert.Single(general.Items);
-        Assert.Equal(review.AuthorId, generalItem.GetProperty("authorId").GetString());
+        Assert.Equal(review.AuthorId, generalItem.GetProperty("authorId").GetInt64());
         Assert.Equal(["authorId", "createdAt", "id", "rating", "text"],
             generalItem.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
         await using var db = Environment.CreateDbContext();
@@ -310,7 +311,7 @@ public sealed class ReviewTests : IntegrationTestBase
         var actor = await Environment.CreateActorAsync("User");
         var review = await SeedReviewAsync(actor);
         using var client = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
-        var other = new Game { Id = Guid.NewGuid(), Name = "Other", CreatedAt = DateTime.UnixEpoch };
+        var other = new Game { Name = "Other", CreatedAt = DateTime.UnixEpoch };
         await using (var arrange = Environment.CreateDbContext())
         {
             arrange.Games.Add(other);
@@ -391,8 +392,7 @@ public sealed class ReviewTests : IntegrationTestBase
     {
         // Arrange
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
-        var game = new Game { Id = Guid.NewGuid(), Name = "Paged", CreatedAt = DateTime.UnixEpoch };
-        string route = $"/api/reviews?gameId={game.Id}";
+        var game = new Game { Name = "Paged", CreatedAt = DateTime.UnixEpoch };
         await SeedReviewAsync();
         await using (var db = Environment.CreateDbContext())
         {
@@ -402,9 +402,8 @@ public sealed class ReviewTests : IntegrationTestBase
                 var actor = await Environment.CreateActorAsync("User");
                 db.Reviews.Add(new Review
                 {
-                    Id = new Guid(i, 0, 0, new byte[8]),
                     AuthorId = actor.Id,
-                    GameId = game.Id,
+                    Game = game,
                     CreatedAt = DateTime.UnixEpoch.AddDays(i == 1 ? 0 : 1),
                     Rating = i == 2 ? 1 : 5,
                     Text = $"R{i}",
@@ -412,6 +411,8 @@ public sealed class ReviewTests : IntegrationTestBase
             }
             await db.SaveChangesAsync();
         }
+
+        string route = $"/api/reviews?gameId={game.Id}";
 
         // Act & Assert
         (string Query, string Order)[] cases =
@@ -452,8 +453,7 @@ public sealed class ReviewTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         var review = new Review
         {
-            Id = Guid.NewGuid(),
-            Game = new Game { Id = Guid.NewGuid(), Name = "Rules", CreatedAt = DateTime.UnixEpoch },
+            Game = new Game { Name = "Rules", CreatedAt = DateTime.UnixEpoch },
             AuthorId = actor.Id,
             CreatedAt = DateTime.UnixEpoch,
             Text = "Original",
@@ -494,7 +494,7 @@ public sealed class ReviewTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         var direct = await db.Reviews.AsNoTracking().ToListAsync();
         var included = await db.Reviews.AsNoTracking().Include(item => item.Game).ToListAsync();
-        Guid[] expected = visible ? [review.Id] : [];
+        long[] expected = visible ? [review.Id] : [];
         Assert.Equal(included.Select(item => item.Id), direct.Select(item => item.Id));
         Assert.Equal(expected, included.Select(item => item.Id));
 
@@ -514,14 +514,14 @@ public sealed class ReviewTests : IntegrationTestBase
     private static async Task AssertVisibleAsync(HttpClient client, Review review)
     {
         var page = await client.GetFromJsonAsync<PagedResponse<JsonElement>>(
-            $"/api/reviews?gameId={review.GameId}&authorId={Uri.EscapeDataString(review.AuthorId)}");
+            $"/api/reviews?gameId={review.GameId}&authorId={review.AuthorId}");
         Assert.NotNull(page);
         Assert.Equal(1, page.TotalCount);
         var item = Assert.Single(page.Items);
         string[] fields = ["authorId", "createdAt", "id", "rating", "text"];
         Assert.Equal(fields, item.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
-        Assert.Equal(review.AuthorId, item.GetProperty("authorId").GetString());
-        Assert.Equal(review.Id, item.GetProperty("id").GetGuid());
+        Assert.Equal(review.AuthorId, item.GetProperty("authorId").GetInt64());
+        Assert.Equal(review.Id, item.GetProperty("id").GetInt64());
         Assert.Equal(review.CreatedAt, item.GetProperty("createdAt").GetDateTime());
         Assert.Equal(review.Rating, item.GetProperty("rating").GetInt32());
         Assert.Equal(review.Text, item.GetProperty("text").GetString());

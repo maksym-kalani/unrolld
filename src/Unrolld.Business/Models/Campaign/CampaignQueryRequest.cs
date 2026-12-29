@@ -6,16 +6,18 @@ namespace Unrolld.Business.Models.Campaign;
 
 public sealed class CampaignQueryRequest : PagedRequest
 {
-    public Guid? Id { get; set; }
+    [Range(1, long.MaxValue)]
+    public long? Id { get; set; }
 
     [NoNullByte]
     public string? Name { get; set; }
 
-    [NoNullByte]
-    public string? MemberUserId { get; set; }
+    [Range(1, long.MaxValue)]
+    public long? MemberUserId { get; set; }
 
     [EnumDataType(typeof(CampaignStatus))]
     public CampaignStatus? Status { get; set; }
 
-    public Guid? GameId { get; set; }
+    [Range(1, long.MaxValue)]
+    public long? GameId { get; set; }
 }

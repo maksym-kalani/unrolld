@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -46,7 +47,7 @@ public sealed class DirectoryTests : IntegrationTestBase
         var first = json.RootElement.GetProperty("items")[0];
         string[] keys = ["id", "profilePictureId", "userName"];
         Assert.Equal(keys, first.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal));
-        Assert.Equal(JsonValueKind.String, first.GetProperty("id").ValueKind);
+        Assert.Equal(JsonValueKind.Number, first.GetProperty("id").ValueKind);
         Assert.Equal(JsonValueKind.Null, first.GetProperty("profilePictureId").ValueKind);
         Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.Equal(JsonValueKind.String, first.GetProperty("userName").ValueKind);
@@ -81,6 +82,7 @@ public sealed class DirectoryTests : IntegrationTestBase
     [InlineData("Roles=")]
     [InlineData("SortBy=Roles")]
     [InlineData("Role=false")]
+    [InlineData("Role=&id=")]
     [InlineData("IsBanned=garbage")]
     [InlineData("IsDeleted=false")]
     [InlineData("eMaIl[0]=x")]
@@ -124,8 +126,8 @@ public sealed class DirectoryTests : IntegrationTestBase
 
     [Theory]
     [InlineData("unknown")]
-    [InlineData("partial")]
-    [InlineData("surrounding-spaces")]
+    [InlineData("different-number")]
+    [InlineData("maximum")]
     [InlineData("conflicting-search")]
     public async Task Query_OnNoExactIdMatchAcrossFilters_ReturnsEmptyPage(string condition)
     {
@@ -134,9 +136,9 @@ public sealed class DirectoryTests : IntegrationTestBase
         using var client = await Environment.CreateAuthenticatedClientAsync("User");
         string query = condition switch
         {
-            "unknown" => $"id={Guid.NewGuid()}",
-            "partial" => $"id={actor.Id[..^1]}",
-            "surrounding-spaces" => $"id=%20{actor.Id}%20",
+            "unknown" => $"id={266L}",
+            "different-number" => $"id={actor.Id * 10}",
+            "maximum" => $"id={long.MaxValue}",
             _ => $"id={actor.Id}&Search=no-match-{Guid.NewGuid():N}"
         };
 
@@ -150,17 +152,23 @@ public sealed class DirectoryTests : IntegrationTestBase
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("%20%09")]
-    [InlineData("%00")]
-    public async Task Query_OnInvalidId_ReturnsBadRequestWithoutReadingDirectory(string encodedId)
+    [InlineData("", "")]
+    [InlineData("", "%20%09")]
+    [InlineData("", "0")]
+    [InlineData("", "-1")]
+    [InlineData("", "%00")]
+    [InlineData("", "not-a-number")]
+    [InlineData("", "9223372036854775808")]
+    [InlineData("/staff", "")]
+    [InlineData("/staff", "%20%09")]
+    public async Task Query_OnInvalidId_ReturnsBadRequestWithoutReadingDirectory(string path, string encodedId)
     {
         // Arrange
-        using var client = await Environment.CreateAuthenticatedClientAsync("User");
+        using var client = await Environment.CreateAuthenticatedClientAsync("Moderator");
         var directoryReads = TrackDirectoryReads();
 
         // Act
-        using var response = await client.GetAsync($"/api/users?id={encodedId}");
+        using var response = await client.GetAsync($"/api/users{path}?id={encodedId}");
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
@@ -201,7 +209,7 @@ public sealed class DirectoryTests : IntegrationTestBase
         string marker = Guid.NewGuid().ToString("N");
         await Environment.WithIdentityAsync(async manager =>
         {
-            var user = await manager.FindByIdAsync(actor.Id);
+            var user = await manager.FindByIdAsync(actor.Id.ToString(CultureInfo.InvariantCulture));
             Assert.NotNull(user);
             Assert.True((await manager.SetUserNameAsync(user, "directory_" + marker)).Succeeded);
             Assert.True((await manager.SetEmailAsync(user, "ж%_" + marker + "@example.test")).Succeeded);
@@ -253,7 +261,6 @@ public sealed class DirectoryTests : IntegrationTestBase
         {
             arrange.UserBans.Add(new UserBan
             {
-                Id = Guid.NewGuid(),
                 UserId = target.Id,
                 Reason = "directory visibility",
                 BannedAt = DateTime.UtcNow
@@ -297,7 +304,6 @@ public sealed class DirectoryTests : IntegrationTestBase
             {
                 arrange.UserBans.Add(new UserBan
                 {
-                    Id = Guid.NewGuid(),
                     UserId = actor.Id,
                     Reason = "state",
                     BannedAt = DateTime.UtcNow.AddDays(-2),
@@ -331,12 +337,14 @@ public sealed class DirectoryTests : IntegrationTestBase
         // Arrange
         var target = await Environment.CreateActorAsync("User");
         using var client = await Environment.CreateAuthenticatedClientAsync("Moderator");
-        var banId = Guid.NewGuid();
+        long banId;
         var bannedAt = DateTime.UtcNow.AddDays(-1);
         await using (var arrange = Environment.CreateDbContext())
         {
-            arrange.UserBans.Add(new UserBan { Id = banId, UserId = target.Id, Reason = "expires", BannedAt = bannedAt });
+            var ban = new UserBan { UserId = target.Id, Reason = "expires", BannedAt = bannedAt };
+            arrange.UserBans.Add(ban);
             await arrange.SaveChangesAsync();
+            banId = ban.Id;
         }
         DateTime end = default;
         bool enrichmentRead = false;
@@ -406,7 +414,7 @@ public sealed class DirectoryTests : IntegrationTestBase
             var actor = await Environment.CreateActorAsync("User");
             await Environment.WithIdentityAsync(async manager =>
             {
-                var user = await manager.FindByIdAsync(actor.Id);
+                var user = await manager.FindByIdAsync(actor.Id.ToString(CultureInfo.InvariantCulture));
                 Assert.NotNull(user);
                 Assert.True((await manager.SetUserNameAsync(user, marker + suffix)).Succeeded);
                 Assert.True((await manager.SetEmailAsync(user, suffix + marker + "@example.test")).Succeeded);
@@ -420,7 +428,7 @@ public sealed class DirectoryTests : IntegrationTestBase
         using var client = await Environment.CreateAuthenticatedClientAsync("Admin");
         Func<User, object> key = field.ToLowerInvariant() switch { "email" => x => x.Email!, "createdat" => x => x.CreatedAt, _ => x => x.UserName! };
         bool desc = field.Length > 0 && direction == "Desc";
-        var expected = (desc ? rows.OrderByDescending(key) : rows.OrderBy(key)).ThenBy(x => x.Id, StringComparer.Ordinal);
+        var expected = (desc ? rows.OrderByDescending(key) : rows.OrderBy(key)).ThenBy(x => x.Id);
         string query = $"Search={marker}&SortBy={field}&SortDirection={direction}&PageSize=2";
 
         // Act

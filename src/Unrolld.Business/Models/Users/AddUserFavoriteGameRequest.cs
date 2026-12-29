@@ -5,5 +5,6 @@ namespace Unrolld.Business.Models.Users;
 public sealed class AddUserFavoriteGameRequest
 {
     [Required]
-    public Guid? GameId { get; set; }
+    [Range(1, long.MaxValue)]
+    public long? GameId { get; set; }
 }

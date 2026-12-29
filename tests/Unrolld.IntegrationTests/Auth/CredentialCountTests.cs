@@ -149,7 +149,6 @@ public sealed class CredentialCountTests : IntegrationTestBase
             {
                 arrange.RefreshTokens.Add(new RefreshToken
                 {
-                    Id = Guid.NewGuid(),
                     UserId = actor.Id,
                     Token = AccountAccessTests.Hash(secret),
                     CreatedAt = DateTime.UtcNow.AddDays(-1),

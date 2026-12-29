@@ -28,12 +28,13 @@ public sealed class ExpiryBoundaryTests : IntegrationTestBase
         // Arrange
         var target = await Environment.CreateActorAsync("User");
         using var client = await Environment.CreateAuthenticatedClientAsync("Moderator");
-        var id = Guid.NewGuid();
+        var ban = new UserBan { UserId = target.Id, BannedAt = DateTime.UtcNow.AddDays(-1), Reason = "boundary" };
         await using (var arrange = Environment.CreateDbContext())
         {
-            arrange.UserBans.Add(new UserBan { Id = id, UserId = target.Id, BannedAt = DateTime.UtcNow.AddDays(-1), Reason = "boundary" });
+            arrange.UserBans.Add(ban);
             await arrange.SaveChangesAsync();
         }
+        var id = ban.Id;
         int armed = 1;
         DateTime? persistedEnd = null;
         _probe.BeforeCommand = async command =>

@@ -7,7 +7,6 @@ public static class NotificationMapper
 {
     public static Notification ToEntity(this CreateNotificationRequest request, DateTime createdAt) => new()
     {
-        Id = Guid.NewGuid(),
         RecipientId = request.RecipientId,
         Title = request.Title,
         Description = request.Description,

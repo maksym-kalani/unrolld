@@ -2,10 +2,10 @@ using Microsoft.AspNetCore.Identity;
 
 namespace Unrolld.Data.Entities;
 
-public class User : IdentityUser
+public class User : IdentityUser<long>
 {
     public DateTime CreatedAt { get; set; }
-    public Guid? ProfilePictureId { get; set; }
+    public long? ProfilePictureId { get; set; }
     public DateTime? DeletedAt { get; set; }
     public bool IsDeleted => DeletedAt is not null;
     public ICollection<RefreshToken> RefreshTokens { get; set; } = [];

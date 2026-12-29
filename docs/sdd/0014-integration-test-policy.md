@@ -11,6 +11,8 @@
 - Codebase inspected at: `22e0814` (baseline), `a5ae178` (internal account IDs).
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md#test-conventions), [Unit test policy](0013-unit-test-policy.md), and the feature SDDs below.
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 Keep integration tests in `Unrolld.IntegrationTests`, separate from unit tests.
@@ -240,10 +242,10 @@ Source: [SDD 0008](0008-user-moderation.md#requirements-coverage-and-verificatio
 | US-0007-AC-04–05 | Coordinated ban creation and replacement; shared concurrency and atomicity. | Check real Identity permanent and temporary bans and persisted fields. Inject multiwrite failures and race ban/ban and ban/lift. Check replacement attribution, bounded retries, and 409. |
 | US-0007-AC-06 | Access invalidation and login feedback. | Check login, refresh, and bearer rejection after commit, issuance races, and already-running requests. Check lift or expiry does not revive old credentials. |
 | US-0007-AC-07–08 | Coordinated lifting and independent restrictions; active status and natural expiry. | Check lift metadata, counter reset, missing active ban, and retained independent restrictions. Check exact-end and neighboring times without lift metadata. |
-| US-0007-AC-09–10 | History mapping and deletion privacy; history query and order. | Check target, issuer, and active filters. Check current details, stable identifiers, and no old-email snapshots. Check sorts, equal keys, null ends, UUID order, and pages. |
+| US-0007-AC-09–10 | History mapping and deletion privacy; history query and order. | Check target, issuer, and active filters. Check current details, stable identifiers, and no old-email snapshots. Check sorts, equal keys, null ends, numeric ID order, and pages. |
 | US-0007-AC-11 | Access invalidation and login feedback. | Check real Identity feedback with correct and wrong passwords. Check the HTTP ten-per-minute IP limit, trusted forwarding, no queue, and 429 Problem Details. |
 | US-0007-AC-12–13 | Coordinated lifting and independent restrictions; failures; history mapping and deletion privacy. | Deny writes to deleted targets during deletion races. Verify stored target, issuer, and lift actor IDs remain unchanged. Verify the same IDs in history. Check that target and issuer filters still return the matching entries and totals after deletion. |
-| US-0007-AC-14–15 | Shared concurrency and atomicity; active status and natural expiry; history query and order. | Race shared account writes and check rollback, independent restrictions, and Admin access. Check one evaluation time and provider-specific expiry, Unicode, null, and UUID behavior. |
+| US-0007-AC-14–15 | Shared concurrency and atomicity; active status and natural expiry; history query and order. | Race shared account writes and check rollback, independent restrictions, and Admin access. Check one evaluation time and provider-specific expiry, Unicode, null, and numeric ID behavior. |
 
 Access and privacy checks span these features.
 Check denial without leaks in items, totals, sort order, validation, or alternate routes. Check preserved resource content and moderation text after deletion.
@@ -255,7 +257,7 @@ Source: [SDD 0009](0009-shared-list-queries.md#requirements-coverage-and-verific
 
 - Check HTTP envelope serialization, default page 1 and size 20, sizes 1–100, and empty and beyond-last pages.
 - Check invalid binding, sorts, NUL, enums, and offset overflow.
-- Check default sorts, both directions, blank fields, PostgreSQL UUID ties, Unicode case behavior, retained spaces, and nullable `BannedUntil`.
+- Check default sorts, both directions, blank fields, PostgreSQL numeric ID ties, Unicode case behavior, retained spaces, and nullable `BannedUntil`.
 - Check separate count and item reads with interleaved writes. Do not require frozen totals or page membership.
 - Check one ban-evaluation time for filtering and display, including exact expiry.
 - Check ordinary-user protected filters and sorts return 403 without changing totals or items.

@@ -10,6 +10,7 @@ public sealed class GameLinkConfiguration : IEntityTypeConfiguration<GameLink>
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<GameLink> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.HasKey(link => link.Id);
         builder.Property(link => link.Name).HasMaxLength(200).IsRequired();
         builder.Property(link => link.Url).HasMaxLength(2000).IsRequired();

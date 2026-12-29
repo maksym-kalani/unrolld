@@ -2,7 +2,7 @@ namespace Unrolld.Business.Models.Users;
 
 public class UserResponse
 {
-    public string Id { get; set; } = string.Empty;
+    public long Id { get; set; }
     public string UserName { get; set; } = string.Empty;
-    public Guid? ProfilePictureId { get; set; }
+    public long? ProfilePictureId { get; set; }
 }

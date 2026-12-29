@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -116,13 +117,12 @@ public sealed class UsersServiceTests
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("   ")]
-    [InlineData("target\0")]
-    public async Task DeleteAsync_OnInvalidIdentifier_RejectsBeforeIdentity(string? id)
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    public async Task DeleteAsync_OnInvalidIdentifier_RejectsBeforeIdentity(long id)
     {
         // Act
-        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.DeleteAsync(id!));
+        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.DeleteAsync(id));
 
         // Assert
         Assert.Empty(authContext.ReceivedCalls());
@@ -133,10 +133,10 @@ public sealed class UsersServiceTests
     public async Task DeleteAsync_OnSelfDelete_RejectsBeforeLookup()
     {
         // Arrange
-        authContext.UserId.Returns("actor");
+        authContext.UserId.Returns(11L);
 
         // Act
-        var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.DeleteAsync("actor"));
+        var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.DeleteAsync(11L));
 
         // Assert
         Assert.Equal(StringConstants.CannotDeleteSelf, error.Message);
@@ -147,22 +147,22 @@ public sealed class UsersServiceTests
     public async Task DeleteAsync_OnUnknownTarget_ReturnsNotFound()
     {
         // Arrange
-        authContext.UserId.Returns("actor");
-        userManager.FindByIdAsync("target").Returns((User?)null);
+        authContext.UserId.Returns(11L);
+        userManager.FindByIdAsync("12").Returns((User?)null);
 
         // Act & Assert
-        await Assert.ThrowsAsync<NotFoundException>(() => sut.DeleteAsync("target"));
+        await Assert.ThrowsAsync<NotFoundException>(() => sut.DeleteAsync(12L));
     }
 
     [Fact]
     public async Task DeleteAsync_OnDeletedAccount_ReturnsConflict()
     {
         // Arrange
-        authContext.UserId.Returns("actor");
-        userManager.FindByIdAsync("target").Returns(new User { Id = "target", DeletedAt = DateTime.UnixEpoch });
+        authContext.UserId.Returns(11L);
+        userManager.FindByIdAsync("12").Returns(new User { Id = 12L, DeletedAt = DateTime.UnixEpoch });
 
         // Act
-        var error = await Assert.ThrowsAsync<ConflictException>(() => sut.DeleteAsync("target"));
+        var error = await Assert.ThrowsAsync<ConflictException>(() => sut.DeleteAsync(12L));
 
         // Assert
         Assert.Equal(StringConstants.UserAlreadyDeleted, error.Message);
@@ -177,7 +177,7 @@ public sealed class UsersServiceTests
     {
         // Arrange
         authContext.IsAuthorizedAsync(AppPolicies.RequireUser).Returns(true);
-        authContext.UserId.Returns("actor");
+        authContext.UserId.Returns(11L);
         var users = new MockQuery<User>();
         context.Users.Returns(users.Rows);
         users.Provider.ExecuteAsync<Task<int>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(4));
@@ -185,10 +185,10 @@ public sealed class UsersServiceTests
         context.Set<UserBan>().Returns(bans.Rows);
         var follows = new MockQuery<UserFollow>();
         context.Set<UserFollow>().Returns(follows.Rows);
-        var pictureId = Guid.NewGuid();
-        var selected = new MockQuery<UserDirectoryProjection>(new UserDirectoryProjection { Id = "selected", UserName = "Selected", ProfilePictureId = pictureId });
+        var pictureId = 101L;
+        var selected = new MockQuery<UserDirectoryProjection>(new UserDirectoryProjection { Id = 1024L, UserName = "Selected", ProfilePictureId = pictureId });
         users.Provider.CreateQuery<UserDirectoryProjection>(Arg.Any<Expression>()).Returns(selected.Rows);
-        var request = new UserQueryRequest { Page = 2, PageSize = 3, Id = mode == "none" ? null : "selected", Search = mode == "none" ? null : "selected", Following = mode is "following" or "both" ? true : null, Followers = mode is "followers" or "both" ? false : null };
+        var request = new UserQueryRequest { Page = 2, PageSize = 3, Id = mode == "none" ? null : 1024L, Search = mode == "none" ? null : "selected", Following = mode is "following" or "both" ? true : null, Followers = mode is "followers" or "both" ? false : null };
 
         // Act
         var result = await sut.QueryAsync(request);
@@ -196,7 +196,7 @@ public sealed class UsersServiceTests
         // Assert
         Assert.Equal((2, 3, 4), (result.Page, result.PageSize, result.TotalCount));
         var item = Assert.Single(result.Items);
-        Assert.Equal(("selected", "Selected", pictureId), (item.Id, item.UserName, item.ProfilePictureId));
+        Assert.Equal((1024L, "Selected", (long?)pictureId), (item.Id, item.UserName, item.ProfilePictureId));
     }
 
     [Theory]
@@ -211,16 +211,16 @@ public sealed class UsersServiceTests
         // Arrange
         authContext.IsAuthorizedAsync(AppPolicies.RequireModerator).Returns(true);
         var deleted = mode is "deleted" or "deleted-name";
-        var user = new User { Id = "selected", UserName = "Selected", Email = "selected@example.test", DeletedAt = deleted ? DateTime.UnixEpoch : null };
+        var user = new User { Id = 1024L, UserName = "Selected", Email = "selected@example.test", DeletedAt = deleted ? DateTime.UnixEpoch : null };
         var users = new MockQuery<User>(mode == "empty" ? [] : [user]);
         context.Users.Returns(users.Rows);
         users.Provider.ExecuteAsync<Task<int>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(mode == "empty" ? 0 : 7));
-        var links = new MockQuery<UserProfileLink>(new UserProfileLink { UserId = user.Id, Label = "Second", Url = "https://second.test", Position = 1 }, new UserProfileLink { UserId = "other", Label = "Other", Url = "https://other.test" }, new UserProfileLink { UserId = user.Id, Label = "First", Url = "https://first.test", Position = 0 });
+        var links = new MockQuery<UserProfileLink>(new UserProfileLink { UserId = user.Id, Label = "Second", Url = "https://second.test", Position = 1 }, new UserProfileLink { UserId = 13L, Label = "Other", Url = "https://other.test" }, new UserProfileLink { UserId = user.Id, Label = "First", Url = "https://first.test", Position = 0 });
         context.Set<UserProfileLink>().Returns(links.Rows);
         var bans = new MockQuery<UserBan>();
         context.Set<UserBan>().Returns(bans.Rows);
-        var bannedIds = new MockQuery<string>(user.Id);
-        bans.Provider.CreateQuery<string>(Arg.Any<Expression>()).Returns(bannedIds.Rows);
+        var bannedIds = new AsyncRows<long>(user.Id);
+        bans.Provider.CreateQuery<long>(Arg.Any<Expression>()).Returns(bannedIds);
         var request = new StaffUserQueryRequest { Page = 2, PageSize = 3, IsDeleted = deleted, SortBy = mode == "deleted" ? "Email" : null, IsBanned = mode switch { "banned" => true, "not-banned" => false, _ => null }, Search = "selected", Role = deleted ? null : "User", Id = user.Id };
 
         // Act
@@ -262,15 +262,15 @@ public sealed class UsersServiceTests
         // Arrange
         var setup = ConfigureAccount();
         authContext.IsAuthorizedAsync(AppPolicies.RequireAdmin).Returns(true);
-        User? actor = new User { Id = "actor", DeletedAt = outcome == "deleted-actor" ? DateTime.UnixEpoch : null, UserRoles = outcome == "admin-lost" ? [] : [new() { Role = new IdentityRole("Admin") }] };
+        User? actor = new User { Id = 11L, DeletedAt = outcome == "deleted-actor" ? DateTime.UnixEpoch : null, UserRoles = outcome == "admin-lost" ? [] : [new() { Role = new IdentityRole<long>("Admin") }] };
         if (outcome == "missing-actor")
             actor = null;
-        var target = outcome == "missing-target" ? null : new User { Id = "target" };
+        var target = outcome == "missing-target" ? null : new User { Id = 12L };
         setup.Users.Provider.ExecuteAsync<Task<User?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(actor), Task.FromResult(target));
         setup.Bans.Provider.ExecuteAsync<Task<bool>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(outcome == "banned-actor"));
 
         // Act
-        var error = await Record.ExceptionAsync(() => sut.ReplaceProfileLinksAsync("target", new ReplaceUserProfileLinksRequest()));
+        var error = await Record.ExceptionAsync(() => sut.ReplaceProfileLinksAsync(12L, new ReplaceUserProfileLinksRequest()));
 
         // Assert
         Assert.IsType(outcome == "missing-target" ? typeof(NotFoundException) : typeof(AuthorizationException), error);
@@ -288,11 +288,11 @@ public sealed class UsersServiceTests
         var setup = ConfigureAccount();
         authContext.IsAuthorizedAsync(AppPolicies.RequireAdmin).Returns(true);
         var other = count == 2 && failures == 0;
-        setup.Actor.UserRoles = [new() { Role = new IdentityRole(other ? "Admin" : "User") }];
-        var target = other ? new User { Id = "target" } : setup.Actor;
+        setup.Actor.UserRoles = [new() { Role = new IdentityRole<long>(other ? "Admin" : "User") }];
+        var target = other ? new User { Id = 12L } : setup.Actor;
         var lookups = 0;
         setup.Users.Provider.ExecuteAsync<Task<User?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<User?>(++lookups % 2 == 1 ? setup.Actor : target));
-        var old = new UserProfileLink { Id = Guid.NewGuid(), UserId = target.Id, Label = "Old", Url = "https://old.test" };
+        var old = new UserProfileLink { Id = 102L, UserId = target.Id, Label = "Old", Url = "https://old.test" };
         var links = new MockQuery<UserProfileLink>(old);
         context.Set<UserProfileLink>().Returns(links.Rows);
         var selected = new MockQuery<UserProfileLinkResponse>();
@@ -314,7 +314,7 @@ public sealed class UsersServiceTests
             Assert.Null(error);
             Assert.Equal(count, added.Count);
             Assert.Equal(Enumerable.Range(0, count).Select(position => (long)position), added.Select(link => link.Position));
-            Assert.All(added, link => { Assert.NotEqual(Guid.Empty, link.Id); Assert.Equal(target.Id, link.UserId); });
+            Assert.All(added, link => { Assert.Equal(0L, link.Id); Assert.Equal(target.Id, link.UserId); });
             Assert.Equal((request.Links ?? []).Select(link => link!.Label), added.Select(link => link.Label));
         }
         await setup.Transaction.Received(failures == 3 ? 0 : 1).CommitAsync(Arg.Any<CancellationToken>());
@@ -332,7 +332,7 @@ public sealed class UsersServiceTests
     {
         // Arrange
         var setup = ConfigureAccount();
-        var game = new Game { Id = Guid.NewGuid() };
+        var game = new Game { Id = 103L };
         var games = new MockQuery<Game>();
         context.Set<Game>().Returns(games.Rows);
         games.Provider.ExecuteAsync<Task<Game?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(outcome == "parent-missing" ? null : game));
@@ -376,9 +376,9 @@ public sealed class UsersServiceTests
         // Arrange
         var setup = ConfigureAccount();
         var actor = setup.Actor;
-        actor.Id = outcome == "reverse-order" ? "z-actor" : "actor";
+        actor.Id = outcome == "reverse-order" ? 30L : 11L;
         authContext.UserId.Returns(actor.Id);
-        var target = new User { Id = outcome == "reverse-order" ? "a-target" : "z-target", ConcurrencyStamp = "target-version" };
+        var target = new User { Id = outcome == "reverse-order" ? 10L : 30L, ConcurrencyStamp = "target-version" };
         actor.ConcurrencyStamp = "actor-version";
         var add = outcome is not ("remove" or "remove-absent");
         var lookups = 0;
@@ -394,7 +394,7 @@ public sealed class UsersServiceTests
         follows.Provider.ExecuteAsync<Task<UserFollow?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(outcome == "remove-absent" ? null : new UserFollow { FollowerId = actor.Id, FollowedId = target.Id }));
         var failures = outcome switch { "retry" => 1, "exhausted" => 3, _ => 0 };
         var saves = 0;
-        var order = new List<string>();
+        var order = new List<long>();
         var actorVersion = actor.ConcurrencyStamp;
         var targetVersion = target.ConcurrencyStamp;
         context.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
@@ -430,7 +430,7 @@ public sealed class UsersServiceTests
     {
         // Arrange
         var setup = ConfigureAccount();
-        var old = new StoredFile { Id = Guid.NewGuid(), BlobKey = Guid.NewGuid(), Kind = StoredFileKind.Picture };
+        var old = new StoredFile { Id = 104L, BlobKey = Guid.NewGuid(), Kind = StoredFileKind.Picture };
         setup.Actor.ProfilePictureId = replace ? old.Id : null;
         var stored = new MockQuery<StoredFile>();
         context.Set<StoredFile>().Returns(stored.Rows);
@@ -499,7 +499,7 @@ public sealed class UsersServiceTests
     {
         // Arrange
         var setup = ConfigureAccount();
-        var file = new StoredFile { Id = Guid.NewGuid(), BlobKey = Guid.NewGuid() };
+        var file = new StoredFile { Id = 105L, BlobKey = Guid.NewGuid() };
         setup.Actor.ProfilePictureId = present ? file.Id : null;
         var stored = new MockQuery<StoredFile>();
         context.Set<StoredFile>().Returns(stored.Rows);
@@ -526,7 +526,7 @@ public sealed class UsersServiceTests
     {
         // Arrange
         var setup = ConfigureAccount();
-        var file = new StoredFile { Id = Guid.NewGuid(), BlobKey = Guid.NewGuid() };
+        var file = new StoredFile { Id = 106L, BlobKey = Guid.NewGuid() };
         setup.Actor.ProfilePictureId = file.Id;
         var stored = new MockQuery<StoredFile>();
         context.Set<StoredFile>().Returns(stored.Rows);
@@ -539,7 +539,7 @@ public sealed class UsersServiceTests
 
         // Assert
         Assert.Same(error, result);
-        files.DidNotReceive().CleanUpBlob(Arg.Any<Guid>(), Arg.Any<Guid?>());
+        files.DidNotReceive().CleanUpBlob(Arg.Any<Guid>(), Arg.Any<long?>());
         await setup.Transaction.Received(1).DisposeAsync();
     }
 
@@ -566,8 +566,8 @@ public sealed class UsersServiceTests
     {
         // Arrange
         var setup = ConfigureAccount();
-        var user = new User { Id = "target", PhoneNumber = "private", PhoneNumberConfirmed = true, TwoFactorEnabled = true };
-        userManager.FindByIdAsync(user.Id).Returns(user);
+        var user = new User { Id = 12L, PhoneNumber = "private", PhoneNumberConfirmed = true, TwoFactorEnabled = true };
+        userManager.FindByIdAsync(user.Id.ToString(CultureInfo.InvariantCulture)).Returns(user);
         userManager.GetRolesAsync(user).Returns(new List<string>());
         userManager.RemovePasswordAsync(user).Returns(IdentityResult.Success);
         userManager.SetUserNameAsync(user, Arg.Any<string>()).Returns(IdentityResult.Success);
@@ -594,7 +594,7 @@ public sealed class UsersServiceTests
         var token = new RefreshToken { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddDays(1) };
         var tokenRows = new MockQuery<RefreshToken>(token);
         context.Set<RefreshToken>().Returns(tokenRows.Rows);
-        var file = new StoredFile { Id = Guid.NewGuid(), BlobKey = Guid.NewGuid() };
+        var file = new StoredFile { Id = 107L, BlobKey = Guid.NewGuid() };
         user.ProfilePictureId = picture ? file.Id : null;
         var stored = new MockQuery<StoredFile>();
         context.Set<StoredFile>().Returns(stored.Rows);
@@ -619,7 +619,7 @@ public sealed class UsersServiceTests
         Assert.Equal(RevokeReason.SecurityRevocation, token.RevokeReason);
         Received.InOrder(() =>
         {
-            _ = campaigns.EndParticipationForDeletedUserAsync(user.Id, "actor", now, setup.Transaction, CancellationToken.None);
+            _ = campaigns.EndParticipationForDeletedUserAsync(user.Id, 11L, now, setup.Transaction, CancellationToken.None);
             _ = setup.Transaction.CommitAsync(CancellationToken.None);
         });
         files.Received(picture ? 1 : 0).CleanUpBlob(file.BlobKey, file.Id);
@@ -643,9 +643,9 @@ public sealed class UsersServiceTests
     private (User Actor, MockQuery<User> Users, MockQuery<UserBan> Bans, IDbContextTransaction Transaction) ConfigureAccount()
     {
         authContext.IsAuthorizedAsync(AppPolicies.RequireUser).Returns(true);
-        authContext.UserId.Returns("actor");
+        authContext.UserId.Returns(11L);
         authContext.SecurityStamp.Returns("stamp");
-        var actor = new User { Id = "actor", SecurityStamp = "stamp", UserRoles = [new() { Role = new IdentityRole("User") }] };
+        var actor = new User { Id = 11L, SecurityStamp = "stamp", UserRoles = [new() { Role = new IdentityRole<long>("User") }] };
         var users = new MockQuery<User>();
         context.Users.Returns(users.Rows);
         users.Provider.ExecuteAsync<Task<User?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User?>(actor));
@@ -671,9 +671,9 @@ public sealed class UsersServiceTests
     }
 
     [Theory]
-    [InlineData(false, "")]
-    [InlineData(true, "id\0")]
-    public async Task Query_OnInvalidSelectedId_RejectsBeforeStorage(bool staff, string id)
+    [InlineData(false, 0L)]
+    [InlineData(true, -1L)]
+    public async Task Query_OnInvalidSelectedId_RejectsBeforeStorage(bool staff, long id)
     {
         // Arrange
         authContext.IsAuthorizedAsync(Arg.Any<string>()).Returns(true);
@@ -694,8 +694,8 @@ public sealed class UsersServiceTests
     {
         // Arrange
         authContext.IsAuthorizedAsync(AppPolicies.RequireUser).Returns(category != "role");
-        authContext.UserId.Returns(category == "identity" ? null : "actor");
-        var id = category == "identifier" ? "" : "target";
+        authContext.UserId.Returns(category == "identity" ? null : 11L);
+        var id = category == "identifier" ? 0L : 12L;
 
         // Act
         var error = await Record.ExceptionAsync(() => sut.GetProfileAsync(id));
@@ -719,8 +719,8 @@ public sealed class UsersServiceTests
     {
         // Arrange
         authContext.IsAuthorizedAsync(AppPolicies.RequireUser).Returns(category != "role");
-        authContext.UserId.Returns("actor");
-        var id = category switch { "identifier" => "", "other-account" => "target", _ => "actor" };
+        authContext.UserId.Returns(11L);
+        var id = category switch { "identifier" => 0L, "other-account" => 12L, _ => 11L };
         var request = new ReplaceUserProfileLinksRequest { Links = category == "request" ? [null] : [] };
 
         // Act
@@ -749,11 +749,11 @@ public sealed class UsersServiceTests
     {
         // Arrange
         authContext.IsAuthorizedAsync(AppPolicies.RequireUser).Returns(category != "role");
-        authContext.UserId.Returns(category == "identity" ? null : "actor");
+        authContext.UserId.Returns(category == "identity" ? null : 11L);
         authContext.SecurityStamp.Returns(category == "stamp" ? null : "stamp");
 
         // Act
-        var error = await Record.ExceptionAsync(() => sut.AddFavoriteGameAsync(new AddUserFavoriteGameRequest { GameId = Guid.NewGuid() }));
+        var error = await Record.ExceptionAsync(() => sut.AddFavoriteGameAsync(new AddUserFavoriteGameRequest { GameId = 108L }));
 
         // Assert
         Assert.IsType(category == "role" ? typeof(AuthorizationException) : typeof(AuthenticationException), error);
@@ -764,7 +764,7 @@ public sealed class UsersServiceTests
     public async Task RemoveFavoriteGameAsync_OnDeniedCaller_UsesSharedPermissionGate()
     {
         // Act & Assert
-        await Assert.ThrowsAsync<AuthorizationException>(() => sut.RemoveFavoriteGameAsync(Guid.NewGuid()));
+        await Assert.ThrowsAsync<AuthorizationException>(() => sut.RemoveFavoriteGameAsync(109L));
         Assert.Empty(context.ReceivedCalls());
     }
 
@@ -777,9 +777,9 @@ public sealed class UsersServiceTests
     {
         // Arrange
         authContext.IsAuthorizedAsync(AppPolicies.RequireUser).Returns(category != "role");
-        authContext.UserId.Returns(category == "identity" ? null : "actor");
+        authContext.UserId.Returns(category == "identity" ? null : 11L);
         authContext.SecurityStamp.Returns(category is "stamp" or "self" ? null : "stamp");
-        var request = new FollowUserRequest { UserId = category == "self" ? "actor" : "target" };
+        var request = new FollowUserRequest { UserId = category == "self" ? 11L : 12L };
 
         // Act
         var error = await Record.ExceptionAsync(() => sut.FollowAsync(request));
@@ -799,11 +799,11 @@ public sealed class UsersServiceTests
     {
         // Arrange
         authContext.IsAuthorizedAsync(AppPolicies.RequireUser).Returns(true);
-        authContext.UserId.Returns("actor");
+        authContext.UserId.Returns(11L);
         authContext.SecurityStamp.Returns((string?)null);
 
         // Act & Assert
-        await Assert.ThrowsAsync<AuthenticationException>(() => sut.UnfollowAsync("actor"));
+        await Assert.ThrowsAsync<AuthenticationException>(() => sut.UnfollowAsync(11L));
         Assert.Empty(context.ReceivedCalls());
     }
 
@@ -814,8 +814,8 @@ public sealed class UsersServiceTests
     {
         // Arrange
         Func<Task> action = remove
-            ? () => sut.UnfollowAsync("target\0")
-            : () => sut.FollowAsync(new FollowUserRequest { UserId = "target\0" });
+            ? () => sut.UnfollowAsync(-1L)
+            : () => sut.FollowAsync(new FollowUserRequest { UserId = -1L });
 
         // Act & Assert
         await Assert.ThrowsAsync<BusinessValidationException>(action);
@@ -828,7 +828,7 @@ public sealed class UsersServiceTests
     public async Task ProfilePicture_OnMissingIdentity_RejectsBeforeFileOrDatabaseAccess(bool remove)
     {
         // Arrange
-        authContext.UserId.Returns((string?)null);
+        authContext.UserId.Returns((long?)null);
         using var content = new MemoryStream();
         Func<Task> action = remove
             ? () => sut.RemoveProfilePictureAsync()
@@ -844,7 +844,7 @@ public sealed class UsersServiceTests
     public async Task SetProfilePictureAsync_OnStagingFailure_DoesNotStartDatabaseWrite()
     {
         // Arrange
-        authContext.UserId.Returns("actor");
+        authContext.UserId.Returns(11L);
         using var content = new MemoryStream();
         var error = new IOException("staging-failure");
         files.StageAsync(StoredFileKind.Picture, StoredFileLimits.ProfilePictureBytes, "picture.png", "image/png", content, CancellationToken.None)
@@ -856,17 +856,17 @@ public sealed class UsersServiceTests
         // Assert
         Assert.Same(error, result);
         Assert.Empty(context.ReceivedCalls());
-        files.DidNotReceive().CleanUpBlob(Arg.Any<Guid>(), Arg.Any<Guid?>());
+        files.DidNotReceive().CleanUpBlob(Arg.Any<Guid>(), Arg.Any<long?>());
     }
 
     [Fact]
     public async Task DeleteAsync_OnMissingActorIdentity_RejectsBeforeTargetLookup()
     {
         // Arrange
-        authContext.UserId.Returns((string?)null);
+        authContext.UserId.Returns((long?)null);
 
         // Act & Assert
-        await Assert.ThrowsAsync<AuthenticationException>(() => sut.DeleteAsync("target"));
+        await Assert.ThrowsAsync<AuthenticationException>(() => sut.DeleteAsync(12L));
         Assert.Empty(userManager.ReceivedCalls());
     }
 
@@ -882,9 +882,9 @@ public sealed class UsersServiceTests
     public async Task DeleteAsync_OnIdentityFailure_StopsBeforeCleanupOrCommit(string operation)
     {
         // Arrange
-        var user = new User { Id = "target" };
-        authContext.UserId.Returns("actor");
-        userManager.FindByIdAsync(user.Id).Returns(user);
+        var user = new User { Id = 12L };
+        authContext.UserId.Returns(11L);
+        userManager.FindByIdAsync(user.Id.ToString(CultureInfo.InvariantCulture)).Returns(user);
         userManager.GetRolesAsync(user).Returns(operation == "email" ? new List<string>() : [AppRoles.User]);
         userManager.RemoveFromRolesAsync(user, Arg.Any<IEnumerable<string>>()).Returns(IdentityResult.Success);
         userManager.RemovePasswordAsync(user).Returns(IdentityResult.Success);

@@ -10,6 +10,8 @@
 - Codebase inspected at: `4e76979` (baseline), `a5ae178` (internal account IDs).
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [Account access](0002-account-access.md); [User deletion](0007-user-deletion.md); [User moderation](0008-user-moderation.md); [API infrastructure](0010-api-infrastructure.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 This SDD defines the target for US-0002 from the [confirmed register](../specification-review.md).
@@ -56,7 +58,7 @@ Membership and audit changes belong in business service logic, not controller co
 
 [AppRoles](../../src/Unrolld.Business/Models/Auth/AppRoles.cs) defines `Admin`, `Moderator`, and `User`.
 Use the exact allowlist for assignment, not role rank or a case-insensitive comparison.
-[AppUserRole](../../src/Unrolld.Data/Entities/AppUserRole.cs) remains the Identity string-key join entity.
+[AppUserRole](../../src/Unrolld.Data/Entities/AppUserRole.cs) remains the Identity numeric-key join entity.
 Retain its composite account/role key and required relationships.
 Successful assignment adds exactly one missing membership and removes none.
 No role seed changes or custom roles are required.
@@ -117,7 +119,7 @@ No process-local lock or handwritten SQL replaces the selected persistent coordi
 |---|---|
 | Method and route | `PUT /api/users/{userId}/roles/{role}`. |
 | Input | Bind required `UserId` and `Role` through `[FromRoute] AssignRoleRequest`. No body is required. |
-| Account ID validation | Require a nonblank string without NUL. Treat the ID as opaque text. Use `FindByIdAsync`. |
+| Account ID validation | Require a positive `long`. Use invariant decimal text with `FindByIdAsync`. |
 | Role validation | Exactly `Admin`, `Moderator`, or `User`; no trimming or case normalization. |
 | Text validation | Reject NUL and overlong mapped fields before persistence. No silently normalized invalid role is accepted. |
 | Actor | Authenticated `sub`, never a request field. |
@@ -219,7 +221,7 @@ These facts describe source at the recorded revision. They do not override the t
 | Source | Observed implementation and target gap |
 |---|---|
 | [UserRolesController](../../src/Unrolld.Api/Controllers/UserRolesController.cs), lines 8–18. | Uses the Admin policy. A new membership returns 201 with Location; a repeated assignment returns 204. |
-| [AssignRoleRequest](../../src/Unrolld.Business/Models/Auth/AssignRoleRequest.cs). | Requires account ID and exact role from the route. Both reject NUL; the role retains its storage-aligned maximum. |
+| [AssignRoleRequest](../../src/Unrolld.Business/Models/Auth/AssignRoleRequest.cs). | Requires a positive numeric account ID and exact role from the route. The role rejects NUL and retains its storage-aligned maximum. |
 | [AuthService](../../src/Unrolld.Business/Services/AuthService.cs). | Validates the request, resolves the account ID, and returns a creation flag. Existing membership causes no write. |
 | `AuthService.AssignRoleAsync`, lines 154–172. | Has no actor lookup, self/deleted-target guard, durable audit, encompassing transaction, or explicit shared concurrency retry. |
 | [AppUserRoleConfiguration](../../src/Unrolld.Data/Configurations/AppUserRoleConfiguration.cs); [model snapshot](../../src/Unrolld.Data/Migrations/AppDbContextModelSnapshot.cs). | Maps required relationships, composite membership key, and account concurrency stamp. This does not prove coordinated assignment races. |

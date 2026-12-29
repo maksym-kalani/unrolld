@@ -8,6 +8,8 @@
 - Codebase inspected at: `eefbc0c63cecd29cd0365d7f345eb63b660d5565`.
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [discovery](0005-game-system-discovery.md); [shared lists](0009-shared-list-queries.md); [soft delete](0015-shared-soft-delete.md); [reviews](0016-game-system-ratings-and-reviews.md); [rating summary](0017-game-system-rating-summary.md); [links](0019-game-system-links.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 A tag belongs to one game system. Users see and filter tags in the catalog. Staff use separate operations to add or remove one value.
@@ -27,7 +29,7 @@ There is no tag catalog, public tag ID, or rename operation. Keep existing catal
 
 ### Storage and mapping
 
-- Add `GameTag` with a service-generated `Guid Id`, required `GameId`, `Game` navigation, and required `Value`.
+- Add `GameTag` with a database-generated `long Id`, required `GameId`, `Game` navigation, and required `Value`.
 - Add `Game.Tags` as an initially empty `ICollection<GameTag>` and register `AppDbContext.GameTags`.
 - Configure the required relationship and cascade behavior as for `GameLink`. Soft deletion does not remove tag rows.
 - Use `character varying(64)` and the PostgreSQL `C` collation on `Value`. Use a unique index named `IX_GameTags_GameId_Value` on `(GameId, Value)`.
@@ -88,7 +90,7 @@ For example, `Location: /api/games/{id}/tags?value=Sci-fi`.
 Framework route generation includes the configured path base and URL-encodes the exact saved value.
 Clients can use that URI for DELETE. It does not introduce an item GET.
 Clients URL-encode query values. For example, transmit `Rules/Print` as `Rules%2FPrint`.
-Keep the `{id:guid}` route constraint. Do not add a tag read, rename, or replacement route.
+Keep the `{id:long}` route constraint. Do not add a tag read, rename, or replacement route.
 
 | Condition | Result |
 |---|---|

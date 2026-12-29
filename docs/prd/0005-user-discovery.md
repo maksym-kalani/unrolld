@@ -1,6 +1,7 @@
 # User discovery — PRD 0005
 
 - Feature: `user-discovery`
+- Numeric key revision: [SDD 0038](../sdd/0038-numeric-entity-identifiers.md) applies to account and picture identifiers.
 - Status: Approved
 - Approved file API revision: Draft Git blob `99ec7c0dc9a852994ccce71150dfed75ee3d4744`, approved by the user.
 - Approved directory visibility revision: Draft Git blob `ce21babe9e1bab2ceacbcbff59bd65972674a06f`, approved by the user.
@@ -66,7 +67,7 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 19. Substring, casing, and spacing behavior remains unchanged. Database-specific matching and ordering have one authoritative implementation.
 20. Each response uses one ban-evaluation time for filtering and displayed status.
 21. Totals and items need not share a snapshot. Concurrent changes can alter totals, membership, and later pages.
-22. Both lists match the full account ID exactly, including in the staff deleted-only view. All other filters and access rules still apply.
+22. Both lists match the positive numeric account ID exactly, including in the staff deleted-only view. All other filters and access rules still apply.
 23. The filter does not change response fields or pagination. If no visible account matches all filters, the product returns HTTP 200 with an empty page.
 24. If the caller omits the account ID, the list does not filter by ID. An empty or whitespace-only ID returns HTTP 400.
 25. The staff list does not return profile picture IDs. A profile picture ID does not change search, order, or access rules.
@@ -86,7 +87,7 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 | US-0005-AC-09 | A permitted caller supplies invalid text or list controls. | The product rejects overlong text, NUL, invalid sort directions, and unsupported sorts. Pages start at one; sizes range from one through 100. |
 | US-0005-AC-10 | A permitted caller supplies protected filters or sorts on the ordinary list, including role filters or sorts. | The product returns HTTP 403 before input validation. Blank, false, repeated, malformed, or otherwise ignored protected inputs also cause denial. They cannot change results or totals. |
 | US-0005-AC-11 | Staff discover deleted accounts. | Each item contains only the original ID, stored replacement username, creation time, deletion status, and current moderation ban status. Former usernames and email addresses cannot affect results, order, or totals. |
-| US-0005-AC-12 | A permitted caller supplies a nonblank account ID on either list, including the staff deleted-only view. | The page contains only the exact ID match if it is visible, meets all filters, and falls on the selected page. If no visible account matches all filters, the product returns HTTP 200 with an empty page and a total of zero. |
+| US-0005-AC-12 | A permitted caller supplies a positive numeric account ID on either list, including the staff deleted-only view. | The page contains only the exact ID match if it is visible, meets all filters, and falls on the selected page. If no visible account matches all filters, the product returns HTTP 200 with an empty page and a total of zero. |
 | US-0005-AC-13 | A permitted caller omits the ID or supplies an empty or whitespace-only ID. | An omitted ID does not change the list. A supplied blank ID returns HTTP 400. |
 
 ## Confirmed decisions and precedents

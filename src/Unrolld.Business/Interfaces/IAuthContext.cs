@@ -8,8 +8,8 @@ public interface IAuthContext
     /// <summary>
     /// Gets the account ID from the current request.
     /// </summary>
-    /// <value>The account ID, or null when no subject claim is available.</value>
-    string? UserId { get; }
+    /// <value>The positive account ID, or null when the subject claim is absent or invalid.</value>
+    long? UserId { get; }
 
     /// <summary>Gets the security stamp from the current request.</summary>
     /// <value>The stamp claim, or null when the claim is absent.</value>

@@ -9,6 +9,7 @@ namespace Unrolld.IntegrationTests.Games;
 
 public sealed class GameRatingSortTests : IntegrationTestBase
 {
+    private readonly Dictionary<int, Game> games = [];
     [Theory]
     [InlineData("ratingcount", "", "4,5,1,3,2")]
     [InlineData("RatingCount", "Desc", "2,1,3,4,5")]
@@ -31,7 +32,7 @@ public sealed class GameRatingSortTests : IntegrationTestBase
             Assert.Equal(5, page.TotalCount);
             var item = Assert.Single(page.Items);
             int expectedId = expectedOrder[number - 1][0] - '0';
-            Assert.Equal(GameId(expectedId), item.GetProperty("id").GetGuid());
+            Assert.Equal(GameId(expectedId), item.GetProperty("id").GetInt64());
             var summary = item.GetProperty("ratingSummary");
             Assert.Equal(counts[expectedId - 1], summary.GetProperty("ratingCount").GetInt64());
             var average = summary.GetProperty("averageRating");
@@ -60,11 +61,11 @@ public sealed class GameRatingSortTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(forbidden, HttpStatusCode.Forbidden);
     }
 
-    private static Guid GameId(int number) => new(number, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    private long GameId(int number) => games[number].Id;
 
     private async Task SeedGamesAsync()
     {
-        var authors = new string[4];
+        var authors = new long[4];
         for (int index = 0; index < authors.Length; index++)
             authors[index] = (await Environment.CreateActorAsync("User")).Id;
 
@@ -80,14 +81,14 @@ public sealed class GameRatingSortTests : IntegrationTestBase
 
         void AddGame(int number, string name, int[] ratings, DateTime? deletedAt = null)
         {
-            Guid id = GameId(number);
-            db.Games.Add(new Game { Id = id, Name = name, CreatedAt = DateTime.UnixEpoch, DeletedAt = deletedAt });
+            var game = new Game { Name = name, CreatedAt = DateTime.UnixEpoch, DeletedAt = deletedAt };
+            games.Add(number, game);
+            db.Games.Add(game);
             for (int index = 0; index < ratings.Length; index++)
             {
                 db.Reviews.Add(new Review
                 {
-                    Id = Guid.NewGuid(),
-                    GameId = id,
+                    Game = game,
                     AuthorId = authors[index],
                     Rating = ratings[index],
                     Text = "Review",

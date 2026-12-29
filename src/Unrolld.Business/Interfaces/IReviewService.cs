@@ -24,11 +24,11 @@ public interface IReviewService
     /// <param name="request">The replacement fields.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The saved review.</returns>
-    Task<ReviewResponse> UpdateAsync(Guid reviewId, UpdateReviewRequest request,
+    Task<ReviewResponse> UpdateAsync(long reviewId, UpdateReviewRequest request,
         CancellationToken ct = default);
 
     /// <summary>Removes a review as its author or an authorized moderator.</summary>
     /// <param name="reviewId">The review ID.</param>
     /// <param name="ct">The cancellation token.</param>
-    Task DeleteAsync(Guid reviewId, CancellationToken ct = default);
+    Task DeleteAsync(long reviewId, CancellationToken ct = default);
 }

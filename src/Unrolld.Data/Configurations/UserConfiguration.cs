@@ -7,6 +7,9 @@ namespace Unrolld.Data.Configurations;
 public sealed class UserConfiguration : IEntityTypeConfiguration<User>
 {
     /// <inheritdoc />
-    public void Configure(EntityTypeBuilder<User> builder) =>
+    public void Configure(EntityTypeBuilder<User> builder)
+    {
+        builder.Property(user => user.Id).UseIdentityAlwaysColumn();
         builder.HasOne<StoredFile>().WithMany().HasForeignKey(x => x.ProfilePictureId).OnDelete(DeleteBehavior.Restrict);
+    }
 }

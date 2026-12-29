@@ -8,6 +8,8 @@
 - Codebase inspected at: `4e76979`
 - Related PRDs/SDDs: [Standards](0001-project-standards.md), [Catalog discovery](0005-game-system-discovery.md), [User discovery](0006-user-discovery.md), [Moderation](0008-user-moderation.md), [Account access](0002-account-access.md), [API infrastructure](0010-api-infrastructure.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 Catalog, user, and ban lists share page selection and sorting code.
@@ -25,7 +27,7 @@ The user approved this question-free document under REVIEW-01. Document approval
 | Map accepted sort names to expressions. | Server-controlled fields prevent unchecked client sort expressions. | Existing `SortMap<TEntity>` and SDD 0001. |
 | Add an ascending ID tie-breaker. | Equal primary values have stable order for unchanged data. This does not freeze pages during writes. | Existing helper; DEC-45 and TECH-07 option A. |
 | Keep separate count and page reads. | Concurrent writes can change totals, membership, and later pages. No shared snapshot is required. | DEC-45 and TECH-07 option A. |
-| Keep current search and spacing rules. | PostgreSQL defines provider-specific matching and ordering. Universal Unicode, null, and UUID equivalence is not promised. | DEC-46 and TECH-08 option A. |
+| Keep current search and spacing rules. | PostgreSQL defines provider-specific matching and ordering. Universal Unicode, null, and numeric ID equivalence is not promised. | DEC-46 and TECH-08 option A. |
 | Use one ban-evaluation time per response. | Filtering and displayed status use the same expiry boundary, without creating a data snapshot. | DEC-46 and TECH-08 option A. |
 | Reject invalid enums, NUL text, and overlong mapped fields. | Validation precedes persistence. Valid-input semantics remain unchanged. | DEC-47 and TECH-09 option A. |
 | Map after materialization. | Explicit response mapping remains compatible with the existing layers. | Existing query helper and SDD 0001. |
@@ -103,7 +105,7 @@ Nonblank search inputs retain leading, trailing, and internal spaces.
 Exact role and account-ID filters keep their resource-specific comparison rules; they are not substring searches.
 
 PostgreSQL and its configured collation are authoritative for runtime matching and ordering.
-Verify Unicode lowercasing, null placement, UUID ties, and SQL translation with PostgreSQL.
+Verify Unicode lowercasing, null placement, numeric ID ties, and SQL translation with PostgreSQL.
 Do not infer universal provider equivalence from ASCII or EF InMemory tests.
 No new explicit null ordering or locale-independent case folding is selected.
 
@@ -168,7 +170,7 @@ These references identify inspected code and existing tests, not new execution r
 
 - TECH-07–TECH-09 resolve consistency, provider semantics, and validation policy. The user approved this question-free document under REVIEW-01.
 - Count and item reads intentionally have no shared snapshot; concurrent changes remain visible.
-- PostgreSQL translation, Unicode, null placement, UUID order, and concurrent reads remain unverified.
+- PostgreSQL translation, Unicode, null placement, numeric ID order, and concurrent reads remain unverified.
 - Current NUL guards cover only user `Search` and `Role`, not all request text.
 - Current `SortDirection` lacks explicit enum validation, and the helper silently treats undefined directions as ascending.
 - Current user discovery lacks the target audience-specific typed contracts and protected-capability rejection.

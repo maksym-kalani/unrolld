@@ -9,6 +9,7 @@ public sealed class CampaignCharacterActivityPeriodConfiguration : IEntityTypeCo
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<CampaignCharacterActivityPeriod> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.HasOne(period => period.Character).WithMany(character => character.ActivityPeriods)
             .HasForeignKey(period => period.CharacterId).OnDelete(DeleteBehavior.Cascade);
         builder.HasIndex(period => period.CharacterId);

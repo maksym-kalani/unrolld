@@ -7,6 +7,8 @@
 - Codebase inspected at: `4e76979d3fb6b8e6a7effe6363ae4258407d0809` (baseline), `bcbfe96` (logging).
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [Role administration](0003-role-administration.md); [User deletion](0007-user-deletion.md); [User moderation](0008-user-moderation.md); [API infrastructure](0010-api-infrastructure.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 This SDD defines the target design for US-0001 from the [confirmed register](../specification-review.md).
@@ -49,7 +51,7 @@ Response mapping uses an explicit mapper. Operation logs must not contain secret
 
 ### Identity and refresh records
 
-`User` remains an Identity account with string identifiers, `CreatedAt`, and `DeletedAt`.
+`User` remains an Identity account with `long` identifiers, `CreatedAt`, and `DeletedAt`.
 Identity still maps this entity to `AspNetUsers`.
 Its security stamp controls account-wide access revocation.
 Its EF concurrency state orders conflicting writes; a concurrency revision is not an access-token revocation stamp.

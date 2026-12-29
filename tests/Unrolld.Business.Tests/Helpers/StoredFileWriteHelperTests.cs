@@ -55,7 +55,7 @@ public sealed class StoredFileWriteHelperTests
         await StoredFileWriteHelper.CleanUpFailedWriteAsync(files, logger, blobKey, transaction, !rollbackFails, original);
 
         // Assert
-        files.DidNotReceive().CleanUpBlob(Arg.Any<Guid>(), Arg.Any<Guid?>());
+        files.DidNotReceive().CleanUpBlob(Arg.Any<Guid>(), Arg.Any<long?>());
         var calls = logger.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log)).ToList();
         Assert.Equal(rollbackFails ? 2 : 1, calls.Count);
         var retained = Assert.Single(calls, call => ReferenceEquals(call.GetArguments()[3], original));

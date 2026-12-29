@@ -9,6 +9,8 @@
 - Codebase inspected at: `f729210de17c7b59bbbc8418ab5baae1e9232ec3`, with the user-approved limit of 25 active participants in the working tree.
 - Related SDDs: [Project standards](0001-project-standards.md), [user deletion](0007-user-deletion.md), [notifications](0027-notifications.md), [user follows](0030-user-follows.md), and [campaign participation](0033-campaign-participation-and-master-transfer.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 `CampaignService` owns campaign group writes. Reuse its active-membership query, manager check, campaign version check, and account coordination. Unlike transfer or removal, a send coordinates only the sender and the selected recipient.
@@ -29,7 +31,7 @@
 
 ### Storage and reads
 
-Add `CampaignInvitation`, its EF configuration, and `AppDbContext.CampaignInvitations`. Store a service-generated GUID, campaign ID, sender ID, recipient ID, and UTC creation time. Use the existing account ID type and restricted foreign keys to the campaign and both accounts.
+Add `CampaignInvitation`, its EF configuration, and `AppDbContext.CampaignInvitations`. Store a database-generated `bigint` identity key, campaign ID, sender ID, recipient ID, and UTC creation time. Use the existing account ID type and restricted foreign keys to the campaign and both accounts.
 
 Store a nullable `Decision` as a bounded string enum with values `Accepted` and `Declined`. A null decision is pending. Use PostgreSQL `xmin` for tracked response updates, as for campaign writes. Add a unique filtered index on campaign and recipient for pending rows. Index the pending list by recipient, creation time descending, and ID ascending.
 
@@ -57,13 +59,13 @@ In `UsersService.DeleteAsync`, use `ExecuteDeleteAsync` to remove pending invita
 
 | Method and route | Request and result |
 |---|---|
-| `POST /api/campaigns/{id:guid}/invitations` | Accept `{ "userId": "<account-id>" }`. Return `201 Created` with no body or `Location` header. |
+| `POST /api/campaigns/{id:long}/invitations` | Accept `{ "userId": 42 }`. Return `201 Created` with no body or `Location` header. |
 | `GET /api/users/me/invitations` | Accept `page` and `pageSize`. Return `200` with `PagedResponse<CampaignInvitationResponse>`. Do not accept an invitation ID or a different recipient ID as a selector. |
-| `PUT /api/users/me/campaign-invitations/{id:guid}/response` | Accept `{ "decision": "accept" }` or `{ "decision": "decline" }`. Return `204 No Content` after the first successful response. |
+| `PUT /api/users/me/campaign-invitations/{id:long}/response` | Accept `{ "decision": "accept" }` or `{ "decision": "decline" }`. Return `204 No Content` after the first successful response. |
 
 A list item contains `id`, `campaignId`, `campaignName`, `campaignStatus`, `senderUserId`, `senderUsername`, and `createdAt`. Use the existing campaign status names and omit `senderUsername` when the sender profile is not visible. Do not return decisions, recipient IDs, or other account data. Use the default and maximum page sizes from `PagedRequest`.
 
-Use `RequireUser`, `no-store`, and shared Problem Details. Use `[Required]` and `[NoNullByte]` for the target ID, and `[Required]` and `[AllowedValues]` for the decision. Apply `RequestValidationHelper.Validate` at the service entry points. Account IDs are opaque.
+Use `RequireUser`, `no-store`, and shared Problem Details. Use a positive-ID range for the numeric target ID, and `[Required]` and `[AllowedValues]` for the decision. Apply `RequestValidationHelper.Validate` at the service entry points. Account IDs are positive `long` values.
 
 Use `400` for invalid request fields or paging. Use `401` for missing or invalid authentication. Use `403` for an eligible signed-in sender without active campaign authority. A missing campaign or unavailable target returns `404`. A missing invitation and another recipient's invitation give the same `404`.
 

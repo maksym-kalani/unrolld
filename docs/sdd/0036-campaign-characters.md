@@ -9,6 +9,8 @@
 - Codebase inspected at: `e941c8ecd91119b58763ab90859a1370856e3a46`.
 - Related SDDs: [Project standards](0001-project-standards.md), [list queries](0009-shared-list-queries.md), [file uploads](0018-file-uploads.md), [campaign creation](0031-campaign-creation-and-discovery.md), [participation](0033-campaign-participation-and-master-transfer.md), and [campaign status](0035-campaign-status.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 `CampaignService.LeaveAsync` and `RemoveParticipantAsync` are the closest writes. Reuse active membership, account eligibility, and campaign version checks. Character writes require the owner to be active and not the current master. They send no notification.
@@ -34,9 +36,9 @@
 
 ### Character records and reads
 
-Add `CampaignCharacter` with an application-generated UUID, a required `CampaignParticipantId`, `Name`, and nullable `PictureId`. The owner and picture use restrictive foreign keys. Index the owner and the picture reference. The service does not accept a picture ID or owner ID from the caller. Do not apply a unique name rule; the character ID identifies the record.
+Add `CampaignCharacter` with an database-generated `bigint` identity key, a required `CampaignParticipantId`, `Name`, and nullable `PictureId`. The owner and picture use restrictive foreign keys. Index the owner and the picture reference. The service does not accept a picture ID or owner ID from the caller. Do not apply a unique name rule; the character ID identifies the record.
 
-Add `CampaignCharacterActivityPeriod` with an application-generated UUID, a required `CharacterId`, `StartedOn`, `StartedAt`, nullable `EndedOn`, and nullable `EndedAt`. Store effective dates as `DateOnly` in the instance time zone and recording times as UTC `DateTime`. Both end fields are null while the period is open. Use a unique filtered index on `CharacterId` where `EndedAt` is null, as for `CampaignParticipationPeriod`. Configure cascading deletion from the character to its periods.
+Add `CampaignCharacterActivityPeriod` with an database-generated `bigint` identity key, a required `CharacterId`, `StartedOn`, `StartedAt`, nullable `EndedOn`, and nullable `EndedAt`. Store effective dates as `DateOnly` in the instance time zone and recording times as UTC `DateTime`. Both end fields are null while the period is open. Use a unique filtered index on `CharacterId` where `EndedAt` is null, as for `CampaignParticipationPeriod`. Configure cascading deletion from the character to its periods.
 
 An open period is the only source of `isActive`. Project it with an existence check. Do not store a separate active flag. Do not expose activity periods in the character or unified history API. Later session tasks can use the stored dates and times without a character history endpoint. This design does not choose a session matching rule.
 
@@ -67,7 +69,7 @@ Extend `StoredFileService.OpenAsync` to resolve a picture ID from a current char
 
 ## Contracts and access control
 
-All routes use `RequireUser`. Use `no-store` for character JSON and picture write responses. In this table, `C` is `/api/campaigns/{id:guid}/characters`, and `I` is `C/{characterId:guid}`.
+All routes use `RequireUser`. Use `no-store` for character JSON and picture write responses. In this table, `C` is `/api/campaigns/{id:long}/characters`, and `I` is `C/{characterId:long}`.
 
 | Method and route | Request | Success |
 |---|---|---|
@@ -78,7 +80,7 @@ All routes use `RequireUser`. Use `no-store` for character JSON and picture writ
 | `DELETE I` | No body. | `204`. |
 | `POST I/picture` | One `multipart/form-data` part named `file`. | `201` and a file `Location` on first upload. `200` on replacement. Both return `StoredFilePictureResponse`. |
 | `DELETE I/picture` | No body. | `204`. |
-| `GET /api/files/{fileId:guid}` | Existing route. | The current visible picture, with the existing cache contract. |
+| `GET /api/files/{fileId:long}` | Existing route. | The current visible picture, with the existing cache contract. |
 
 `CampaignCharacterResponse` returns `id`, `userId`, `name`, `isActive`, and `pictureId`. `pictureId` is null without a picture. `userId` is the stable owner account ID. No profile fields, storage keys, role overrides, or effective dates are part of the contract.
 

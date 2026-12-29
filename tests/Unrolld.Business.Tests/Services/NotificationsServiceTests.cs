@@ -44,10 +44,10 @@ public sealed class NotificationsServiceTests
         request.Kind = NotificationKind.CampaignMasterChanged;
         request.Context = new NotificationContext
         {
-            ActorUserId = "actor",
-            CampaignId = Guid.NewGuid(),
-            PreviousMasterUserId = "previous",
-            NewMasterUserId = "new",
+            ActorUserId = 11L,
+            CampaignId = 148L,
+            PreviousMasterUserId = 18L,
+            NewMasterUserId = 19L,
         };
         using var cancellation = new CancellationTokenSource();
 
@@ -56,7 +56,7 @@ public sealed class NotificationsServiceTests
 
         // Assert
         Assert.NotNull(added);
-        Assert.NotEqual(Guid.Empty, added.Id);
+        Assert.Equal(0L, added.Id);
         Assert.Equal(added.Id, result.Id);
         Assert.Equal(request.RecipientId, added.RecipientId);
         Assert.Equal(request.Title, added.Title);
@@ -144,12 +144,12 @@ public sealed class NotificationsServiceTests
     public async Task RecipientOperation_OnMissingIdentity_RejectsBeforeStorage(string operation)
     {
         // Arrange
-        authContext.UserId.Returns((string?)null);
+        authContext.UserId.Returns((long?)null);
         Func<Task> action = operation switch
         {
             "query" => () => sut.QueryAsync(new NotificationQueryRequest()),
             "count" => () => sut.CountUnseenAsync(),
-            _ => () => sut.MarkAsSeenAsync(new MarkNotificationsAsSeenRequest { NotificationIds = [Guid.NewGuid()] }),
+            _ => () => sut.MarkAsSeenAsync(new MarkNotificationsAsSeenRequest { NotificationIds = [149L] }),
         };
 
         // Act & Assert
@@ -164,7 +164,7 @@ public sealed class NotificationsServiceTests
     public async Task MarkAsSeenAsync_OnInvalidSelection_RejectsBeforeRecipientOrStorage(int count)
     {
         // Arrange
-        var request = new MarkNotificationsAsSeenRequest { NotificationIds = count < 0 ? null! : Enumerable.Repeat(Guid.NewGuid(), count).ToArray() };
+        var request = new MarkNotificationsAsSeenRequest { NotificationIds = count < 0 ? null! : Enumerable.Repeat(150L, count).ToArray() };
 
         // Act & Assert
         await Assert.ThrowsAsync<BusinessValidationException>(() => sut.MarkAsSeenAsync(request));
@@ -180,7 +180,7 @@ public sealed class NotificationsServiceTests
     public async Task CreateAsync_OnRecipientAndSaveOutcomes_MapsFailureOrCommits(string outcome)
     {
         // Arrange
-        var user = new User { Id = "recipient", ConcurrencyStamp = "before" };
+        var user = new User { Id = 17L, ConcurrencyStamp = "before" };
         var users = new MockQuery<User>();
         context.Users.Returns(users.Rows);
         users.Provider.ExecuteAsync<Task<User?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(outcome == "missing" ? null : user));
@@ -200,7 +200,7 @@ public sealed class NotificationsServiceTests
         {
             Assert.Null(error);
             Assert.NotEqual("before", user.ConcurrencyStamp);
-            notifications.Rows.Received(1).Add(Arg.Is<Notification>(item => item.RecipientId == "recipient" && item.Id != Guid.Empty));
+            notifications.Rows.Received(1).Add(Arg.Is<Notification>(item => item.RecipientId == 17L && item.Id == 0L));
         }
         else
             Assert.IsType(outcome == "missing" ? typeof(NotFoundException) : typeof(ConflictException), error);
@@ -214,9 +214,9 @@ public sealed class NotificationsServiceTests
     public async Task QueryAsync_OnFilterBranch_MapsSelectedRowsAndCount(string filter, bool populated)
     {
         // Arrange
-        authContext.UserId.Returns("recipient");
+        authContext.UserId.Returns(17L);
         clock.GetUtcNow().Returns(new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        Notification[] items = populated ? [new() { Id = Guid.NewGuid(), RecipientId = "recipient", Title = "Title", Description = "Description", Kind = NotificationKind.NewFollower, ActorUserId = "actor", SeenAt = DateTime.UnixEpoch }] : [];
+        Notification[] items = populated ? [new() { Id = 151L, RecipientId = 17L, Title = "Title", Description = "Description", Kind = NotificationKind.NewFollower, ActorUserId = 11L, SeenAt = DateTime.UnixEpoch }] : [];
         var notifications = new MockQuery<Notification>(items);
         context.Set<Notification>().Returns(notifications.Rows);
         notifications.Provider.ExecuteAsync<Task<int>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(populated ? 7 : 0));
@@ -234,7 +234,7 @@ public sealed class NotificationsServiceTests
     public async Task CountUnseenAsync_OnDependencyCount_ReturnsCountWithCancellation()
     {
         // Arrange
-        authContext.UserId.Returns("recipient");
+        authContext.UserId.Returns(17L);
         var notifications = new MockQuery<Notification>();
         context.Set<Notification>().Returns(notifications.Rows);
         notifications.Provider.ExecuteAsync<Task<int>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(7));
@@ -256,13 +256,13 @@ public sealed class NotificationsServiceTests
     public async Task MarkAsSeenAsync_OnChangedOrAlreadySeenCount_MapsAvailabilityAndDeduplicates(int changed, int seen, bool duplicate, bool accepted)
     {
         // Arrange
-        authContext.UserId.Returns("recipient");
+        authContext.UserId.Returns(17L);
         clock.GetUtcNow().Returns(new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero));
         var notifications = new MockQuery<Notification>();
         context.Set<Notification>().Returns(notifications.Rows);
         notifications.Provider.ExecuteAsync<Task<int>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(changed), Task.FromResult(seen));
-        var id = Guid.NewGuid();
+        var id = 152L;
         var request = new MarkNotificationsAsSeenRequest { NotificationIds = duplicate ? [id, id] : [id] };
 
         // Act
@@ -298,10 +298,10 @@ public sealed class NotificationsServiceTests
 
     private static CreateNotificationRequest Request() => new()
     {
-        RecipientId = "recipient",
+        RecipientId = 17L,
         Title = "Title",
         Description = "Description",
         Kind = NotificationKind.NewFollower,
-        Context = new NotificationContext { ActorUserId = "actor" },
+        Context = new NotificationContext { ActorUserId = 11L },
     };
 }

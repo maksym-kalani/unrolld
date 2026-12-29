@@ -10,6 +10,6 @@ public class RefreshTokenRequest
     public string RefreshToken { get; set; } = string.Empty;
 
     [System.Text.Json.Serialization.JsonIgnore]
-    [NoNullByte]
-    public string? UserId { get; set; }
+    [Range(1, long.MaxValue)]
+    public long? UserId { get; set; }
 }

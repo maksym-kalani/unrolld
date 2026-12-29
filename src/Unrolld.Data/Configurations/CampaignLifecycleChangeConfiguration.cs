@@ -9,8 +9,9 @@ public sealed class CampaignLifecycleChangeConfiguration : IEntityTypeConfigurat
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<CampaignLifecycleChange> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.Property(change => change.Kind).HasConversion<string>().HasMaxLength(11);
-        builder.HasOne<Campaign>().WithMany().HasForeignKey(change => change.CampaignId);
+        builder.HasOne(change => change.Campaign).WithMany().HasForeignKey(change => change.CampaignId);
         builder.HasOne<User>().WithMany().HasForeignKey(change => change.ActorUserId)
             .OnDelete(DeleteBehavior.Restrict);
     }

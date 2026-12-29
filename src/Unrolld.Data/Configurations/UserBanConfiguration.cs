@@ -9,6 +9,7 @@ public class UserBanConfiguration : IEntityTypeConfiguration<UserBan>
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<UserBan> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.HasKey(b => b.Id);
 
         builder.Property(b => b.Reason)

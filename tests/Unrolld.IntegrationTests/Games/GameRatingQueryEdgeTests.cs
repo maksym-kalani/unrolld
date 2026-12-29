@@ -44,7 +44,7 @@ public sealed class GameRatingQueryEdgeTests : IntegrationTestBase
     [Fact]
     public async Task Query_OnRatedGameDeletedAfterCount_DoesNotReturnItsSummary()
     {
-        Guid target = await SeedAsync(1);
+        long target = await SeedAsync(1);
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
         var gate = new AsyncGate();
@@ -74,19 +74,19 @@ public sealed class GameRatingQueryEdgeTests : IntegrationTestBase
 
     private static bool ReadsReviews(string sql) => sql.Contains("\"Reviews\"", StringComparison.Ordinal);
 
-    private async Task<Guid> SeedAsync(int count)
+    private async Task<long> SeedAsync(int count)
     {
         var author = await Environment.CreateActorAsync("User");
         await using var db = Environment.CreateDbContext();
-        var id = Guid.NewGuid();
+        Game? first = null;
         for (int index = 0; index < count; index++)
         {
-            var game = new Game { Id = index == 0 ? id : Guid.NewGuid(), Name = $"Rated {index}", CreatedAt = DateTime.UnixEpoch };
+            var game = new Game { Name = $"Rated {index}", CreatedAt = DateTime.UnixEpoch };
+            first ??= game;
             db.Games.Add(game);
             db.Reviews.Add(new Review
             {
-                Id = Guid.NewGuid(),
-                GameId = game.Id,
+                Game = game,
                 AuthorId = author.Id,
                 Rating = 4,
                 Text = "Retained review",
@@ -95,6 +95,6 @@ public sealed class GameRatingQueryEdgeTests : IntegrationTestBase
         }
 
         await db.SaveChangesAsync();
-        return id;
+        return first!.Id;
     }
 }

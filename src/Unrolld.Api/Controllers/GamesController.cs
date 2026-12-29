@@ -17,9 +17,9 @@ public class GamesController(IGameService service) : ControllerBase
     public async Task<ActionResult<PagedResponse<GameResponse>>> Query([FromQuery] GameQueryRequest request, CancellationToken ct) =>
         await service.QueryAsync(request, ct);
 
-    [HttpGet("{id:guid}")]
+    [HttpGet("{id:long}")]
     [ResponseCache(NoStore = true)]
-    public async Task<ActionResult<GameDetailResponse>> GetById(Guid id, CancellationToken ct)
+    public async Task<ActionResult<GameDetailResponse>> GetById(long id, CancellationToken ct)
     {
         var result = await service.GetByIdAsync(id, ct);
         return result is null ? NotFound() : result;
@@ -34,42 +34,42 @@ public class GamesController(IGameService service) : ControllerBase
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }
 
-    [HttpPut("{id:guid}")]
+    [HttpPut("{id:long}")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
     [ResponseCache(NoStore = true)]
-    public async Task<ActionResult<GameResponse>> Update(Guid id, UpdateGameRequest request, CancellationToken ct)
+    public async Task<ActionResult<GameResponse>> Update(long id, UpdateGameRequest request, CancellationToken ct)
     {
         var result = await service.UpdateAsync(id, request, ct);
         return result is null ? NotFound() : result;
     }
 
-    [HttpPost("{id:guid}/tags")]
+    [HttpPost("{id:long}/tags")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
-    public async Task<IActionResult> AddTag(Guid id, GameTagRequest request, CancellationToken ct)
+    public async Task<IActionResult> AddTag(long id, GameTagRequest request, CancellationToken ct)
     {
         await service.AddTagAsync(id, request, ct);
         return CreatedAtAction(nameof(RemoveTag), new { id, value = request.Value }, null);
     }
 
-    [HttpDelete("{id:guid}/tags")]
+    [HttpDelete("{id:long}/tags")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
-    public async Task<IActionResult> RemoveTag(Guid id, [FromQuery] GameTagRequest request, CancellationToken ct)
+    public async Task<IActionResult> RemoveTag(long id, [FromQuery] GameTagRequest request, CancellationToken ct)
     {
         await service.RemoveTagAsync(id, request, ct);
         return NoContent();
     }
 
-    [HttpDelete("{id:guid}")]
+    [HttpDelete("{id:long}")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
-    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+    public async Task<IActionResult> Delete(long id, CancellationToken ct)
     {
         var deleted = await service.DeleteAsync(id, ct);
         return deleted ? NoContent() : NotFound();
     }
 
-    [HttpPost("{id:guid}/restore")]
+    [HttpPost("{id:long}/restore")]
     [Authorize(Policy = AppPolicies.RequireModerator)]
-    public async Task<IActionResult> Restore(Guid id, CancellationToken ct)
+    public async Task<IActionResult> Restore(long id, CancellationToken ct)
     {
         var restored = await service.RestoreAsync(id, ct);
         return restored ? NoContent() : NotFound();

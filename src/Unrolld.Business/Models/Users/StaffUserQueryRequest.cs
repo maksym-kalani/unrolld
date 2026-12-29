@@ -5,8 +5,8 @@ namespace Unrolld.Business.Models.Users;
 
 public class StaffUserQueryRequest : PagedRequest
 {
-    [DisplayFormat(ConvertEmptyStringToNull = false)]
-    public string? Id { get; set; }
+    [Range(1, long.MaxValue)]
+    public long? Id { get; set; }
 
     [MaxLength(256)]
     [NoNullByte]

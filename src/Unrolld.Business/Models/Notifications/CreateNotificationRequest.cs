@@ -6,8 +6,9 @@ namespace Unrolld.Business.Models.Notifications;
 
 public class CreateNotificationRequest
 {
-    [Required, NoNullByte]
-    public string RecipientId { get; set; } = default!;
+    [Required]
+    [Range(1, long.MaxValue)]
+    public long RecipientId { get; set; }
 
     [Required, MaxLength(Notification.TitleMaxLength), NoNullByte]
     public string Title { get; set; } = default!;

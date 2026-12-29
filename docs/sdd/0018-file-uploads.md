@@ -13,6 +13,8 @@
 - Codebase inspected at: `86f946dce58c48c3dc178699db2cd85854334f17` and the unreleased upload changes in the working tree.
 - Related SDDs: [Project standards](0001-project-standards.md), [Game system discovery](0005-game-system-discovery.md#file-fields), [User discovery](0006-user-discovery.md#query-separation), [User deletion](0007-user-deletion.md), [API infrastructure](0010-api-infrastructure.md), [Shared soft delete](0015-shared-soft-delete.md), and [Game system reviews](0016-game-system-ratings-and-reviews.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 Phase 1 adds file operations for accounts and game systems. Phase 2 covers campaigns and one-shots after approval of their requirements.
@@ -58,7 +60,7 @@ Keep the HTTP routes, JSON fields, and `FileStorage__RootPath` configuration key
 
 | Field | Rule |
 |---|---|
-| `StoredFile.Id` | Server-generated UUID. Each picture upload creates a row with a new ID. A PDF replacement keeps its row and ID. |
+| `StoredFile.Id` | Database-generated `bigint` identity key. Each picture upload creates a row with a new ID. A PDF replacement keeps its row and ID. |
 | `Kind` | `Picture` or `Attachment`. Store bounded text. Phase 1 uses `Attachment` only for PDFs. |
 | `GameId` | Required foreign key for an `Attachment`. Null for a `Picture`. Enforce this combination in PostgreSQL. |
 | `UploaderId` | Account foreign key for the current bytes. The stable account ID remains after account deletion. |
@@ -66,7 +68,7 @@ Keep the HTTP routes, JSON fields, and `FileStorage__RootPath` configuration key
 | `FileName`, `MediaType`, `Size` | Safe base name up to 255 characters, verified media type, and byte count. |
 | `CreatedAt` | UTC time of first upload. A PDF replacement preserves it. |
 
-Add nullable UUID foreign keys `User.ProfilePictureId`, `Game.LogoId`, and `Game.ArtworkId` to `StoredFile.Id`.
+Add nullable `bigint` foreign keys `User.ProfilePictureId`, `Game.LogoId`, and `Game.ArtworkId` to `StoredFile.Id`.
 Use restrictive foreign keys for file ownership and references. Index the picture references and the PDF parent key for lookups and counts.
 Only new `Picture` rows can fill picture slots. A picture ID belongs to one slot; the application never accepts an existing ID for assignment.
 Create or retire the picture row in the same transaction as the parent reference change. Do not remove a file row that a slot still references.
@@ -117,16 +119,16 @@ For a PDF write, match its ID, `Attachment` kind, and the selected game system I
 
 | Method and route | Result |
 |---|---|
-| `GET /api/files/{fileId:guid}` | Download the visible file. This is the only download route. |
+| `GET /api/files/{fileId:long}` | Download the visible file. This is the only download route. |
 | `POST /api/users/me/profile-picture` | Set or replace the caller's profile picture. |
 | `DELETE /api/users/me/profile-picture` | Remove the caller's profile picture. |
-| `POST /api/games/{id:guid}/logo` | Set or replace the logo. |
-| `DELETE /api/games/{id:guid}/logo` | Remove the logo. |
-| `POST /api/games/{id:guid}/artwork` | Set or replace the artwork. |
-| `DELETE /api/games/{id:guid}/artwork` | Remove the artwork. |
-| `POST /api/games/{id:guid}/attachments` | Add one PDF. |
-| `PUT /api/games/{id:guid}/attachments/{fileId:guid}` | Replace a PDF at the same ID. |
-| `DELETE /api/games/{id:guid}/attachments/{fileId:guid}` | Remove a PDF. |
+| `POST /api/games/{id:long}/logo` | Set or replace the logo. |
+| `DELETE /api/games/{id:long}/logo` | Remove the logo. |
+| `POST /api/games/{id:long}/artwork` | Set or replace the artwork. |
+| `DELETE /api/games/{id:long}/artwork` | Remove the artwork. |
+| `POST /api/games/{id:long}/attachments` | Add one PDF. |
+| `PUT /api/games/{id:long}/attachments/{fileId:long}` | Replace a PDF at the same ID. |
+| `DELETE /api/games/{id:long}/attachments/{fileId:long}` | Remove a PDF. |
 
 The first upload to a picture slot and each PDF add return 201 with `Location: /api/files/{fileId}`. Replacement returns 200.
 Each picture write returns the new ID in `id`. Each PDF write returns the same metadata shape as a staff catalog detail item.
@@ -199,7 +201,7 @@ Keep timing, status, and exception logging.
 
 ## Migration and rollout
 
-Replace the unreleased `20261223170303_AddAttachmentsAndDropCoverImageUrl` migration and regenerate the EF Core model snapshot.
+Use the [numeric baseline](0038-numeric-entity-identifiers.md#migration-and-rollout) for new databases. It includes the current stored-file schema.
 Create the file table and picture foreign keys. Drop `Games.CoverImageUrl` without backfill. Do not convert old references into uploads.
 Remove the old field from request and response models, mapping, and service assignments. Unknown JSON fields keep existing binding behavior.
 A reverse migration can recreate the column but cannot recover discarded values. Do not roll back a live upload store by dropping metadata.

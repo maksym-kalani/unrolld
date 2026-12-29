@@ -11,6 +11,8 @@
 - Codebase inspected at: `ed641c99d2790a7a7667475443532ea5497b7faa` and the #87 working tree based on it.
 - Related SDDs: [Project standards](0001-project-standards.md), [shared lists](0009-shared-list-queries.md), [notifications](0027-notifications.md), [instance time zone](0029-instance-time-zone.md), [campaign history](0032-campaign-history.md), [participation](0033-campaign-participation-and-master-transfer.md), [campaign status](0035-campaign-status.md), and [campaign characters](0036-campaign-characters.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 `CampaignService.CreateAsync` is the creation precedent. Keep its transaction and add the oneshot session to the same save as the campaign and its initial facts.
@@ -34,7 +36,7 @@
 
 ### Session records and creation
 
-Add `CampaignSession` with an application-generated GUID `Id`, required `CampaignId`, nullable `Date` of type `DateOnly`, and required `IsNotHeld` of type `bool`. The initial `IsNotHeld` value is false. Map the entity in its own EF configuration. Use a required campaign foreign key and index `(CampaignId, Date)`. Do not make the date unique. Do not store the campaign mode, actor, or master on the session record. The same record must survive a later conversion.
+Add `CampaignSession` with an database-generated `bigint` identity key `Id`, required `CampaignId`, nullable `Date` of type `DateOnly`, and required `IsNotHeld` of type `bool`. The initial `IsNotHeld` value is false. Map the entity in its own EF configuration. Use a required campaign foreign key and index `(CampaignId, Date)`. Do not make the date unique. Do not store the campaign mode, actor, or master on the session record. The same record must survive a later conversion.
 
 Add optional `OneshotSessionDate` to `CreateCampaignRequest` as `oneshotSessionDate` in JSON. Use `DateOnly?` and the standard JSON date format. Run request validation through `RequestValidationHelper`. Reject a date for a recurring create request. Capture one creation instant before each creation attempt. Use `InstanceCalendarHelper` to get its calendar date. Reject an earlier supplied date before any tracked mutation. Use that same instant and date for the existing creation facts and the new session.
 
@@ -74,13 +76,13 @@ Keep `IsNotHeld` as the explicit cancellation marker. Do not change it when a li
 
 ## Contracts and access control
 
-Use the existing campaign controller, `RequireUser`, and `no-store`. In this table, `C` is `/api/campaigns` and `S` is `C/{id:guid}/sessions`.
+Use the existing campaign controller, `RequireUser`, and `no-store`. In this table, `C` is `/api/campaigns` and `S` is `C/{id:long}/sessions`.
 
 | Request | Success response |
 |---|---|
 | `POST C` | Existing `201` response and `Location`. Accept optional `oneshotSessionDate` for a oneshot. |
 | `GET S?page=1&pageSize=20&status=Held` | `200` with `PagedResponse<CampaignSessionResponse>`. Omit `status` to include all states. |
-| `PUT S/{sessionId:guid}/date` with `{ "date": "2027-01-15" }` | `200` with the session and its computed status for a first assignment or a same-date repeat. |
+| `PUT S/{sessionId:long}/date` with `{ "date": "2027-01-15" }` | `200` with the session and its computed status for a first assignment or a same-date repeat. |
 
 A session response contains `id`, `date`, `masterUserId`, and the read-only `status`. Use `yyyy-MM-dd` for a known date. `date` and `masterUserId` can be null. `status` is one of `Held`, `Planned`, and `Cancelled`. Do not add a cancellation write field, actor override, account profile, item read route, or public create route.
 

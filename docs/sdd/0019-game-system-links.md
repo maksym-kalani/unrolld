@@ -7,6 +7,8 @@
 - Convention baseline: `8ed3a21c269c00caae70c7f827ded2da6841bb22`.
 - Related SDDs: [Project standards](0001-project-standards.md); [management](0004-game-system-management.md); [discovery](0005-game-system-discovery.md); [shared lists](0009-shared-list-queries.md); [soft delete](0015-shared-soft-delete.md); [rating summary](0017-game-system-rating-summary.md); [file uploads](0018-file-uploads.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 Staff can save reference links with a game system. Catalog responses return these links.
@@ -23,7 +25,7 @@ The PRD owns the new product behavior.
 |---|---|---|
 | Store links in a separate required one-to-many relationship. | A link belongs to one system. Internal keys do not add public identity or order. | PRD scope; `GameReview` entity shape; SDD 0001, Entities and persistence. |
 | Use standard `[Url]` and shared-helper nested validation. | HTTP and direct service callers reject invalid input before storage access. | The user's explicit PR35 follow-up instruction; `RequestValidationHelper.Validate`, `GameService.CreateAsync`, and `UpdateAsync`. |
-| Generate child GUIDs in the service and map one child response at a time. | Services own new entity keys. Each mapper owns its entity's response. | `GameReviewService.CreateAsync`, `GameReviewMapper.ToResponse`, and SDD 0001. |
+| Use database-generated child keys and map one child response at a time. | The database assigns new entity keys. Each mapper owns its entity's response. | `GameReviewService.CreateAsync`, `GameReviewMapper.ToResponse`, and SDD 0001. |
 | Use `ICollection<GameLink>` for the navigation. | The entity does not need a concrete list API. | `User.RefreshTokens` and `User.UserRoles`. |
 | Replace the full collection on PUT. | Omitted, null, and empty inputs all clear links. | PRD rules 11–12; existing catalog replacement behavior. |
 | Include links before the existing catalog projection. | The mapper receives the selected systems and their children without a query per system. | `UsersService.QueryStaffAsync`; SDD 0017, Catalog queries. |
@@ -39,7 +41,7 @@ The PRD owns the new product behavior.
 |---|---|
 | `Game.Description` | Optional string with maximum length 5000. |
 | `Game.Links` | `ICollection<GameLink>`, initially empty. No count cap or ordinal. |
-| `GameLink` | Regular data entity with internal `Guid Id`, required `Guid GameId`, parent navigation, `Name`, and `Url`. |
+| `GameLink` | Regular data entity with internal `long Id`, required `long GameId`, parent navigation, `Name`, and `Url`. |
 | `GameLinkConfiguration` | Required name up to 200, required URL up to 2000, required parent FK, cascade behavior, FK index, and named visibility filter. |
 | `CreateGameRequest`, `UpdateGameRequest` | Description maximum 5000; nullable `IReadOnlyList<GameLinkRequest?>`. |
 | `GameLinkRequest`, `GameLinkResponse` | Only `Name` and `Url` are public link data. |
@@ -73,7 +75,7 @@ Do not add interfaces, object-level annotations, recursive reflection, serialize
 
 ### Writes and mapping
 
-The service creates each new child and assigns its GUID.
+The service creates each new child without an assigned key. PostgreSQL assigns the key during saving.
 Creation adds the parent and supplied children as one graph.
 Omitted, null, and empty collections produce no children.
 
@@ -83,7 +85,7 @@ This uses its existing concurrency token even when name and description do not c
 Do not replace the service's nullable missing-parent result with a different helper contract.
 Replace editable catalog fields, clear the child collection, and add the supplied new children.
 Mark each new child as `Added` through `context.GameLinks.Add`.
-A generated GUID must not cause EF Core to treat a new child as an existing row.
+An unassigned key must let EF Core treat a new child as an added row.
 The required relationship removes tracked orphans.
 One `SaveChangesAsync` commits the parent and child changes atomically.
 Pass the cancellation token to each database operation.
@@ -138,7 +140,7 @@ Keep whole exception logs and structured operation messages. Do not log submitte
 
 ## Migration and rollout
 
-Use `20261224010055_AddGameLinks`, its generated designer, and the model snapshot.
+The [numeric baseline](0038-numeric-entity-identifiers.md#migration-and-rollout) includes the link table and its generated keys.
 The migration expands nullable `Games.Description` to `character varying(5000)`.
 It creates the empty link table with its required FK and index.
 Keep every earlier migration byte-for-byte. Do not recreate the removed cover-reference field.

@@ -52,7 +52,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         var metadata = await first.Content.ReadFromJsonAsync<StoredFileAttachmentResponse>();
         Assert.NotNull(metadata);
-        Assert.NotEqual(Guid.Empty, metadata.Id);
+        Assert.NotEqual(0L, metadata.Id);
         Assert.NotNull(metadata.UploaderId);
         var path = DownloadPath(metadata.Id);
         Assert.Equal(path, first.Headers.Location?.OriginalString);
@@ -113,12 +113,12 @@ public sealed class StoredFileTests : IntegrationTestBase
             var item = Assert.Single(json.RootElement.GetProperty("attachments").EnumerateArray());
             AssertFields(item, staffCaller ? ["extension", "fileName", "id", "size", "uploaderId"]
                 : ["extension", "fileName", "id", "size"]);
-            Assert.Equal(metadata.Id, item.GetProperty("id").GetGuid());
+            Assert.Equal(metadata.Id, item.GetProperty("id").GetInt64());
             Assert.Equal("replacement.pdf", item.GetProperty("fileName").GetString());
             Assert.Equal(secondBytes.Length, item.GetProperty("size").GetInt64());
             Assert.Equal(".pdf", item.GetProperty("extension").GetString());
             if (staffCaller)
-                Assert.Equal(editor.Id, item.GetProperty("uploaderId").GetString());
+                Assert.Equal(editor.Id, item.GetProperty("uploaderId").GetInt64());
         }
         await Environment.RestartAsync();
         using var restartedReader = await Environment.CreateAuthenticatedClientAsync("User");
@@ -402,16 +402,16 @@ public sealed class StoredFileTests : IntegrationTestBase
         Assert.NotEqual(logoPath, newLogoPath);
         using var retired = await reader.GetAsync(logoPath);
         await HttpAssert.ProblemAsync(retired, HttpStatusCode.NotFound);
-        var artworkId = Guid.Parse(artworkPath.Split('/')[^1]);
-        var logoId = Guid.Parse(newLogoPath.Split('/')[^1]);
+        var artworkId = long.Parse(artworkPath.Split('/')[^1], CultureInfo.InvariantCulture);
+        var logoId = long.Parse(newLogoPath.Split('/')[^1], CultureInfo.InvariantCulture);
         using var edited = await staff.PutAsJsonAsync(resource,
-            new { Name = "Edited", CoverImageUrl = "ignored", LogoId = Guid.NewGuid(), ArtworkId = Guid.NewGuid() });
+            new { Name = "Edited", CoverImageUrl = "ignored", LogoId = 274L, ArtworkId = 275L });
         Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
         Assert.DoesNotContain("CoverImageUrl", await edited.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
         var list = await reader.GetFromJsonAsync<JsonElement>("/api/games");
         var listed = Assert.Single(list.GetProperty("items").EnumerateArray());
-        Assert.Equal(logoId, listed.GetProperty("logoId").GetGuid());
-        Assert.Equal(artworkId, listed.GetProperty("artworkId").GetGuid());
+        Assert.Equal(logoId, listed.GetProperty("logoId").GetInt64());
+        Assert.Equal(artworkId, listed.GetProperty("artworkId").GetInt64());
         Assert.False(listed.TryGetProperty("attachments", out _));
         var detail = await reader.GetFromJsonAsync<GameDetailResponse>(resource);
         Assert.NotNull(detail);
@@ -448,7 +448,6 @@ public sealed class StoredFileTests : IntegrationTestBase
         using var uploader = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
         var file = new StoredFile
         {
-            Id = Guid.NewGuid(),
             Kind = StoredFileKind.Picture,
             UploaderId = actor.Id,
             BlobKey = Guid.NewGuid(),
@@ -466,7 +465,7 @@ public sealed class StoredFileTests : IntegrationTestBase
 
         // Act
         using var orphan = await uploader.GetAsync(DownloadPath(file.Id));
-        using var unknown = await uploader.GetAsync(DownloadPath(Guid.NewGuid()));
+        using var unknown = await uploader.GetAsync(DownloadPath(276L));
 
         // Assert
         await HttpAssert.ProblemAsync(orphan, HttpStatusCode.NotFound);
@@ -778,7 +777,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         using var initial = await staff.PostAsync(route, initialForm);
         Assert.Equal(HttpStatusCode.Created, initial.StatusCode);
         using var initialJson = JsonDocument.Parse(await initial.Content.ReadAsStringAsync());
-        var previousId = initialJson.RootElement.GetProperty("id").GetGuid();
+        var previousId = initialJson.RootElement.GetProperty("id").GetInt64();
         await using var before = Environment.CreateDbContext();
         var previous = await before.StoredFiles.AsNoTracking().SingleAsync();
         using var form = Form(nextBytes, name, mediaType);
@@ -797,7 +796,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         Assert.Equal(pdf || !committed, previousId == current.Id);
         Assert.Equal(committed, previous.BlobKey != current.BlobKey);
         Assert.Equal(committed ? nextBytes : previousBytes, await staff.GetByteArrayAsync(DownloadPath(current.Id)));
-        Guid? pictureId = target switch
+        long? pictureId = target switch
         {
             "profile" => await db.Users.Where(user => user.Id == actor.Id).Select(user => user.ProfilePictureId).SingleAsync(),
             "logo" => await db.Games.Select(parent => parent.LogoId).SingleAsync(),
@@ -828,7 +827,7 @@ public sealed class StoredFileTests : IntegrationTestBase
         using var initial = await staff.PostAsync(route, form);
         Assert.Equal(HttpStatusCode.Created, initial.StatusCode);
         using var json = JsonDocument.Parse(await initial.Content.ReadAsStringAsync());
-        var fileId = json.RootElement.GetProperty("id").GetGuid();
+        var fileId = json.RootElement.GetProperty("id").GetInt64();
         var oldPath = Assert.Single(Directory.GetFiles(FileRoot));
         _commit.Fail = true;
 
@@ -842,14 +841,14 @@ public sealed class StoredFileTests : IntegrationTestBase
         Assert.Equal(oldPath, Assert.Single(Directory.GetFiles(FileRoot)));
     }
 
-    private static string DownloadPath(Guid fileId) => $"/api/files/{fileId}";
+    private static string DownloadPath(long fileId) => $"/api/files/{fileId}";
 
     private static async Task<string> AssertNewPictureAsync(HttpResponseMessage response)
     {
         Assert.True(response.Headers.CacheControl?.NoStore);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         AssertFields(json.RootElement, "id");
-        var path = DownloadPath(json.RootElement.GetProperty("id").GetGuid());
+        var path = DownloadPath(json.RootElement.GetProperty("id").GetInt64());
         Assert.Equal(response.StatusCode == HttpStatusCode.Created ? path : null, response.Headers.Location?.OriginalString);
         return path;
     }

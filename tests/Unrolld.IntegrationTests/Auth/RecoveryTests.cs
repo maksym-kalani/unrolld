@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Identity;
@@ -161,14 +162,14 @@ public sealed class RecoveryTests : IntegrationTestBase
         string? proof = null;
         await environment.WithIdentityAsync(async manager =>
         {
-            var user = await manager.FindByIdAsync(actor.Id);
+            var user = await manager.FindByIdAsync(actor.Id.ToString(CultureInfo.InvariantCulture));
             Assert.NotNull(user);
             proof = await manager.GeneratePasswordResetTokenAsync(user);
         });
         return proof ?? throw new InvalidOperationException("Reset token generation failed.");
     }
 
-    private async Task<Unrolld.Data.Entities.User> ReadUserAsync(string id)
+    private async Task<Unrolld.Data.Entities.User> ReadUserAsync(long id)
     {
         await using var db = Environment.CreateDbContext();
         return await db.Users.AsNoTracking().SingleAsync(x => x.Id == id);

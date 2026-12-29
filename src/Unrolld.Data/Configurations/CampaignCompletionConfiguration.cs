@@ -9,6 +9,7 @@ public sealed class CampaignCompletionConfiguration : IEntityTypeConfiguration<C
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<CampaignCompletion> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.Property(completion => completion.PreviousStatus).HasConversion<string>().HasMaxLength(7);
         builder.Property(completion => completion.Cause).HasConversion<string>().HasMaxLength(32);
         builder.HasOne<Campaign>().WithMany(campaign => campaign.Completions)

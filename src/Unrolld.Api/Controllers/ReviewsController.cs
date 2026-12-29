@@ -24,12 +24,12 @@ public class ReviewsController(IReviewService service) : ControllerBase
         return Created($"/api/reviews/{review.Id}", review);
     }
 
-    [HttpPut("{reviewId:guid}")]
-    public async Task<ActionResult<ReviewResponse>> Update(Guid reviewId, UpdateReviewRequest request,
+    [HttpPut("{reviewId:long}")]
+    public async Task<ActionResult<ReviewResponse>> Update(long reviewId, UpdateReviewRequest request,
         CancellationToken ct) => await service.UpdateAsync(reviewId, request, ct);
 
-    [HttpDelete("{reviewId:guid}")]
-    public async Task<IActionResult> Delete(Guid reviewId, CancellationToken ct)
+    [HttpDelete("{reviewId:long}")]
+    public async Task<IActionResult> Delete(long reviewId, CancellationToken ct)
     {
         await service.DeleteAsync(reviewId, ct);
         return NoContent();

@@ -47,7 +47,7 @@ public class StoredFileService(AppDbContext db, IFileSystem fileSystem, IOptions
     }
 
     /// <inheritdoc />
-    public async Task<(string MediaType, string? DownloadName, Stream Content)?> OpenAsync(Guid fileId,
+    public async Task<(string MediaType, string? DownloadName, Stream Content)?> OpenAsync(long fileId,
         CancellationToken ct = default)
     {
         var evaluationTime = DateTime.UtcNow;
@@ -106,11 +106,11 @@ public class StoredFileService(AppDbContext db, IFileSystem fileSystem, IOptions
     }
 
     /// <inheritdoc />
-    public void CleanUpBlob(Guid blobKey, Guid? fileId) => CleanUpPath(BlobPath(blobKey), blobKey, fileId);
+    public void CleanUpBlob(Guid blobKey, long? fileId) => CleanUpPath(BlobPath(blobKey), blobKey, fileId);
 
     private string BlobPath(Guid blobKey) => Path.Combine(root, blobKey.ToString("N"));
 
-    private void CleanUpPath(string path, Guid blobKey, Guid? fileId)
+    private void CleanUpPath(string path, Guid blobKey, long? fileId)
     {
         string errorType;
         try

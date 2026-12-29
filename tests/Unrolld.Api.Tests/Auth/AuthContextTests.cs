@@ -19,11 +19,14 @@ public class AuthContextTests
         sut = new AuthContext(_httpContextAccessor, _authorization);
     }
 
-    [Fact]
-    public void UserId_OnSubjectClaim_ReturnsClaimValue()
+    [Theory]
+    [InlineData("21", 21L)]
+    [InlineData("2147483648", 2147483648L)]
+    [InlineData("9223372036854775807", long.MaxValue)]
+    public void UserId_OnSubjectClaim_ReturnsNumericValue(string subject, long expected)
     {
         // Arrange
-        var identity = new ClaimsIdentity([new Claim(JwtRegisteredClaimNames.Sub, "user-1")]);
+        var identity = new ClaimsIdentity([new Claim(JwtRegisteredClaimNames.Sub, subject)]);
         _httpContextAccessor.HttpContext.Returns(
             new DefaultHttpContext { User = new ClaimsPrincipal(identity) });
 
@@ -31,7 +34,26 @@ public class AuthContextTests
         var userId = sut.UserId;
 
         // Assert
-        Assert.Equal("user-1", userId);
+        Assert.Equal(expected, userId);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("user-1")]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData(" 21 ")]
+    [InlineData("9223372036854775808")]
+    public void UserId_OnInvalidSubjectClaim_ReturnsNull(string subject)
+    {
+        // Arrange
+        _httpContextAccessor.HttpContext.Returns(new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(JwtRegisteredClaimNames.Sub, subject)])),
+        });
+
+        // Act & Assert
+        Assert.Null(sut.UserId);
     }
 
     [Fact]

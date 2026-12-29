@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
@@ -16,7 +17,7 @@ public sealed class MissingAccountTests : IntegrationTestBase
         using var client = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
         await Environment.WithIdentityAsync(async manager =>
         {
-            var user = await manager.FindByIdAsync(actor.Id);
+            var user = await manager.FindByIdAsync(actor.Id.ToString(CultureInfo.InvariantCulture));
             Assert.NotNull(user);
             Assert.True((await manager.DeleteAsync(user)).Succeeded);
         });

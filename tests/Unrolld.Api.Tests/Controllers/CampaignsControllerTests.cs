@@ -22,8 +22,8 @@ public sealed class CampaignsControllerTests
     {
         // Arrange
         using var cancellation = new CancellationTokenSource();
-        var request = new CreateCampaignRequest { Name = "Campaign", GameId = Guid.NewGuid(), IsOneshot = true };
-        var expected = new CampaignResponse { Id = Guid.NewGuid(), Name = "Campaign", CreatorUserId = "creator", UserIds = ["creator"] };
+        var request = new CreateCampaignRequest { Name = "Campaign", GameId = 253L, IsOneshot = true };
+        var expected = new CampaignResponse { Id = 254L, Name = "Campaign", CreatorUserId = 15L, UserIds = [15L] };
         service.CreateAsync(request, cancellation.Token).Returns(expected);
 
         // Act
@@ -45,7 +45,7 @@ public sealed class CampaignsControllerTests
         var request = new CampaignQueryRequest();
         var expected = new PagedResponse<CampaignResponse>
         {
-            Items = [new() { Id = Guid.NewGuid(), Name = "Campaign", CreatorUserId = "creator", UserIds = ["creator"] }],
+            Items = [new() { Id = 255L, Name = "Campaign", CreatorUserId = 15L, UserIds = [15L] }],
             Page = 2,
             PageSize = 10,
             TotalCount = 11
@@ -67,7 +67,7 @@ public sealed class CampaignsControllerTests
     {
         // Arrange
         using var cancellation = new CancellationTokenSource();
-        var id = Guid.NewGuid();
+        var id = 256L;
         var request = new CampaignHistoryQueryRequest { Page = 2 };
         var expected = found ? new PagedResponse<CampaignHistoryItem>
         {

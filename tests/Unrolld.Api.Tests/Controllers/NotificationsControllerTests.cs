@@ -27,11 +27,11 @@ public sealed class NotificationsControllerTests
         {
             Items = [new()
             {
-                Id = Guid.NewGuid(),
+                Id = 250L,
                 Title = "New follower",
                 Description = "A user followed you.",
                 Kind = "NewFollower",
-                Context = new NotificationContext { ActorUserId = "actor" }
+                Context = new NotificationContext { ActorUserId = 11L }
             }],
             Page = 1,
             PageSize = 20,
@@ -67,7 +67,7 @@ public sealed class NotificationsControllerTests
     {
         // Arrange
         using var cancellation = new CancellationTokenSource();
-        var request = new MarkNotificationsAsSeenRequest { NotificationIds = [Guid.NewGuid(), Guid.NewGuid()] };
+        var request = new MarkNotificationsAsSeenRequest { NotificationIds = [251L, 252L] };
 
         // Act
         var result = await sut.MarkAsSeen(request, cancellation.Token);

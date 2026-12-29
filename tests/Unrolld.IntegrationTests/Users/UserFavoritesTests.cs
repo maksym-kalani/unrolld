@@ -26,25 +26,23 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
         var games = Enumerable.Range(1, 21).Select(index => new Game
         {
-            Id = new Guid(index, 0, 0, new byte[8]),
             Name = "Original",
             CreatedAt = DateTime.UnixEpoch,
         }).ToArray();
-        var logo = Guid.NewGuid();
+        long logo;
         await using (var db = Environment.CreateDbContext())
         {
             db.Games.AddRange(games);
             db.UserFavoriteGames.AddRange(games.Select(game => new UserFavoriteGame
             {
                 UserId = owner.Id,
-                GameId = game.Id,
+                Game = game,
                 AddedAt = game == games[^1] ? DateTime.UnixEpoch.AddDays(1) : DateTime.UnixEpoch,
             }));
-            db.UserProfileLinks.Add(new UserProfileLink { Id = Guid.NewGuid(), UserId = owner.Id, Label = "Profile", Url = "https://example.test" });
+            db.UserProfileLinks.Add(new UserProfileLink { UserId = owner.Id, Label = "Profile", Url = "https://example.test" });
             await db.SaveChangesAsync();
-            db.StoredFiles.Add(new StoredFile
+            var picture = new StoredFile
             {
-                Id = logo,
                 Kind = StoredFileKind.Picture,
                 UploaderId = owner.Id,
                 BlobKey = Guid.NewGuid(),
@@ -52,7 +50,10 @@ public sealed class UserFavoritesTests : IntegrationTestBase
                 MediaType = "image/png",
                 Size = 42,
                 CreatedAt = DateTime.UnixEpoch,
-            });
+            };
+            db.StoredFiles.Add(picture);
+            await db.SaveChangesAsync();
+            logo = picture.Id;
             games[^1].Name = "Renamed";
             games[^1].LogoId = logo;
             await db.SaveChangesAsync();
@@ -69,11 +70,11 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         var favorites = readerJson.RootElement.GetProperty("favorites");
         Assert.True(JsonElement.DeepEquals(ownJson.RootElement.GetProperty("favorites"), favorites));
         Assert.Equal(games.Take(20).Prepend(games[^1]).Select(game => game.Id),
-            favorites.EnumerateArray().Select(favorite => favorite.GetProperty("gameId").GetGuid()));
+            favorites.EnumerateArray().Select(favorite => favorite.GetProperty("gameId").GetInt64()));
         Assert.Equal(["gameId", "logoId", "name"], favorites[0].EnumerateObject()
             .Select(property => property.Name).Order(StringComparer.Ordinal));
         Assert.Equal("Renamed", favorites[0].GetProperty("name").GetString());
-        Assert.Equal(logo, favorites[0].GetProperty("logoId").GetGuid());
+        Assert.Equal(logo, favorites[0].GetProperty("logoId").GetInt64());
         Assert.Equal(JsonValueKind.Null, favorites[1].GetProperty("logoId").ValueKind);
         Assert.Single(readerJson.RootElement.GetProperty("links").EnumerateArray());
         Assert.Equal(2, readerJson.RootElement.GetProperty("roles").GetArrayLength());
@@ -255,15 +256,15 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         Assert.Equal(visibleGame, remaining.GameId);
     }
 
-    private async Task<Guid> AddGameAsync()
+    private async Task<long> AddGameAsync()
     {
-        var game = new Game { Id = Guid.NewGuid(), Name = "Same name", CreatedAt = DateTime.UnixEpoch };
+        var game = new Game { Name = "Same name", CreatedAt = DateTime.UnixEpoch };
         await using var db = Environment.CreateDbContext();
         db.Games.Add(game);
         await db.SaveChangesAsync();
         return game.Id;
     }
 
-    private static Task<HttpResponseMessage> AddAsync(HttpClient client, Guid game) =>
+    private static Task<HttpResponseMessage> AddAsync(HttpClient client, long game) =>
         client.PostAsJsonAsync(Favorites, new AddUserFavoriteGameRequest { GameId = game });
 }

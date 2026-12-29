@@ -4,7 +4,7 @@ namespace Unrolld.Business.Models.Users;
 
 public class StaffUserResponse
 {
-    public string Id { get; set; } = string.Empty;
+    public long Id { get; set; }
     public string UserName { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

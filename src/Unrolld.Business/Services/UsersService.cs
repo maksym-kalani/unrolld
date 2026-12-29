@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -143,7 +144,7 @@ public class UsersService(
     }
 
     /// <inheritdoc />
-    public async Task<UserProfileResponse?> GetProfileAsync(string id, CancellationToken ct = default)
+    public async Task<UserProfileResponse?> GetProfileAsync(long id, CancellationToken ct = default)
     {
         if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireUser))
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
@@ -162,7 +163,7 @@ public class UsersService(
                     ProfilePictureId = user.ProfilePictureId,
                     UserRoles = user.UserRoles.Select(role => new AppUserRole
                     {
-                        Role = new IdentityRole { Name = role.Role.Name },
+                        Role = new IdentityRole<long> { Name = role.Role.Name },
                     }).ToList(),
                     ProfileLinks = user.ProfileLinks,
                     FavoriteGames = user.FavoriteGames
@@ -180,7 +181,7 @@ public class UsersService(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<UserProfileLinkResponse>> ReplaceProfileLinksAsync(string id,
+    public async Task<IReadOnlyList<UserProfileLinkResponse>> ReplaceProfileLinksAsync(long id,
         ReplaceUserProfileLinksRequest request, CancellationToken ct = default)
     {
         if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireUser))
@@ -220,7 +221,6 @@ public class UsersService(
                     var item = links[position]!;
                     dbContext.UserProfileLinks.Add(new UserProfileLink
                     {
-                        Id = Guid.NewGuid(),
                         UserId = id,
                         Label = item.Label,
                         Url = item.Url,
@@ -257,10 +257,10 @@ public class UsersService(
     }
 
     /// <inheritdoc />
-    public Task RemoveFavoriteGameAsync(Guid gameId, CancellationToken ct = default) =>
+    public Task RemoveFavoriteGameAsync(long gameId, CancellationToken ct = default) =>
         ChangeFavoriteGameAsync(gameId, add: false, ct);
 
-    private async Task ChangeFavoriteGameAsync(Guid gameId, bool add, CancellationToken ct)
+    private async Task ChangeFavoriteGameAsync(long gameId, bool add, CancellationToken ct)
     {
         if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireUser))
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
@@ -318,13 +318,13 @@ public class UsersService(
     }
 
     /// <inheritdoc />
-    public Task UnfollowAsync(string userId, CancellationToken ct = default)
+    public Task UnfollowAsync(long userId, CancellationToken ct = default)
     {
         RequestValidationHelper.ValidateId(userId);
         return ChangeFollowAsync(userId, add: false, ct);
     }
 
-    private async Task ChangeFollowAsync(string targetId, bool add, CancellationToken ct)
+    private async Task ChangeFollowAsync(long targetId, bool add, CancellationToken ct)
     {
         if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireUser))
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
@@ -346,7 +346,7 @@ public class UsersService(
                 {
                     var target = await dbContext.VisibleDirectoryUsers(now).SingleOrDefaultAsync(user => user.Id == targetId, ct)
                         ?? throw new NotFoundException(StringConstants.AccountNotFound);
-                    var actorFirst = string.CompareOrdinal(actorId, targetId) < 0;
+                    var actorFirst = actorId < targetId;
                     await UserTrackingHelper.TrackForWriteAsync(dbContext, actorFirst ? actor : target, ct);
                     await UserTrackingHelper.TrackForWriteAsync(dbContext, actorFirst ? target : actor, ct);
                     if (await pair.AnyAsync(ct))
@@ -406,6 +406,7 @@ public class UsersService(
             var previous = await RetireProfilePictureAsync(user, ct);
             var picture = staged.ToEntity(StoredFileKind.Picture, userId);
             dbContext.StoredFiles.Add(picture);
+            await dbContext.SaveChangesAsync(ct);
             user.ProfilePictureId = picture.Id;
             await dbContext.SaveChangesAsync(ct);
             commitAttempted = true;
@@ -454,7 +455,7 @@ public class UsersService(
     }
 
     /// <inheritdoc />
-    public async Task DeleteAsync(string id, CancellationToken ct = default)
+    public async Task DeleteAsync(long id, CancellationToken ct = default)
     {
         RequestValidationHelper.ValidateId(id);
         if (logger.IsEnabled(LogLevel.Debug))
@@ -474,9 +475,9 @@ public class UsersService(
         }
     }
 
-    private async Task DeleteUserAsync(string id, string actingUserId, CancellationToken ct)
+    private async Task DeleteUserAsync(long id, long actingUserId, CancellationToken ct)
     {
-        var user = await userManager.FindByIdAsync(id)
+        var user = await userManager.FindByIdAsync(id.ToString(CultureInfo.InvariantCulture))
             ?? throw new NotFoundException(StringConstants.UserNotFound.Format(id));
 
         if (user.DeletedAt is not null)

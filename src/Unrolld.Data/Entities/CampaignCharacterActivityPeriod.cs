@@ -2,8 +2,8 @@ namespace Unrolld.Data.Entities;
 
 public sealed class CampaignCharacterActivityPeriod
 {
-    public Guid Id { get; init; }
-    public Guid CharacterId { get; init; }
+    public long Id { get; init; }
+    public long CharacterId { get; init; }
     public CampaignCharacter Character { get; init; } = default!;
     public DateOnly StartedOn { get; init; }
     public DateTime StartedAt { get; init; }

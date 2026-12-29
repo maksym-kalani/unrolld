@@ -14,8 +14,8 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
 {
     private readonly SaveProbe _save = new();
     private readonly QueryProbe _query = new();
-    private readonly Game _game = new() { Id = Guid.NewGuid(), Name = "Original", CreatedAt = DateTime.UnixEpoch };
-    private readonly Guid _reviewId = Guid.NewGuid();
+    private readonly Game _game = new() { Name = "Original", CreatedAt = DateTime.UnixEpoch };
+    private long _reviewId;
     private const string Collection = "/api/reviews";
 
     /// <inheritdoc />
@@ -217,17 +217,18 @@ public sealed class ConcurrentReviewTests : IntegrationTestBase
         var author = await Environment.CreateActorAsync("User");
         await using var db = Environment.CreateDbContext();
         db.Games.Add(_game);
-        if (withReview)
-            db.Reviews.Add(new Review
-            {
-                Id = _reviewId,
-                GameId = _game.Id,
-                AuthorId = author.Id,
-                Rating = 1,
-                Text = "Original",
-                CreatedAt = DateTime.UnixEpoch,
-            });
+        var review = withReview ? new Review
+        {
+            Game = _game,
+            AuthorId = author.Id,
+            Rating = 1,
+            Text = "Original",
+            CreatedAt = DateTime.UnixEpoch,
+        } : null;
+        if (review is not null)
+            db.Reviews.Add(review);
         await db.SaveChangesAsync();
+        _reviewId = review?.Id ?? 0;
         return Environment.CreateBearerClient(await Environment.LoginAsync(author));
     }
 }

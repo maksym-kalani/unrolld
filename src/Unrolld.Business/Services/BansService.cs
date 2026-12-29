@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -49,7 +50,7 @@ public class BansService(
             throw new BusinessValidationException(StringConstants.BannedUntilMustBeFuture);
 
         var actor = await GetUserAsync(actingUserId);
-        var target = await userManager.FindByIdAsync(request.UserId)
+        var target = await userManager.FindByIdAsync(request.UserId.ToString(CultureInfo.InvariantCulture))
             ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
 
         await EnsureCanActOnAsync(actor, target);
@@ -70,7 +71,6 @@ public class BansService(
 
         dbContext.UserBans.Add(new UserBan
         {
-            Id = Guid.NewGuid(),
             UserId = target.Id,
             BannedAt = now,
             BannedUntil = bannedUntil,
@@ -100,7 +100,7 @@ public class BansService(
             logger.LogDebug("Unbanning user {UserId}", request.UserId);
         var actingUserId = authContext.GetUserIdOrThrow();
         var actor = await GetUserAsync(actingUserId);
-        var target = await userManager.FindByIdAsync(request.UserId)
+        var target = await userManager.FindByIdAsync(request.UserId.ToString(CultureInfo.InvariantCulture))
             ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
 
         await EnsureCanActOnAsync(actor, target);
@@ -136,10 +136,10 @@ public class BansService(
             .Include(b => b.BannedByUser)
             .Include(b => b.UnbannedByUser);
 
-        if (!string.IsNullOrWhiteSpace(request.UserId))
+        if (request.UserId is not null)
             query = query.Where(b => b.UserId == request.UserId);
 
-        if (!string.IsNullOrWhiteSpace(request.BannedByUserId))
+        if (request.BannedByUserId is not null)
             query = query.Where(b => b.BannedByUserId == request.BannedByUserId);
 
         if (request.ActiveOnly)
@@ -151,8 +151,8 @@ public class BansService(
         return result;
     }
 
-    private async Task<User> GetUserAsync(string userId) =>
-        await userManager.FindByIdAsync(userId)
+    private async Task<User> GetUserAsync(long userId) =>
+        await userManager.FindByIdAsync(userId.ToString(CultureInfo.InvariantCulture))
         ?? throw new AuthenticationException(StringConstants.UserIdNotFoundInToken);
 
     private async Task EnsureCanActOnAsync(User actor, User target)

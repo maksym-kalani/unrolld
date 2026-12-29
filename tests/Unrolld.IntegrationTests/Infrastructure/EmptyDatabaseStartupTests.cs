@@ -30,6 +30,8 @@ public sealed class EmptyDatabaseStartupTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         Assert.NotEmpty(await db.Database.GetAppliedMigrationsAsync());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+        Assert.Equal(typeof(long), db.Model.FindEntityType(typeof(Unrolld.Data.Entities.User))!
+            .FindProperty(nameof(Unrolld.Data.Entities.User.Id))!.ClrType);
         Assert.Single(await db.Users.AsNoTracking().ToListAsync());
         Assert.Equal(3, await db.Roles.CountAsync());
         Assert.Single(await db.UserRoles.AsNoTracking().ToListAsync());

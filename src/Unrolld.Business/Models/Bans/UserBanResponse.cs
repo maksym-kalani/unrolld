@@ -2,8 +2,8 @@ namespace Unrolld.Business.Models.Bans;
 
 public class UserBanResponse
 {
-    public Guid Id { get; set; }
-    public string UserId { get; set; } = string.Empty;
+    public long Id { get; set; }
+    public long UserId { get; set; }
     public string UserEmail { get; set; } = string.Empty;
     public DateTime BannedAt { get; set; }
     public DateTime? BannedUntil { get; set; }

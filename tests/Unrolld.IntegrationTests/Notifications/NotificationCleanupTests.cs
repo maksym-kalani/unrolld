@@ -40,7 +40,7 @@ public sealed class NotificationCleanupTests : IntegrationTestBase
         var unseen = NewNotification(owner.Id, null);
         await using var db = Environment.CreateDbContext();
         db.Notifications.AddRange(expired, recent, unseen);
-        var game = new Game { Id = Guid.NewGuid(), Name = "Catalog game", CreatedAt = now };
+        var game = new Game { Name = "Catalog game", CreatedAt = now };
         db.Games.Add(game);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
@@ -99,19 +99,18 @@ public sealed class NotificationCleanupTests : IntegrationTestBase
         Assert.Equal(2, await db.Notifications.CountAsync());
     }
 
-    private static Notification NewNotification(string owner, DateTime? seenAt) => new()
+    private static Notification NewNotification(long owner, DateTime? seenAt) => new()
     {
-        Id = Guid.NewGuid(),
         RecipientId = owner,
         Title = "Title",
         Description = "Description",
         Kind = NotificationKind.NewFollower,
-        ActorUserId = "actor-id",
+        ActorUserId = 11L,
         CreatedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
         SeenAt = seenAt,
     };
 
-    private static async Task<IEnumerable<Guid>> ReadAllIdsAsync(HttpClient client) =>
+    private static async Task<IEnumerable<long>> ReadAllIdsAsync(HttpClient client) =>
         (await client.GetFromJsonAsync<PagedResponse<NotificationResponse>>("/api/notifications?filter=all"))!
         .Items.Select(item => item.Id);
 

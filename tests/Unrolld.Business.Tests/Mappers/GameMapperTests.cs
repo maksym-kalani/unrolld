@@ -12,13 +12,13 @@ public class GameMapperTests
         // Arrange
         var entity = new Game
         {
-            Id = Guid.NewGuid(),
+            Id = 210L,
             Name = "D&D 5e",
             Description = "Fantasy RPG",
-            Links = [new() { Id = Guid.NewGuid(), Name = "  Rules  ", Url = "HTTPS://Example.TEST/Rules%20Book" }],
+            Links = [new() { Id = 211L, Name = "  Rules  ", Url = "HTTPS://Example.TEST/Rules%20Book" }],
             Tags = [new() { Value = " Sci-fi " }, new() { Value = "Horror" }],
-            LogoId = Guid.NewGuid(),
-            ArtworkId = Guid.NewGuid(),
+            LogoId = 212L,
+            ArtworkId = 213L,
             CreatedAt = new DateTime(2025, 1, 15, 10, 30, 0, DateTimeKind.Utc),
         };
 
@@ -64,7 +64,7 @@ public class GameMapperTests
     public void ToResponse_OnRecovery_UsesRecoveryContractAndStoredDeletionTime()
     {
         // Arrange
-        var entity = new Game { Id = Guid.NewGuid(), Name = "Deleted", DeletedAt = DateTime.UnixEpoch };
+        var entity = new Game { Id = 214L, Name = "Deleted", DeletedAt = DateTime.UnixEpoch };
 
         // Act
         var result = entity.ToResponse(includeDeletionTime: true);
@@ -80,7 +80,7 @@ public class GameMapperTests
     {
         // Arrange
         var entity = new Game { Name = "Game" };
-        Unrolld.Business.Models.StoredFiles.StoredFileAttachmentResponse[] attachments = [new() { Id = Guid.NewGuid(), FileName = "rules.pdf", Size = 42 }];
+        Unrolld.Business.Models.StoredFiles.StoredFileAttachmentResponse[] attachments = [new() { Id = 215L, FileName = "rules.pdf", Size = 42 }];
 
         // Act
         var result = entity.ToDetailResponse(attachments);

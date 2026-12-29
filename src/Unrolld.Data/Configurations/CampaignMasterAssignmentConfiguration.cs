@@ -9,6 +9,7 @@ public sealed class CampaignMasterAssignmentConfiguration : IEntityTypeConfigura
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<CampaignMasterAssignment> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.Property(assignment => assignment.StartCause).HasConversion<string>().HasMaxLength(32);
         builder.HasOne<User>().WithMany().HasForeignKey(assignment => assignment.StartedByUserId)
             .OnDelete(DeleteBehavior.Restrict);

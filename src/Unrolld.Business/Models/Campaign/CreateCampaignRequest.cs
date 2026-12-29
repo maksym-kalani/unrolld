@@ -11,7 +11,8 @@ public sealed class CreateCampaignRequest
     public string Name { get; set; } = default!;
 
     [Required]
-    public Guid? GameId { get; set; }
+    [Range(1, long.MaxValue)]
+    public long? GameId { get; set; }
 
     [Required]
     public bool? IsOneshot { get; set; }

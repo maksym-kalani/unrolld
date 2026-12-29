@@ -30,7 +30,7 @@ public sealed class ManagementTests : IntegrationTestBase
         Assert.DoesNotContain("CoverImageUrl", await first.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
         var created = await first.Content.ReadFromJsonAsync<GameResponse>();
         Assert.NotNull(created);
-        Assert.NotEqual(Guid.Empty, created.Id);
+        Assert.NotEqual(0L, created.Id);
         Assert.NotNull(first.Headers.Location);
         Assert.Equal($"/api/games/{created.Id}", new Uri(client.BaseAddress!, first.Headers.Location).AbsolutePath);
         using var get = await client.GetAsync(first.Headers.Location);
@@ -268,7 +268,6 @@ public sealed class ManagementTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         var entity = new Game
         {
-            Id = Guid.NewGuid(),
             Name = "original",
             Description = "retained",
             CreatedAt = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc),

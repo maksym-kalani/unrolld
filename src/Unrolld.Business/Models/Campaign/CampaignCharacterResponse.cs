@@ -2,9 +2,9 @@ namespace Unrolld.Business.Models.Campaign;
 
 public sealed class CampaignCharacterResponse
 {
-    public Guid Id { get; init; }
-    public string UserId { get; init; } = default!;
+    public long Id { get; init; }
+    public long UserId { get; init; }
     public string Name { get; init; } = default!;
     public bool IsActive { get; init; }
-    public Guid? PictureId { get; init; }
+    public long? PictureId { get; init; }
 }

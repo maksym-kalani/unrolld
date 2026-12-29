@@ -6,5 +6,5 @@ namespace Unrolld.Business.Models.Notifications;
 public class MarkNotificationsAsSeenRequest
 {
     [Required, MinLength(1), MaxLength(PagedRequest.MaxPageSize)]
-    public IReadOnlyList<Guid> NotificationIds { get; set; } = default!;
+    public IReadOnlyList<long> NotificationIds { get; set; } = default!;
 }

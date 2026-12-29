@@ -9,6 +9,7 @@ public sealed class CampaignParticipantConfiguration : IEntityTypeConfiguration<
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<CampaignParticipant> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.HasAlternateKey(participant => new { participant.CampaignId, participant.UserId });
         builder.HasOne<Campaign>().WithMany(campaign => campaign.Participants)
             .HasForeignKey(participant => participant.CampaignId);

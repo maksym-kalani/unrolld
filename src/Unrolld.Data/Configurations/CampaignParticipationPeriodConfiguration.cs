@@ -9,6 +9,7 @@ public sealed class CampaignParticipationPeriodConfiguration : IEntityTypeConfig
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<CampaignParticipationPeriod> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.Property(period => period.StartCause).HasConversion<string>().HasMaxLength(32);
         builder.Property(period => period.EndCause).HasConversion<string>().HasMaxLength(32);
         builder.HasOne<User>().WithMany().HasForeignKey(period => period.StartedByUserId)

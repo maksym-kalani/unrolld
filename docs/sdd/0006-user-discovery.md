@@ -12,6 +12,8 @@
 - Codebase inspected at: `57c065d` for the baseline; `86f946dce58c48c3dc178699db2cd85854334f17` and the unreleased upload changes for this revision.
 - Related SDDs: [Project standards](0001-project-standards.md), [Shared list queries](0009-shared-list-queries.md), [API infrastructure](0010-api-infrastructure.md), [User deletion](0007-user-deletion.md), [User moderation](0008-user-moderation.md), and [File uploads](0018-file-uploads.md#discovery-responses).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 This design separates ordinary and staff discovery. The approved PRD governs directory behavior.
@@ -55,7 +57,7 @@ The ordinary request accepts `Id`, `Search`, and the shared `PagedRequest` contr
 The profile endpoint uses the approved [User profiles SDD](0021-user-profiles.md).
 The ordinary response and mapper use only `Id`, `UserName`, and `ProfilePictureId`. Keep `CreatedAt` in the sort map but do not project or return it.
 Project `ProfilePictureId` from the account row. Do not read file metadata for these results.
-Serialize `profilePictureId` as a UUID or explicit `null`. Do not include the property in staff responses, even for non-deleted accounts.
+Serialize `profilePictureId` as a JSON integer or explicit `null`. Do not include the property in staff responses, even for non-deleted accounts.
 Do not add the field to search, filters, or ordering.
 Apply `DeletedAt == null` and the absence of a current moderation ban to the query for both items and totals.
 Those fixed visibility checks are not client filters. No private field can drive ordinary search or ordering.
@@ -69,9 +71,10 @@ No query combines both deletion states.
 
 ### Account ID filter
 
-Keep the nullable string `Id` on the ordinary request and add it to the staff request.
-Keep an omitted ID as `null`. Preserve supplied blank text through query binding.
-Use the existing [ID validation helper](../../src/Unrolld.Business/Helpers/RequestValidationHelper.cs) to reject empty text, whitespace-only text, and NUL.
+Keep the nullable `long Id` on the ordinary request and add it to the staff request.
+Keep an omitted ID as `null`. Use a positive-ID range and standard numeric binding.
+Use `UserIdQueryFilter` to reject supplied blank ID text before binding converts it to `null`.
+Keep the ordinary protected-input filter first. The blank-ID rule also applies to the staff list.
 Do not trim, change case, or parse a valid ID.
 Apply an EF Core equality predicate on `User.Id` before counting and selecting a page.
 Do not use a separate account lookup. The account must meet the same visibility rules and other filters as any list result.
@@ -135,7 +138,7 @@ No route grants anonymous access or adds a single-account detail API.
 
 ### ID query parameter
 
-Both list actions accept `id=<account-id>`. This parameter does not change their response types or paging controls.
+Both list actions accept a numeric filter, such as `id=42`. This parameter does not change their response types or paging controls.
 
 | Condition | HTTP result |
 |---|---|
@@ -204,7 +207,7 @@ Update those cases to use the correct route and assert the new visibility rules.
 
 - No design question remains open.
 - The ordinary route has a breaking response and visibility change. External consumers need to adopt the new contract.
-- If binding converts blank ID text to `null`, the list can return an unrestricted page. Check this at the HTTP boundary.
+- Standard nullable numeric binding converts blank text to `null`. The shared directory ID filter rejects that input before binding.
 - Deleted-only discovery uses the username that the deletion flow stored. This read path does not repair incomplete deletion data.
 - The current paging helper reads the count before it rejects an unsupported sort or an overflow. Validate those inputs before directory reads in the target design.
 

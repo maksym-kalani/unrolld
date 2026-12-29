@@ -107,7 +107,7 @@ public sealed class CampaignTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(anonymousSessions, HttpStatusCode.Unauthorized);
         var oneshotSessions = await ReadSessionsAsync(reader, oneshot.Id);
         var initialSession = Assert.Single(oneshotSessions.Items);
-        Assert.NotEqual(Guid.Empty, initialSession.Id);
+        Assert.NotEqual(0L, initialSession.Id);
         Assert.Null(initialSession.Date);
         Assert.Null(initialSession.MasterUserId);
         Assert.Equal("Planned", initialSession.Status);
@@ -118,7 +118,7 @@ public sealed class CampaignTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(anonymousHistory, HttpStatusCode.Unauthorized);
         using var removedDetail = await reader.GetAsync($"{Route}/{recurring.Id}");
         Assert.Equal(HttpStatusCode.NotFound, removedDetail.StatusCode);
-        var missingId = Guid.NewGuid();
+        var missingId = 261L;
         using var missing = await reader.GetAsync($"{Route}/{missingId}/history");
         await HttpAssert.ProblemAsync(missing, HttpStatusCode.NotFound);
         var noMatch = await reader.GetFromJsonAsync<PagedResponse<CampaignResponse>>($"{Route}?id={missingId}");
@@ -149,7 +149,7 @@ public sealed class CampaignTests : IntegrationTestBase
             await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
         }
 
-        foreach (var gameId in new[] { hidden, Guid.NewGuid() })
+        foreach (var gameId in new[] { hidden, 262L })
         {
             using var response = await creator.PostAsJsonAsync(Route,
                 new CreateCampaignRequest { Name = "Campaign", GameId = gameId, IsOneshot = false });
@@ -273,7 +273,6 @@ public sealed class CampaignTests : IntegrationTestBase
                 .ExecuteUpdateAsync(set => set.SetProperty(c => c.Status, CampaignStatus.Ended));
             db.CampaignCompletions.Add(new CampaignCompletion
             {
-                Id = Guid.NewGuid(),
                 CampaignId = campaign.Id,
                 ActorUserId = creator.Id,
                 CompletedOn = StartDate.AddDays(1),
@@ -345,14 +344,12 @@ public sealed class CampaignTests : IntegrationTestBase
             assignment.EndedByUserId = creator.Id;
             db.CampaignParticipants.Add(new CampaignParticipant
             {
-                Id = Guid.NewGuid(),
                 CampaignId = campaign.Id,
                 UserId = member.Id,
                 Periods =
                 {
                     new CampaignParticipationPeriod
                     {
-                        Id = Guid.NewGuid(),
                         StartedOn = StartDate,
                         StartedAt = campaign.CreatedAt.AddHours(2),
                         StartedByUserId = member.Id,
@@ -363,7 +360,6 @@ public sealed class CampaignTests : IntegrationTestBase
             await db.SaveChangesAsync();
             db.CampaignMasterAssignments.Add(new CampaignMasterAssignment
             {
-                Id = Guid.NewGuid(),
                 CampaignId = campaign.Id,
                 UserId = member.Id,
                 StartedOn = assignment.EndedOn.Value,
@@ -417,7 +413,7 @@ public sealed class CampaignTests : IntegrationTestBase
     public async Task GetHistory_OnInvalidPage_ReturnsValidationError(string query)
     {
         using var client = await Environment.CreateAuthenticatedClientAsync("User");
-        using var response = await client.GetAsync($"{Route}/{Guid.NewGuid()}/history?{query}");
+        using var response = await client.GetAsync($"{Route}/{263L}/history?{query}");
         await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
     }
 
@@ -611,7 +607,7 @@ public sealed class CampaignTests : IntegrationTestBase
         using var transfer = await TransferMasterAsync(owner, campaign.Id, member.Id);
         Assert.Equal(HttpStatusCode.NoContent, transfer.StatusCode);
 
-        (HttpClient Actor, string ActorId, string Status, string Kind, string PreviousStatus)[] transitions =
+        (HttpClient Actor, long ActorId, string Status, string Kind, string PreviousStatus)[] transitions =
         [
             (owner, creator.Id, "Paused", "CampaignPaused", "Ongoing"),
             (master, member.Id, "Ongoing", "CampaignResumed", "Paused"),
@@ -680,7 +676,7 @@ public sealed class CampaignTests : IntegrationTestBase
         using var unauthenticated = await UpdateStatusAsync(anonymous, campaign.Id, "Paused");
         using var unauthorized = await UpdateStatusAsync(staff, campaign.Id, "Ended");
         using var unauthorizedRepeat = await UpdateStatusAsync(staff, campaign.Id, "Ongoing");
-        using var missing = await UpdateStatusAsync(owner, Guid.NewGuid(), "Paused");
+        using var missing = await UpdateStatusAsync(owner, 264L, "Paused");
         using var invalid = await UpdateStatusAsync(owner, campaign.Id, "paused");
         using var repeat = await UpdateStatusAsync(owner, campaign.Id, "Ongoing");
         await HttpAssert.ProblemAsync(unauthenticated, HttpStatusCode.Unauthorized);
@@ -744,7 +740,7 @@ public sealed class CampaignTests : IntegrationTestBase
 
         using var unauthenticated = await AssignSessionDateAsync(anonymous, path, StartDate);
         using var unauthorized = await AssignSessionDateAsync(staff, path, StartDate);
-        using var missing = await AssignSessionDateAsync(owner, $"{Route}/{campaign.Id}/sessions/{Guid.NewGuid()}/date", StartDate);
+        using var missing = await AssignSessionDateAsync(owner, $"{Route}/{campaign.Id}/sessions/{265L}/date", StartDate);
         using var early = await AssignSessionDateAsync(owner, path, StartDate.AddDays(-1));
         using var absent = await AssignSessionDateAsync(owner, path, null);
         await HttpAssert.ProblemAsync(unauthenticated, HttpStatusCode.Unauthorized);
@@ -904,14 +900,14 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.NoContent, firstTransfer.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, secondTransfer.StatusCode);
         var before = await ReadSessionsAsync(owner, campaign.Id);
-        Assert.Equal(new[] { second.Id, second.Id, creator.Id }, before.Items.Select(item => item.MasterUserId));
+        Assert.Equal(new long?[] { second.Id, second.Id, creator.Id }, before.Items.Select(item => item.MasterUserId));
 
         _clock.Now = _clock.Now.AddDays(1);
         using var laterTransfer = await TransferMasterAsync(owner, campaign.Id, creator.Id);
         Assert.Equal(HttpStatusCode.NoContent, laterTransfer.StatusCode);
         var after = await ReadSessionsAsync(owner, campaign.Id);
         Assert.Equal(before.Items.Select(item => item.Id), after.Items.Select(item => item.Id));
-        Assert.Equal(new[] { creator.Id, second.Id, creator.Id }, after.Items.Select(item => item.MasterUserId));
+        Assert.Equal(new long?[] { creator.Id, second.Id, creator.Id }, after.Items.Select(item => item.MasterUserId));
     }
 
     [Fact]
@@ -1253,7 +1249,7 @@ public sealed class CampaignTests : IntegrationTestBase
         await HttpAssert.ProblemAsync(denied, HttpStatusCode.Forbidden);
         using var unauthenticated = await anonymous.GetAsync(InvitationsRoute);
         await HttpAssert.ProblemAsync(unauthenticated, HttpStatusCode.Unauthorized);
-        foreach (var target in new[] { deleted.Id, banned.Id, "missing" })
+        foreach (var target in new[] { deleted.Id, banned.Id, long.MaxValue })
         {
             using var unavailable = await SendInvitationAsync(owner, campaign.Id, target);
             await HttpAssert.ProblemAsync(unavailable, HttpStatusCode.NotFound);
@@ -1273,8 +1269,8 @@ public sealed class CampaignTests : IntegrationTestBase
         await db.SaveChangesAsync();
         using var body = JsonDocument.Parse(await recipient.GetStringAsync(InvitationsRoute));
         var pending = body.RootElement.GetProperty("items")[0];
-        Assert.Equal(invitation.Id, pending.GetProperty("id").GetGuid());
-        Assert.Equal(creator.Id, pending.GetProperty("senderUserId").GetString());
+        Assert.Equal(invitation.Id, pending.GetProperty("id").GetInt64());
+        Assert.Equal(creator.Id, pending.GetProperty("senderUserId").GetInt64());
         Assert.False(pending.TryGetProperty("senderUsername", out _));
         Assert.Equal(1, await db.Notifications.CountAsync());
     }
@@ -1339,7 +1335,7 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Equal(1, await db.Notifications.CountAsync());
 
         var gate = new AsyncGate(2);
-        var firstAccount = string.CompareOrdinal(creator.Id, member.Id) < 0 ? creator.Id : member.Id;
+        var firstAccount = creator.Id < member.Id ? creator.Id : member.Id;
         _save.BeforeSave = context => context.ChangeTracker.Entries<User>().Any(entry => entry.Entity.Id == firstAccount
                 && entry.Property(user => user.ConcurrencyStamp).IsModified) ? gate.EnterAsync() : Task.CompletedTask;
         var attempts = new[] { RespondAsync(recipient, invitation.Id, "accept"), RespondAsync(recipient, invitation.Id, "decline") };
@@ -1693,15 +1689,15 @@ public sealed class CampaignTests : IntegrationTestBase
         return await actor.PostAsync(path, form);
     }
 
-    private static Task<HttpResponseMessage> SendInvitationAsync(HttpClient sender, Guid id, string userId) =>
+    private static Task<HttpResponseMessage> SendInvitationAsync(HttpClient sender, long id, long userId) =>
         sender.PostAsJsonAsync($"{Route}/{id}/invitations", new SendCampaignInvitationRequest { UserId = userId });
 
-    private static Task<HttpResponseMessage> RespondAsync(HttpClient recipient, Guid id, string decision) =>
+    private static Task<HttpResponseMessage> RespondAsync(HttpClient recipient, long id, string decision) =>
         recipient.PutAsJsonAsync($"/api/users/me/campaign-invitations/{id}/response",
             new RespondToCampaignInvitationRequest { Decision = decision });
 
-    private static async Task<CampaignInvitationResponse> InviteAsync(HttpClient sender, HttpClient recipient, Guid id,
-        string userId)
+    private static async Task<CampaignInvitationResponse> InviteAsync(HttpClient sender, HttpClient recipient, long id,
+        long userId)
     {
         using var send = await SendInvitationAsync(sender, id, userId);
         Assert.Equal(HttpStatusCode.Created, send.StatusCode);
@@ -1718,7 +1714,7 @@ public sealed class CampaignTests : IntegrationTestBase
             await response.Content.ReadFromJsonAsync<PagedResponse<CampaignInvitationResponse>>());
     }
 
-    private async Task JoinAsync(Guid campaignId, string userId, bool commit = true)
+    private async Task JoinAsync(long campaignId, long userId, bool commit = true)
     {
         await using var scope = Environment.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -1732,17 +1728,16 @@ public sealed class CampaignTests : IntegrationTestBase
             await transaction.CommitAsync();
     }
 
-    private static Task<HttpResponseMessage> TransferMasterAsync(HttpClient actor, Guid campaignId, string userId) =>
+    private static Task<HttpResponseMessage> TransferMasterAsync(HttpClient actor, long campaignId, long userId) =>
         actor.PutAsJsonAsync($"{Route}/{campaignId}/master", new TransferCampaignMasterRequest { UserId = userId });
 
-    private static Task<HttpResponseMessage> UpdateStatusAsync(HttpClient actor, Guid campaignId, string status) =>
+    private static Task<HttpResponseMessage> UpdateStatusAsync(HttpClient actor, long campaignId, string status) =>
         actor.PutAsJsonAsync($"{Route}/{campaignId}/status", new UpdateCampaignStatusRequest { Status = status });
 
-    private async Task<Guid> AddGameAsync(bool hidden = false)
+    private async Task<long> AddGameAsync(bool hidden = false)
     {
         var game = new Game
         {
-            Id = Guid.NewGuid(),
             Name = "Catalog game",
             CreatedAt = DateTime.UnixEpoch,
             DeletedAt = hidden ? DateTime.UnixEpoch.AddDays(1) : null,
@@ -1753,7 +1748,7 @@ public sealed class CampaignTests : IntegrationTestBase
         return game.Id;
     }
 
-    private static async Task<CampaignResponse> CreateAsync(HttpClient client, Guid gameId, string name, bool isOneshot,
+    private static async Task<CampaignResponse> CreateAsync(HttpClient client, long gameId, string name, bool isOneshot,
         DateOnly? oneshotSessionDate = null)
     {
         using var response = await client.PostAsJsonAsync(Route,
@@ -1768,7 +1763,7 @@ public sealed class CampaignTests : IntegrationTestBase
     private static Task<HttpResponseMessage> AssignSessionDateAsync(HttpClient actor, string path, DateOnly? date) =>
         actor.PutAsJsonAsync(path, new AssignCampaignSessionDateRequest { Date = date });
 
-    private static async Task<PagedResponse<CampaignSessionResponse>> ReadSessionsAsync(HttpClient client, Guid id,
+    private static async Task<PagedResponse<CampaignSessionResponse>> ReadSessionsAsync(HttpClient client, long id,
         string query = "")
     {
         using var response = await client.GetAsync($"{Route}/{id}/sessions{query}");
@@ -1778,13 +1773,13 @@ public sealed class CampaignTests : IntegrationTestBase
             await response.Content.ReadFromJsonAsync<PagedResponse<CampaignSessionResponse>>());
     }
 
-    private async Task<Guid[]> RecordSessionsAsync(Guid campaignId, IEnumerable<DateOnly> dates, bool commit = true)
+    private async Task<long[]> RecordSessionsAsync(long campaignId, IEnumerable<DateOnly> dates, bool commit = true)
     {
         await using var scope = Environment.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var campaigns = scope.ServiceProvider.GetRequiredService<ICampaignService>();
         await using var transaction = await db.Database.BeginTransactionAsync();
-        var ids = new List<Guid>();
+        var ids = new List<long>();
         foreach (var date in dates)
             ids.Add(await campaigns.RecordSessionAsync(campaignId, date, transaction, CancellationToken.None));
         if (commit)
@@ -1792,7 +1787,7 @@ public sealed class CampaignTests : IntegrationTestBase
         return [.. ids];
     }
 
-    private static async Task<PagedResponse<CampaignHistoryItem>> ReadHistoryAsync(HttpClient client, Guid id,
+    private static async Task<PagedResponse<CampaignHistoryItem>> ReadHistoryAsync(HttpClient client, long id,
         string query = "")
     {
         var page = await client.GetFromJsonAsync<PagedResponse<CampaignHistoryItem>>($"{Route}/{id}/history{query}");

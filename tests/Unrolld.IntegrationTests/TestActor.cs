@@ -1,8 +1,8 @@
 namespace Unrolld.IntegrationTests;
 
-internal sealed class TestActor(string id, string userName, string email, string password)
+internal sealed class TestActor(long id, string userName, string email, string password)
 {
-    public string Id { get; } = id;
+    public long Id { get; } = id;
     public string UserName { get; } = userName;
     public string Email { get; } = email;
     public string Password { get; } = password;

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
@@ -39,16 +40,15 @@ public sealed class DeletionTests : IntegrationTestBase
             user.PhoneNumber = "+10000000000";
             user.PhoneNumberConfirmed = true;
             user.TwoFactorEnabled = true;
-            arrange.Games.Add(new Game { Id = Guid.NewGuid(), Name = "retained", Description = "unchanged resource content", CreatedAt = DateTime.UtcNow });
+            arrange.Games.Add(new Game { Name = "retained", Description = "unchanged resource content", CreatedAt = DateTime.UtcNow });
             arrange.UserProfileLinks.Add(new UserProfileLink
             {
-                Id = Guid.NewGuid(),
                 UserId = target.Id,
                 Label = "Profile",
                 Url = "https://example.test",
                 Position = 0
             });
-            arrange.UserBans.Add(new UserBan { Id = Guid.NewGuid(), UserId = target.Id, Reason = "unchanged moderation text", BannedAt = DateTime.UtcNow.AddDays(-2), BannedUntil = DateTime.UtcNow.AddDays(-1) });
+            arrange.UserBans.Add(new UserBan { UserId = target.Id, Reason = "unchanged moderation text", BannedAt = DateTime.UtcNow.AddDays(-2), BannedUntil = DateTime.UtcNow.AddDays(-1) });
             await arrange.SaveChangesAsync();
         }
 
@@ -132,7 +132,7 @@ public sealed class DeletionTests : IntegrationTestBase
         int count = await baseline.Users.CountAsync();
 
         // Act
-        using var response = await admin.DeleteAsync("/api/users/" + Guid.NewGuid());
+        using var response = await admin.DeleteAsync("/api/users/" + 268L);
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.NotFound);
@@ -156,7 +156,7 @@ public sealed class DeletionTests : IntegrationTestBase
             var collision = await Environment.CreateActorAsync("User");
             await Environment.WithIdentityAsync(async manager =>
             {
-                var user = await manager.FindByIdAsync(collision.Id);
+                var user = await manager.FindByIdAsync(collision.Id.ToString(CultureInfo.InvariantCulture));
                 Assert.NotNull(user);
                 Assert.True((await manager.SetUserNameAsync(user, "deleted-user-" + target.Id)).Succeeded);
             });
