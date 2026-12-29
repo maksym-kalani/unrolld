@@ -11,7 +11,6 @@ public static class StringConstants
     public const string InvalidUsernameOrPassword = "Invalid username or password.";
     public const string TokenReuseDetected = "Token reuse detected. All sessions have been revoked.";
     public const string InvalidOrExpiredRefreshToken = "Invalid or expired refresh token.";
-    public const string TokenDoesNotBelongToUser = "Token does not belong to the current user.";
     public const string UserIdNotFoundInToken = "User ID not found in token.";
     public static readonly CompositeFormat BannedPermanently = CompositeFormat.Parse("You are permanently banned. Reason: {0}");
     public static readonly CompositeFormat BannedTemporarily = CompositeFormat.Parse("You are banned until {0:u}. Reason: {1}");

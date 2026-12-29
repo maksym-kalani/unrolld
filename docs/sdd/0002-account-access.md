@@ -6,8 +6,8 @@
 - Recovery message amendment: Use an HTML template and configurable sender, host, and port, as the user directed.
 - Pending email amendment: Keep an unexpired pending email for the same account. The user approved removal at expiry.
 - PRD: [Account access](../prd/0001-account-access.md)
-- PRD source revision: Git blob `9787ddc7f7ecbbfd2139e955bb575ded53bc25fe` for v0.1 recovery delivery. Other account access requirements remain Draft.
-- Codebase inspected at: `4e76979d3fb6b8e6a7effe6363ae4258407d0809` (baseline), `bcbfe96` (logging), `d7f2bb8964168c535fca9ca98194af55a116791a` (recovery delivery).
+- PRD source revision: Git blob `9787ddc7f7ecbbfd2139e955bb575ded53bc25fe`.
+- Codebase inspected at: `46e2688d4f2d9aaab72f87c24f5f19839593ab3f` (logout and renewal), `4e76979` (baseline), `bcbfe96` (logging), `d7f2bb89` (recovery delivery).
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [Role administration](0003-role-administration.md); [User deletion](0007-user-deletion.md); [User moderation](0008-user-moderation.md); [API infrastructure](0010-api-infrastructure.md).
 
 - Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
@@ -23,8 +23,9 @@ It supersedes only the TECH-14 seed-password policy. Other Draft decisions and u
 [Project standards](0001-project-standards.md) remain binding.
 The infrastructure SDD owns shared authentication wiring, Problem Details, safe logging, and deployment prerequisites.
 Deletion and moderation SDDs own their restriction transitions and retained-data rules.
-[Task #32](https://todo.laufin.xyz/tasks/193) replaces the historical TECH-12 reset-link and synchronous-delivery decisions.
-This revision covers only v0.1 recovery delivery. [Task #38](https://todo.laufin.xyz/tasks/264) retains reset completion and password-write corrections.
+The v0.1 recovery design replaces the historical TECH-12 reset-link and synchronous-delivery decisions.
+Account-wide logout and bounded replay are post-first-release changes. They do not change v0.1 scope or approve the full PRD or SDD.
+The transaction-only scope supersedes the earlier concurrency and retry design for logout and renewal.
 
 ## Decisions and alternatives
 
@@ -37,13 +38,13 @@ This revision covers only v0.1 recovery delivery. [Task #38](https://todo.laufin
 | Remove count-based limits entirely. | Expiry and rate limiting remain. A sixth login causes neither rejection nor eviction. | AUTH-09; DEC-40. |
 | Keep 15-minute access and sliding seven-day refresh lifetimes. | Renewal has no separate absolute maximum session age. | DEC-05, DEC-05a; AUTH-07. |
 | Bound replay detection by original token expiry. | Retained rows must not permit indefinite termination of later access. | AUTH-08. |
-| Use EF optimistic concurrency and bounded retries. | Every conflicting account write participates. No handwritten-SQL exception is approved. | TECH-04. |
+| Use an ordinary transaction for logout, replay termination, and rotation. | Required writes commit together. This change adds no retry or cross-request ordering. | Post-first-release logout and renewal decision. |
 | Commit related writes atomically. | Default-role or credential failures cannot leave partial registration. Cleanup cannot hide committed rotation success. | TECH-15. |
 | Use one password policy and separate registration conflicts. | Length is 8–128 without truncation. Explicit duplicate-email disclosure remains intentional. | DEC-06; AUTH-05. |
 | Use eligible-account email recovery without separate confirmation. | Reset clears only failed-password lockout. Change and reset terminate all sessions. | AUTH-01–AUTH-04. |
-| Save recovery email before responding. Send through Brevo SMTP with MailKit in a background job. | A send does not delay the HTTP response. The email contains a code, not a link. | [Task #32](https://todo.laufin.xyz/tasks/193); user-selected MailKit. |
+| Save recovery email before responding. Send through Brevo SMTP with MailKit in a background job. | A send does not delay the HTTP response. The email contains a code, not a link. | v0.1 recovery design; user-selected MailKit. |
 | Remove pending email during account deletion. | Deletion removes queued recovery credentials without waiting for a send. | User-selected deletion exception; [deletion inventory](0007-user-deletion.md#deletion-inventory-and-invariants). |
-| Use uniform responses and keep credentials secret except for the disabled-email fallback. | The fallback deliberately exposes a usable code to operators. SMTP failures do not select it. | TECH-10, DEC-04, and [task #32](https://todo.laufin.xyz/tasks/193). |
+| Use uniform responses and keep credentials secret except for the disabled-email fallback. | The fallback deliberately exposes a usable code to operators. SMTP failures do not select it. | TECH-10, DEC-04, and the v0.1 recovery design. |
 | Defer provider and full HTTP verification. | These checks remain unexecuted. | [SDD 0014](0014-integration-test-policy.md#account-access). |
 
 ## Components and data
@@ -97,27 +98,16 @@ Do not invent a legacy-password exception or truncate an existing password to fi
 
 ### Account concurrency and atomic writes
 
-Use shared EF optimistic concurrency state for each affected account.
-A successful conflicting operation must compare and advance that state within its database transaction.
-Existing `ConcurrencyStamp` mapping alone does not prove participation by every path.
-Identity concurrency failures and EF concurrency exceptions both enter the same bounded retry discipline.
+Keep one transaction for each logout, replay termination, and successful rotation.
+Use the same scoped `AppDbContext` for the Identity stamp write and the refresh-token writes.
+Follow `BansService.BanUserAsync`: check the `UserManager.UpdateSecurityStampAsync` result and use `RefreshTokenHelper.RevokeAllActiveAsync`.
+Logout and replay call the same termination operation. Report success or a replay 401 only after commit.
+A required stamp or revocation write failure returns a safe failure without committing a partial termination.
 
-The required participant set includes:
-
-- Login issuance, refresh issuance, rotation, explicit logout, replay termination, and refresh revocation.
-- Password change, reset, and failed-password counters or lockout writes.
-- Role additions and deletion role removal.
-- Ban creation, replacement, lift, and deletion.
-- Relevant cleanup writes that can conflict with credential state.
-
-Use a finite retry budget. Never retry indefinitely.
-Each retry rolls back the losing transaction and reloads account, role, restriction, and credential state.
-Re-evaluate operation preconditions before retrying. Do not reuse stale tracked Identity entities.
-A retry cannot convert revoked proof into fresh authorization.
-After stamp change, reject stale password or bearer proof rather than issuing from that proof.
-A refresh retry must check the original credential again, not select another active credential.
-After budget exhaustion, return a safe 409 conflict without a partial write.
-Authentication failures remain 401 when fresh state establishes invalid credentials.
+Do not add an account coordinator, custom Identity store, `WriteRevision`, or automatic retry.
+This change does not order two simultaneous uses of one token or issuance that overlaps termination.
+Login and password-write atomicity and moderation and deletion transitions are outside this scope.
+The broader cross-request guarantees remain deferred. Existing `ConcurrencyStamp` mapping does not establish these guarantees.
 
 Registration commits account creation, checked Admin or User assignment, and credential persistence together.
 After complete request and normalized-field validation, use one transaction and one registration attempt.
@@ -131,10 +121,7 @@ A failed role result raises `BusinessValidationException`. All failed registrati
 Map a pre-commit `DbUpdateConcurrencyException` directly to `ConflictException(AccountChangedConcurrently)`.
 Transaction disposal rolls back the failed attempt before the request finishes. Do not retry automatically.
 Keep commit outside this catch. Do not retry commit failures. Do not add raw SQL, process locks, coordination tables, or automatic promotion of existing accounts.
-Login issuance commits its related Identity and credential writes together.
-Change and reset commit password, stamp, lockout effects, and refresh revocation together.
-All Identity results require success checks.
-Failed-password counters must commit before their authentication-failure response; rollback must not erase a counted attempt.
+Check all required Identity write results. A failed-password response must not erase a counted attempt.
 
 The [deletion SDD](0007-user-deletion.md) owns shared coordination for the last working Admin across affected accounts.
 Role assignment and relevant account transitions must participate in that coordination.
@@ -159,7 +146,8 @@ Logout has no required body and no refresh-token dependency.
 | `api/auth/change-password` | `CurrentPassword`, `NewPassword` | Authenticated | 204 after change and termination commit. |
 
 `AuthResponse` contains `AccessToken`, `RefreshToken`, and `ExpiresAt`.
-Use the issued JWT expiry for response `ExpiresAt`.
+Map response `ExpiresAt` from the issued JWT's `ValidTo`. It has the same seconds precision as the `exp` claim.
+Do not calculate a second expiry from the clock.
 Do not add session identifiers, account profiles, or a client-selected actor.
 The auth limiter applies to every listed endpoint.
 Already-invalid bearer requests need not become successful anonymous logout requests.
@@ -172,8 +160,8 @@ A concurrent role-stamp conflict returns the safe account-changed 409 before dup
 Never return credentials after failed default-role assignment or an uncommitted account operation.
 
 Login uses username lookup, without an email fallback.
-Check current deletion and ban state before issuing credentials.
-Use Identity for password verification and failed-password lockout.
+Check current deletion and ban state before Identity sign-in. This also prevents an Identity cookie for a restricted account.
+Use Identity sign-in for eligible accounts and preserve failed-password lockout and two-factor behavior.
 Wrong passwords receive generic 401 failure, including for locked or banned accounts.
 Only correct passwords permit ban reason and temporary end or permanent-ban information.
 This password-correctness distinction is an accepted trade-off under MOD-05.
@@ -189,9 +177,9 @@ Do not use stale cached state or a lagging replica to weaken the termination bou
 Existing JWT role claims remain unchanged after additive assignment.
 New login and refresh read current memberships.
 
-After account-wide termination commits, authentication with terminated credentials fails.
-Requests already executing are not cancelled.
-Credential issuance and restriction writes use the concurrency protocol to prevent usable stale issuance after termination.
+After account-wide termination commits, a subsequent authentication with terminated credentials fails.
+The JWT event checks the stored account and stamp and uses the current active-ban query.
+Requests already executing are not cancelled. This design gives no stronger ordering guarantee for overlapping issuance.
 
 ### Renewal and revocation
 
@@ -210,16 +198,15 @@ Retain the original rotated record through its original expiry, including after 
 Do not overwrite its replay reason or original expiry during bulk revocation.
 At or after original expiry, reject reuse without changing the account stamp or revoking later credentials.
 
-Concurrent refresh requests cannot both commit successful use of the same original credential.
-The losing request reloads state; replay within the detection window then terminates the winner's credentials.
-A refresh overlapping logout, change, reset, ban, or deletion cannot restore access from the terminated credential.
-
-Logout resolves only the authenticated account.
+Logout gets the account ID from `IAuthContext`.
 It changes that account's stamp and revokes all active refresh records atomically.
 It requires no refresh-token body or ownership lookup for a supplied credential.
-Post-commit cleanup is bounded maintenance, not part of the successful rotation response condition.
-Isolate cleanup failure so that it cannot withhold an already committed successful response.
-Never remove unexpired replay-detection history.
+
+After rotation commits, clean at most one batch of ten stale records for the same account, in ID order.
+Stale records are expired records or revoked records without the `Rotated` reason.
+Never remove unexpired rotated records. A later successful renewal can attempt cleanup again.
+If cleanup fails, return the committed response. Log the failure without credential values in structured operation fields.
+Keep full diagnostic exception messages and stacks. Do not treat a required write or commit failure as a cleanup failure.
 
 ### Password change and recovery
 
@@ -253,7 +240,7 @@ Recheck current account state during retries. Earlier token generation does not 
 - In one scope per run, select pending rows in least-recently-attempted order, with never-attempted rows first and ID as the tie breaker. Record an attempt before sending so a repeatedly failing row does not hold up later rows.
 - Resolve the current account address. Skip banned accounts until eligible. Account deletion removes that account's rows in the existing deletion transaction. Do not send for a deleted account or an account without an address. Do not hold a database transaction open during SMTP.
 - Use `BrevoEmailService` with MailKit. Require STARTTLS and standard certificate validation for the configured relay. Authenticate with the resolved credentials.
-- Use the configured sender and a fixed subject. Render the escaped Identity token in an embedded, unstyled HTML template. Include the token as a plain-text alternative. Neither format has a link. Styling stays outside this task.
+- Use the configured sender and a fixed subject. Render the escaped Identity token in an embedded, unstyled HTML template. Include the token as a plain-text alternative. Neither format has a link. Styling stays outside the recovery design.
 - Check expiry before SMTP. Delete a row at or after its expiry without sending it, including for banned accounts.
 - Delete the row after MailKit reports SMTP acceptance. A disconnect error after acceptance does not make the send fail.
 - Keep the row on failed, uncertain, or cancelled sending. Retry only before expiry. Pass delivery and job exceptions to the logger. Exception details can include SMTP responses and recipient addresses. Do not add message bodies or credentials to log messages. A failed attempt does not use the console fallback.
@@ -278,7 +265,7 @@ The [NixOS options](0026-nixos-deployment.md#recovery-email) use the same defaul
 Keep the Production formatter's default masking. Exempt only the structured `Token` field for the console fallback's category and event ID.
 Keep masking its `Email` field. Keep the existing scope and unrelated-event masking.
 Emit the fallback event at `Warning`. Apply normal log filtering without a category override.
-Reuse `SkipBodyLogging` for the reset endpoint. Do not change other request-body logging in this task.
+Reuse `SkipBodyLogging` for the reset endpoint. The recovery design does not change other request-body logging.
 
 ### Error responses and secret protection
 
@@ -295,8 +282,8 @@ This requirement covers application, proxy, notification, exception, and analyti
 
 ## Migration and rollout
 
-This documentation revision changes no schema, credentials, code, or production state.
-A later implementation needs migrations for normalized-email uniqueness and any required concurrency state.
+The logout contract changes. Credential storage and token lifetimes stay the same.
+The logout and renewal design needs no schema migration. Normalized-email uniqueness and future concurrency state remain outside its scope.
 Inspect existing normalized-email duplicates before creating the unique index.
 Do not silently merge accounts, erase registrations, or select a duplicate-repair policy.
 Migration rollout must stop on unresolved incompatible data rather than weaken uniqueness.
@@ -322,6 +309,10 @@ Preserve the token lifetime and persistent DataProtection keys. Do not add a cli
 ## Requirements coverage and verification
 
 The target checks for `US-0001-AC-01` through `US-0001-AC-24` are in [SDD 0014](0014-integration-test-policy.md#account-access).
+Extend the HTTP and PostgreSQL credential tests for AC-04, AC-05, AC-07, AC-11, AC-13, AC-19, and AC-21.
+Check two sessions on one account and a session on a different account. Check access and renewal after committed termination.
+Check the original expiry boundary, an explicitly revoked record, rollback, cleanup failure, and exact JWT expiry mapping.
+For AC-17, verify sequential cutoff only. Overlapping requests are outside this scope.
 For v0.1, test the HTTP and PostgreSQL queue with a controlled SMTP transport and the existing job clock.
 Test startup with direct, file, and mixed credentials, and with invalid enabled settings. Test that disabled mode reads no credential files.
 Check that the NixOS module loads the runtime files only when enabled. Verify the Production fallback and unrelated token masking.
@@ -329,23 +320,22 @@ Use disposable mail data. Do not send through Brevo or to a real recipient witho
 
 ### Current implementation evidence
 
-The table retains historical source findings except for the current registration revision.
-The registration revision uses base `d368a37` and has focused PostgreSQL and HTTP tests.
+The table records the account-access implementation. The infrastructure and validation rows retain baseline findings.
 
 | Source | Observed implementation and target gap |
 |---|---|
 | [AuthService](../../src/Unrolld.Business/Services/AuthService.cs), `RegisterAsync`. | Registration uses one transaction, checked membership, and an Admin-role stamp write without automatic retries. Focused PostgreSQL tests cover initial assignment and rollback. |
-| `AuthService.LoginAsync`, lines 60–94. | Uses Identity username sign-in. Locked-account disclosure follows a separate password check. Successful issuance lacks independent restriction checks. |
-| `AuthService.RefreshTokenAsync`, lines 96–134. | Reads before its transaction. Replay precedes expiry checks and revokes refresh only. Cleanup can throw after commit. |
-| `AuthService.RevokeRefreshTokenAsync`, lines 136–152; [AuthController](../../src/Unrolld.Api/Controllers/AuthController.cs), lines 55–61. | Requires an owned active refresh token and revokes only that record, without stamp change. |
-| `AuthService`, lines 174–203. | Recovery lacks ban/deletion checks. Reset lacks one encompassing transaction and explicit failed-password lockout clearing. |
-| `AuthService`, lines 205–229. | Change has transaction code, but its initial password check occurs before the transaction. |
-| `AuthService`, lines 249–319; [JwtSettings](../../src/Unrolld.Business/Configuration/JwtSettings.cs). | JWT issuance reads current roles. Refresh secrets are hashed. Issuance still implements the five-record cap. |
+| `AuthService.LoginAsync`. | Checks deletion and active bans before Identity sign-in. Ban and lockout details require a correct password. |
+| `AuthService.RefreshTokenAsync`. | Checks expiry before replay. Commits rotation before bounded cleanup. Overlapping operations are not coordinated. |
+| `AuthService.LogoutAsync`; [AuthController](../../src/Unrolld.Api/Controllers/AuthController.cs). | Accepts no logout body. Changes the stamp and revokes active refresh tokens in the same transaction as for replay termination. |
+| `AuthService.ForgotPasswordAsync` and `ResetPasswordAsync`. | The recovery request checks bans and deletion. Reset still lacks one encompassing transaction and explicit failed-password lockout clearing. |
+| `AuthService.ChangePasswordAsync`. | Checks the initial password before the password-write transaction. |
+| `AuthService.GenerateAuthResponseAsync`; [AuthResponseMapper](../../src/Unrolld.Business/Mappers/AuthResponseMapper.cs). | JWT issuance reads current roles. Refresh secrets are hashed. No count cap applies. Response expiry matches the issued JWT. |
 | [Identity settings](../../src/Unrolld.Data/Extensions/ServiceCollectionExtensions.cs), lines 20–38. | Configures minimum strength, five failures, 15-minute lockout, and one-hour reset lifetime. No shared 128-character maximum exists. |
 | [Auth request models](../../src/Unrolld.Business/Models/Auth/RegisterRequest.cs); related login, reset, change, and recovery models. | Registration/login lack the common password maximum. Email requests lack the mapped 256-character maximum. |
 | [Model snapshot](../../src/Unrolld.Data/Migrations/AppDbContextModelSnapshot.cs), `User` mapping. | Username is unique. Normalized email is not unique. Account `ConcurrencyStamp` is mapped, without complete coordinated-path evidence. |
-| [RefreshTokenConfiguration](../../src/Unrolld.Data/Configurations/RefreshTokenConfiguration.cs); [RefreshTokenOps](../../src/Unrolld.Business/Helpers/RefreshTokenOps.cs). | Hash index is unique. Bulk revocation updates active refresh rows only. No explicit shared concurrency protocol exists. |
-| [Bearer events](../../src/Unrolld.Api/Auth/ProblemDetailsJwtBearerEvents.cs), lines 13–30. | Compares account stamps, without independent ban/deletion checks. |
+| [RefreshTokenConfiguration](../../src/Unrolld.Data/Configurations/RefreshTokenConfiguration.cs); [RefreshTokenHelper](../../src/Unrolld.Business/Helpers/RefreshTokenHelper.cs). | Hash index is unique. Bulk revocation updates active refresh rows only. No explicit shared concurrency protocol exists. |
+| [Bearer events](../../src/Unrolld.Api/Auth/ProblemDetailsJwtBearerEvents.cs). | Checks the stored stamp and independently rejects deleted or banned accounts. |
 | [ConsolePasswordResetTokenSender](../../src/Unrolld.Business/Services/ConsolePasswordResetTokenSender.cs); [business registration](../../src/Unrolld.Business/Extensions/ServiceCollectionExtensions.cs). | The notifier writes structured email and token fields. The Production formatter masks them. The notifier does not deliver email. |
 | [Request logging](../../src/Unrolld.Api/Middleware/RequestLoggingMiddleware.cs), lines 14–94. | Logs raw queries and Debug bodies. Masking omits current/new password names. |
 | [Authentication setup](../../src/Unrolld.Api/Extensions/AuthenticationExtensions.cs), lines 19–48. | Uses explicit JWT validation and zero skew. The production key guard counts characters, not bytes or entropy. |
@@ -359,14 +349,13 @@ Unit cases cover validation order, Identity result mapping, missing accounts, lo
 [Auth integration tests](../../tests/Unrolld.IntegrationTests/Auth/) check real credentials, persistence, expiry, restart, and credential logging.
 These tests do not prove every target account-write guarantee.
 [AuthControllerTests](../../tests/Unrolld.Api.Tests/Controllers/AuthControllerTests.cs) directly calls actions with a substituted service.
-Its revoke test exercises the old required-body contract, not the target logout contract.
+Its revoke test checks delegation to account-wide logout. The HTTP tests verify bodyless logout and committed credential termination.
 
 [Bootstrap tests](../../tests/Unrolld.IntegrationTests/Auth/BootstrapTests.cs) cover sequential and concurrent initial registration, rollback, and existing ordinary accounts without an Admin.
 [Seed tests](../../tests/Unrolld.IntegrationTests/Auth/SeedTests.cs) cover role-only seeds and registered Admin credentials across restart.
 The unit definitions alone do not prove PostgreSQL rollback, uniqueness races, real Identity persistence, authorization, automatic validation, middleware, or HTTP content types.
-Real reset expiry/single use, lockout counters, normalization, security-stamp rejection, cookies, and inherited two-factor behavior need integration checks.
+HTTP tests cover lockout counters, username normalization, security-stamp rejection, cookies, and inherited two-factor behavior.
 No external-login or two-factor feature is added by those checks.
-The register records an earlier unit-test run. This documentation revision did not run tests.
 
 ## Open questions and risks
 
@@ -380,11 +369,11 @@ When Brevo is disabled, protect access to logs that contain usable recovery code
 
 ### Known implementation gaps
 
-Stamp-based logout/replay, no-cap issuance, independent recovery eligibility, atomic reset, and common password validation need implementation.
+Atomic reset and common password validation remain outside the logout and renewal scope.
 Complete account concurrency participation and last-working-Admin coordination are not established by existing transaction code.
 Normalized-email duplicates and legacy password incompatibilities require rollout assessment.
 Production console masking does not prove DEC-04. Other environments, raw HTTP values, and exception text can still expose credentials.
-Cancellation, explicit mapping, and safe structured operation logging remain standards gaps, not approved exceptions.
+Other account operations can still have gaps in cancellation, explicit mapping, and safe structured operation logging.
 
 ### Verification and operational limits
 
@@ -395,17 +384,10 @@ REVIEW-01 has no final document approval.
 
 ## Implementation sequence
 
-The sequence records required future work. It authorizes no implementation during this documentation revision.
-Task #32 does not depend on the other account-access corrections in this list.
+Logout and renewal do not depend on the separate account-access corrections.
 
-1. Add shared account concurrency handling and finite retries across the other participant paths. Keep registration single-attempt.
-2. Integrate deletion's cross-account last-working-Admin coordination with account and role operations.
-3. Assess incompatible data, then add normalized-email uniqueness and required concurrency migrations.
-4. Align password, email, text, and startup lifetime validation. Remove every session-count setting and eviction path.
-5. Preserve atomic registration and selected membership. Make login issuance, password change, and reset atomic.
-6. Add committed stamp-based logout and bounded-window replay termination with response-safe cleanup.
-7. Enforce independent restrictions during login, refresh, authentication, recovery requests, and reset completion.
-8. Clear only failed-password lockout on reset and require new login after change or reset.
-9. Apply shared safe logging, uniform Problem Details, cancellation support, and explicit response mapping.
-10. Add recovery eligibility, the pending-email queue, Brevo delivery, and the disabled-email log fallback under task #32. Verify the approved settings and failure paths.
-11. Verify deployment prerequisites and initial Admin registration before public access.
+1. Add the shared termination operation and remove the logout request body.
+2. Apply the original expiry check before replay termination. Keep the existing successful rotation transaction.
+3. Check current restrictions in login, refresh, and JWT validation.
+4. Bound post-commit cleanup and map `ExpiresAt` from the issued JWT.
+5. Verify the logout and renewal criteria with the existing account-access test infrastructure.

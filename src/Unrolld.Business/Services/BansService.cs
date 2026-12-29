@@ -84,7 +84,7 @@ public class BansService(
                 ? DateTimeOffset.MaxValue
                 : new DateTimeOffset(bannedUntil.Value)));
         await EnsureSucceededAsync(await userManager.UpdateSecurityStampAsync(target));
-        await RefreshTokenOps.RevokeAllActiveAsync(dbContext, target.Id, ct);
+        await RefreshTokenHelper.RevokeAllActiveAsync(dbContext, target.Id, ct);
         await dbContext.SaveChangesAsync(ct);
 
         await transaction.CommitAsync(ct);

@@ -107,17 +107,12 @@ public class AuthControllerTests
     }
 
     [Fact]
-    public async Task Revoke_OnSuccess_ReturnsNoContentAndPassesRequestToService()
+    public async Task Revoke_OnSuccess_ReturnsNoContentAfterLogout()
     {
-        // Arrange
-        var request = new RefreshTokenRequest { RefreshToken = "some-token" };
+        var result = await sut.Revoke();
 
-        // Act
-        var result = await sut.Revoke(request);
-
-        // Assert
         Assert.IsType<NoContentResult>(result);
-        await _authService.Received(1).RevokeRefreshTokenAsync(request);
+        await _authService.Received(1).LogoutAsync();
     }
 
     [Fact]

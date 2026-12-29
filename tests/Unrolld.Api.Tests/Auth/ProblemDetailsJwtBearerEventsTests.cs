@@ -5,9 +5,11 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Unrolld.Api.Auth;
 using Unrolld.Business.Constants;
+using Unrolld.Data;
 using Unrolld.Data.Entities;
 
 namespace Unrolld.Api.Tests.Auth;
@@ -21,7 +23,8 @@ public sealed class ProblemDetailsJwtBearerEventsTests
 
     public ProblemDetailsJwtBearerEventsTests()
     {
-        sut = new ProblemDetailsJwtBearerEvents(userManager);
+        sut = new ProblemDetailsJwtBearerEvents(userManager,
+            Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>()), TimeProvider.System);
     }
 
     [Theory]
@@ -79,36 +82,24 @@ public sealed class ProblemDetailsJwtBearerEventsTests
     }
 
     [Theory]
-    [InlineData(false, null)]
-    [InlineData(true, "different-stamp")]
-    [InlineData(true, null)]
-    [InlineData(true, "stamp")]
-    [InlineData(true, "")]
-    public async Task TokenValidated_OnAccountStamp_RejectsMissingOrMismatchedAccount(bool found, string? stamp)
+    [InlineData(false, null, false)]
+    [InlineData(true, "different-stamp", false)]
+    [InlineData(true, null, false)]
+    [InlineData(true, "stamp", true)]
+    public async Task TokenValidated_OnInvalidAccount_RejectsMissingMismatchedOrDeletedAccount(bool found, string? stamp, bool deleted)
     {
-        // Arrange
-        var tokenStamp = stamp == "" ? "" : "stamp";
         var principal = new ClaimsPrincipal(new ClaimsIdentity([
-            new Claim(JwtRegisteredClaimNames.Sub, "21"), new Claim(StringConstants.SecurityStampClaim, tokenStamp)]));
+            new Claim(JwtRegisteredClaimNames.Sub, "21"), new Claim(StringConstants.SecurityStampClaim, "stamp")]));
         var context = new TokenValidatedContext(new DefaultHttpContext(), Scheme, new JwtBearerOptions())
         {
             Principal = principal
         };
-        userManager.FindByIdAsync("21").Returns(found ? new User { SecurityStamp = stamp } : null);
+        var user = new User { SecurityStamp = stamp, DeletedAt = deleted ? DateTime.UnixEpoch : null };
+        userManager.FindByIdAsync("21").Returns(found ? user : null);
 
-        // Act
         await sut.TokenValidated(context);
 
-        // Assert
-        if (found && stamp == tokenStamp)
-        {
-            Assert.Null(context.Result);
-            Assert.Same(principal, context.Principal);
-        }
-        else
-        {
-            Assert.Equal("Security stamp mismatch.", context.Result?.Failure?.Message);
-        }
+        Assert.Equal(deleted ? "Account is not eligible." : "Security stamp mismatch.", context.Result?.Failure?.Message);
         await userManager.Received(1).FindByIdAsync("21");
     }
 

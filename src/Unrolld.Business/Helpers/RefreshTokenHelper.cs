@@ -4,18 +4,20 @@ using Unrolld.Data.Entities;
 
 namespace Unrolld.Business.Helpers;
 
-internal static class RefreshTokenOps
+internal static class RefreshTokenHelper
 {
-    public static async Task RevokeAllActiveAsync(AppDbContext dbContext, long userId, CancellationToken ct = default)
+    public static Task RevokeAllActiveAsync(AppDbContext dbContext, long userId, CancellationToken ct = default) =>
+        RevokeAllActiveAsync(dbContext, userId, DateTime.UtcNow, ct);
+
+    public static async Task RevokeAllActiveAsync(AppDbContext dbContext, long userId, DateTime now, CancellationToken ct)
     {
         var activeTokens = await dbContext.RefreshTokens
-            .Where(r => r.UserId == userId && r.RevokedAt == null && r.ExpiresAt > DateTime.UtcNow)
+            .Where(r => r.UserId == userId && r.RevokedAt == null && r.ExpiresAt > now)
             .ToListAsync(ct);
 
         if (activeTokens.Count == 0)
             return;
 
-        var now = DateTime.UtcNow;
         foreach (var token in activeTokens)
         {
             token.RevokedAt = now;

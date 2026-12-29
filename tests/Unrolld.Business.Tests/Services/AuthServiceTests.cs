@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Unrolld.Business.Configuration;
@@ -35,6 +36,7 @@ public sealed class AuthServiceTests
     private readonly IAuthContext authContext = Substitute.For<IAuthContext>();
     private readonly SignInManager<User> signInManager;
     private readonly AppDbContext context = MockDbContext.Create();
+    private readonly TimeProvider timeProvider = Substitute.For<TimeProvider>();
     private readonly JwtSettings settings = new()
     {
         Key = new string('k', 64),
@@ -47,8 +49,11 @@ public sealed class AuthServiceTests
     {
         signInManager = Substitute.For<SignInManager<User>>(userManager, Substitute.For<IHttpContextAccessor>(),
             Substitute.For<IUserClaimsPrincipalFactory<User>>(), null, null, null, null);
+        timeProvider.GetUtcNow().Returns(_ => DateTimeOffset.UtcNow);
+        var bans = new MockQuery<UserBan>();
+        context.Set<UserBan>().Returns(bans.Rows);
         sut = new AuthService(userManager, signInManager, context, Options.Create(settings), passwordResetTokenSender,
-            authContext, Options.Create(new DataProtectionTokenProviderOptions()), TimeProvider.System);
+            authContext, Options.Create(new DataProtectionTokenProviderOptions()), timeProvider, NullLogger<AuthService>.Instance);
     }
 
     public static TheoryData<string?, string?, string?> InvalidRegistration => new()
@@ -176,7 +181,9 @@ public sealed class AuthServiceTests
     {
         // Arrange
         var password = " " + new string('x', length - 2) + " ";
-        signInManager.PasswordSignInAsync(UserName, password, false, true).Returns(SignInResult.Failed);
+        var user = new User { Id = UserId };
+        userManager.FindByNameAsync(UserName).Returns(user);
+        signInManager.PasswordSignInAsync(user, password, false, true).Returns(SignInResult.Failed);
         var request = new LoginRequest { UserName = UserName, Password = password };
 
         // Act
@@ -184,7 +191,7 @@ public sealed class AuthServiceTests
 
         // Assert
         Assert.Equal(StringConstants.InvalidUsernameOrPassword, error.Message);
-        await signInManager.Received(1).PasswordSignInAsync(UserName, password, false, true);
+        await signInManager.Received(1).PasswordSignInAsync(user, password, false, true);
     }
 
     [Theory]
@@ -194,7 +201,7 @@ public sealed class AuthServiceTests
     {
         // Arrange
         var user = accountExists ? new User { Id = UserId } : null;
-        signInManager.PasswordSignInAsync(UserName, Password, false, true).Returns(SignInResult.LockedOut);
+        signInManager.PasswordSignInAsync(Arg.Any<User>(), Password, false, true).Returns(SignInResult.LockedOut);
         userManager.FindByNameAsync(UserName).Returns(user);
         userManager.CheckPasswordAsync(Arg.Any<User>(), Password).Returns(false);
         var request = new LoginRequest { UserName = UserName, Password = Password };
@@ -207,15 +214,14 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
-    public async Task LoginAsync_OnUserMissingAfterSignIn_ReturnsAuthenticationError()
+    public async Task LoginAsync_OnDeletedAccount_RejectsBeforeSignIn()
     {
-        // Arrange
-        signInManager.PasswordSignInAsync(UserName, Password, false, true).Returns(SignInResult.Success);
-        userManager.FindByNameAsync(UserName).Returns((User?)null);
+        userManager.FindByNameAsync(UserName).Returns(new User { Id = UserId, DeletedAt = DateTime.UnixEpoch });
         var request = new LoginRequest { UserName = UserName, Password = Password };
 
-        // Act & Assert
         await Assert.ThrowsAsync<AuthenticationException>(() => sut.LoginAsync(request));
+
+        Assert.Empty(signInManager.ReceivedCalls());
     }
 
     [Fact]
@@ -232,16 +238,11 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
-    public async Task RevokeRefreshTokenAsync_OnInvalidUserId_RejectsBeforeStorage()
+    public async Task LogoutAsync_OnMissingActor_RejectsBeforeAccountLookup()
     {
-        // Arrange
-        var request = new RefreshTokenRequest { RefreshToken = "valid-token", UserId = -1L };
+        await Assert.ThrowsAsync<AuthenticationException>(() => sut.LogoutAsync());
 
-        // Act
-        var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.RevokeRefreshTokenAsync(request));
-
-        // Assert
-        Assert.DoesNotContain("canary", error.Message);
+        Assert.Empty(userManager.ReceivedCalls());
     }
 
     [Fact]
@@ -560,7 +561,7 @@ public sealed class AuthServiceTests
     {
         // Arrange
         var user = new User { Id = UserId };
-        signInManager.PasswordSignInAsync(UserName, Password, false, true).Returns(SignInResult.LockedOut);
+        signInManager.PasswordSignInAsync(user, Password, false, true).Returns(SignInResult.LockedOut);
         userManager.FindByNameAsync(UserName).Returns(user);
         userManager.CheckPasswordAsync(user, Password).Returns(true);
         var bans = new MockQuery<UserBan>();
@@ -588,33 +589,38 @@ public sealed class AuthServiceTests
     [InlineData("missing")]
     [InlineData("expired")]
     [InlineData("revoked")]
-    [InlineData("replay")]
-    public async Task RefreshTokenAsync_OnUnusableLookup_MapsFailureAndReplayRevocation(string category)
+    [InlineData("rotated-at-expiry")]
+    public async Task RefreshTokenAsync_OnUnusableLookup_RejectsWithoutTermination(string category)
     {
-        // Arrange
-        var active = new RefreshToken { UserId = UserId, ExpiresAt = DateTime.UtcNow.AddDays(1) };
-        var tokens = new MockQuery<RefreshToken>(active);
+        var now = DateTimeOffset.UtcNow;
+        timeProvider.GetUtcNow().Returns(now);
+        var tokens = new MockQuery<RefreshToken>();
         context.Set<RefreshToken>().Returns(tokens.Rows);
         RefreshToken? selected = new RefreshToken
         {
             UserId = UserId,
-            ExpiresAt = category == "expired" ? DateTime.UtcNow.AddDays(-1) : DateTime.UtcNow.AddDays(1),
-            RevokedAt = category is "revoked" or "replay" ? DateTime.UtcNow : null,
-            RevokeReason = category == "replay" ? RevokeReason.Rotated : RevokeReason.UserRevoked,
+            ExpiresAt = category switch
+            {
+                "expired" => now.UtcDateTime.AddDays(-1),
+                "rotated-at-expiry" => now.UtcDateTime,
+                _ => now.UtcDateTime.AddDays(1)
+            },
+            RevokedAt = category is "revoked" or "rotated-at-expiry" ? now.UtcDateTime.AddDays(-2) : null,
+            RevokeReason = category switch
+            {
+                "rotated-at-expiry" => RevokeReason.Rotated,
+                "revoked" => RevokeReason.UserRevoked,
+                _ => null
+            }
         };
-        if (category == "missing")
-            selected = null;
-        tokens.Provider.ExecuteAsync<Task<RefreshToken?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(selected));
+        tokens.Provider.ExecuteAsync<Task<RefreshToken?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(category == "missing" ? null : selected));
 
-        // Act
         var error = await Assert.ThrowsAsync<AuthenticationException>(() => sut.RefreshTokenAsync(new RefreshTokenRequest { RefreshToken = "token" }));
 
-        // Assert
-        Assert.Equal(category == "replay" ? StringConstants.TokenReuseDetected : StringConstants.InvalidOrExpiredRefreshToken, error.Message);
-        Assert.Equal(category == "replay", active.RevokedAt.HasValue);
-        if (category == "replay")
-            Assert.Equal(RevokeReason.SecurityRevocation, active.RevokeReason);
-        await context.Received(category == "replay" ? 1 : 0).SaveChangesAsync(Arg.Any<CancellationToken>());
+        Assert.Equal(StringConstants.InvalidOrExpiredRefreshToken, error.Message);
+        await userManager.DidNotReceive().UpdateSecurityStampAsync(Arg.Any<User>());
+        await context.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -649,42 +655,20 @@ public sealed class AuthServiceTests
         await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
     }
 
-    [Theory]
-    [InlineData("missing")]
-    [InlineData("expired")]
-    [InlineData("revoked")]
-    [InlineData("foreign")]
-    [InlineData("owned")]
-    public async Task RevokeRefreshTokenAsync_OnLookupAndOwnership_RevokesOnlyOwnedActiveCredential(string category)
+    [Fact]
+    public async Task LogoutAsync_OnStampFailure_DoesNotRevokeOrCommit()
     {
-        // Arrange
+        var user = new User { Id = UserId };
         authContext.UserId.Returns(UserId);
-        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(new User { Id = UserId });
-        var tokens = new MockQuery<RefreshToken>();
-        context.Set<RefreshToken>().Returns(tokens.Rows);
-        RefreshToken? selected = new RefreshToken
-        {
-            UserId = category == "foreign" ? 13L : UserId,
-            ExpiresAt = category == "expired" ? DateTime.UtcNow.AddDays(-1) : DateTime.UtcNow.AddDays(1),
-            RevokedAt = category == "revoked" ? DateTime.UnixEpoch : null,
-        };
-        if (category == "missing")
-            selected = null;
-        tokens.Provider.ExecuteAsync<Task<RefreshToken?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(selected));
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
+        userManager.UpdateSecurityStampAsync(user).Returns(Failure("ConcurrencyFailure", "private-details"));
+        var transaction = MockDbContext.Transaction(context);
 
-        // Act
-        var error = await Record.ExceptionAsync(() => sut.RevokeRefreshTokenAsync(new RefreshTokenRequest { RefreshToken = "token" }));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.LogoutAsync());
 
-        // Assert
-        if (category == "owned")
-        {
-            Assert.Null(error);
-            Assert.NotNull(selected!.RevokedAt);
-            Assert.Equal(RevokeReason.UserRevoked, selected.RevokeReason);
-        }
-        else
-            Assert.IsType(category == "foreign" ? typeof(AuthorizationException) : typeof(AuthenticationException), error);
-        await context.Received(category == "owned" ? 1 : 0).SaveChangesAsync(Arg.Any<CancellationToken>());
+        Assert.DoesNotContain("private-details", error.Message);
+        await context.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -763,7 +747,7 @@ public sealed class AuthServiceTests
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(response.AccessToken);
         Assert.Equal(UserId.ToString(CultureInfo.InvariantCulture), jwt.Subject);
         Assert.Equal(role, Assert.Single(jwt.Claims, claim => claim.Type == ClaimTypes.Role).Value);
-        Assert.InRange(response.ExpiresAt, before.AddMinutes(settings.AccessTokenExpirationMinutes), DateTime.UtcNow.AddMinutes(settings.AccessTokenExpirationMinutes));
+        Assert.Equal(jwt.ValidTo, response.ExpiresAt);
         await context.Received(2).SaveChangesAsync(Arg.Any<CancellationToken>());
         await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
     }
@@ -777,7 +761,7 @@ public sealed class AuthServiceTests
         // Arrange
         var user = new User { Id = UserId, UserName = UserName, Email = Email, SecurityStamp = stamp };
         var roles = new[] { AppRoles.User, AppRoles.Moderator }.Take(roleCount).ToList();
-        signInManager.PasswordSignInAsync(UserName, Password, false, true).Returns(SignInResult.Success);
+        signInManager.PasswordSignInAsync(user, Password, false, true).Returns(SignInResult.Success);
         userManager.FindByNameAsync(UserName).Returns(user);
         userManager.GetRolesAsync(user).Returns(roles);
         var tokens = Substitute.For<DbSet<RefreshToken>>();

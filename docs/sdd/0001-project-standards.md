@@ -108,7 +108,8 @@ Any existing account, including deleted or disabled accounts without a current A
 The explicit user registration simplification decision of 2026-12-29 selects one attempt without automatic retries.
 Map a pre-commit EF concurrency failure to the existing safe 409. The client can submit a new request.
 Keep commit outside that catch. Account, membership, and credentials must commit together.
-Other account retry policies remain unchanged.
+The account-access design uses ordinary transactions for logout, replay termination, and rotation.
+It does not implement the broader ordering or retry policy for operations that overlap.
 See [account access](0002-account-access.md#account-concurrency-and-atomic-writes).
 [User deletion](0007-user-deletion.md#deletion-inventory-and-invariants) keeps the original account ID and internal references in retained resources and histories.
 Remove all other account PII. Prevent replacement username collisions.
@@ -270,4 +271,4 @@ Keep integration tests in `Unrolld.IntegrationTests`. Do not add infrastructure 
 5. Implement the common error contract. Verify the separate account credential secrecy requirements.
 6. Preserve startup migrations and the selected seed policy during schema rollout.
 
-[Vikunja](https://todo.laufin.xyz/projects/7/28) records implementation tasks. This document revision does not implement them.
+This document sets engineering standards. It does not implement them.
