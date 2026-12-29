@@ -76,3 +76,115 @@ jobs:
           persist-credentials: false
       - name: Check flake
         run: nix flake check --no-update-lock-file -L
+
+  publish-api-image:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'maksym-kalani/unrolld'
+    needs: [build-and-test, format, docker-build, nix-check]
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: ci-publish-api-image
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    env:
+      IMAGE: ghcr.io/maksym-kalani/unrolld
+      LOCAL_IMAGE: unrolld-api:publish-${{ github.run_id }}-${{ github.run_attempt }}
+      SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Prepare isolated Docker configuration
+        run: |
+          umask 077
+          publication_dir="$(mktemp -d "$RUNNER_TEMP/unrolld-publish.XXXXXX")"
+          printf 'PUBLICATION_DIR=%s\nDOCKER_CONFIG=%s/auth\n' "$publication_dir" "$publication_dir" >> "$GITHUB_ENV"
+          mkdir "$publication_dir/auth" "$publication_dir/anonymous"
+          printf '%s\n' '{"auths":{"ghcr.io":{}}}' > "$publication_dir/auth/config.json"
+          printf '%s\n' '{"auths":{"ghcr.io":{}}}' > "$publication_dir/anonymous/config.json"
+      - name: Build publication image
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::Checkout does not match the publication revision."
+            exit 1
+          fi
+          docker build --file Dockerfile --tag "$LOCAL_IMAGE" \
+            --label "org.opencontainers.image.source=$SOURCE_URL" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          umask 077
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Publish image tags and record digest
+        id: publish
+        run: |
+          master_sha="$(git ls-remote --exit-code "$SOURCE_URL.git" refs/heads/master | cut -f1)"
+          if [[ "$master_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Master has advanced. This run must not publish an older revision."
+            exit 1
+          fi
+          docker tag "$LOCAL_IMAGE" "$IMAGE:sha-$GITHUB_SHA"
+          docker push "$IMAGE:sha-$GITHUB_SHA" 2>&1 | tee "$PUBLICATION_DIR/push.log"
+          digest="$(awk '$2 == "digest:" { print $3 }' "$PUBLICATION_DIR/push.log")"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The registry did not return one valid manifest digest."
+            exit 1
+          fi
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+          printf '### API image\n\n- Image: %s:sha-%s\n- Digest: %s\n' \
+            "$IMAGE" "$GITHUB_SHA" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          master_sha="$(git ls-remote --exit-code "$SOURCE_URL.git" refs/heads/master | cut -f1)"
+          if [[ "$master_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Master has advanced. The SHA tag is published, but latest will not change."
+            exit 1
+          fi
+          docker tag "$LOCAL_IMAGE" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+          printf -- '- Latest: %s:latest\n' "$IMAGE" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify anonymous pulls
+        env:
+          IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          for reference in "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:latest" "$IMAGE@$IMAGE_DIGEST"; do
+            if ! DOCKER_CONFIG="$PUBLICATION_DIR/anonymous" docker pull "$reference" 2>&1 | tee "$PUBLICATION_DIR/pull.log"; then
+              echo "::error::Anonymous pull failed for $reference. A package admin must set a new GHCR package to Public in the GitHub UI."
+              exit 1
+            fi
+            pulled_digest="$(awk '$1 == "Digest:" { print $2 }' "$PUBLICATION_DIR/pull.log")"
+            revision="$(DOCKER_CONFIG="$PUBLICATION_DIR/anonymous" docker image inspect \
+              --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$reference")"
+            if [[ "$pulled_digest" != "$IMAGE_DIGEST" || "$revision" != "$GITHUB_SHA" ]]; then
+              echo "::error::Anonymous pull of $reference does not match the published digest and revision."
+              exit 1
+            fi
+          done
+          printf -- '- Anonymous pulls: SHA tag, latest tag, and exact digest verified.\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove publication images and configuration
+        if: always()
+        env:
+          IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          if image_id="$(docker image inspect --format '{{.Id}}' "$LOCAL_IMAGE" 2>/dev/null)"; then
+            references=("$IMAGE:sha-$GITHUB_SHA" "$IMAGE:latest" "$LOCAL_IMAGE")
+            if [[ -n "$IMAGE_DIGEST" ]]; then
+              references+=("$IMAGE@$IMAGE_DIGEST")
+            fi
+            for reference in "${references[@]}"; do
+              if [[ "$(docker image inspect --format '{{.Id}}' "$reference" 2>/dev/null)" == "$image_id" ]]; then
+                docker image rm "$reference" || echo "::warning::Could not remove publication image $reference."
+              fi
+            done
+          fi
+          if [[ -n "${PUBLICATION_DIR:-}" ]]; then
+            rm -rf -- "$PUBLICATION_DIR"
+          fi
