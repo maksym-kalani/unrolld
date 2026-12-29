@@ -23,6 +23,9 @@ public class AppDbContext : IdentityDbContext<User, IdentityRole<long>, long, Ap
     public DbSet<CampaignCompletion> CampaignCompletions => Set<CampaignCompletion>();
     public DbSet<CampaignLifecycleChange> CampaignLifecycleChanges => Set<CampaignLifecycleChange>();
     public DbSet<CampaignSession> CampaignSessions => Set<CampaignSession>();
+    public DbSet<CampaignScheduleRevision> CampaignScheduleRevisions => Set<CampaignScheduleRevision>();
+    public DbSet<CampaignSessionAbsence> CampaignSessionAbsences => Set<CampaignSessionAbsence>();
+    public DbSet<CampaignSkippedOccurrence> CampaignSkippedOccurrences => Set<CampaignSkippedOccurrence>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<UserBan> UserBans => Set<UserBan>();
     public DbSet<UserProfileLink> UserProfileLinks => Set<UserProfileLink>();

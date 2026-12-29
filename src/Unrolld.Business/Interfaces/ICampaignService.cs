@@ -144,14 +144,40 @@ public interface ICampaignService
     Task<long> RecordSessionAsync(long id, DateOnly occurrenceDate, IDbContextTransaction transaction,
         CancellationToken ct);
 
-    /// <summary>Assigns a first oneshot date or returns a matching assignment.</summary>
+    /// <summary>Assigns or moves a session date, or returns the session if the date matches.</summary>
     /// <param name="id">The campaign ID.</param>
     /// <param name="sessionId">The session ID.</param>
     /// <param name="request">The requested session date.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
-    /// <returns>The dated session with its status and master attribution.</returns>
+    /// <returns>The dated session with its status, master attribution, and attendance.</returns>
     Task<CampaignSessionResponse> AssignSessionDateAsync(long id, long sessionId,
         AssignCampaignSessionDateRequest request, CancellationToken ct = default);
+
+    /// <summary>Sets the recurring schedule and moves affected automatic sessions.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="request">The weekdays and optional tracking start date.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The campaign and its current schedule.</returns>
+    Task<CampaignResponse> UpdateScheduleAsync(long id, UpdateCampaignScheduleRequest request,
+        CancellationToken ct = default);
+
+    /// <summary>Marks or clears an absence for a campaign participant.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="sessionId">The session ID.</param>
+    /// <param name="userId">The participant account ID.</param>
+    /// <param name="isAbsent">True to mark the absence or false to clear it.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    Task SetSessionAbsenceAsync(long id, long sessionId, long userId, bool isAbsent, CancellationToken ct = default);
+
+    /// <summary>Deletes a past recurring session and prevents its occurrence from returning.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="sessionId">The session ID.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    Task DeleteSessionAsync(long id, long sessionId, CancellationToken ct = default);
+
+    /// <summary>Records missing eligible occurrences and refills upcoming session reserves.</summary>
+    /// <param name="ct">The cancellation token for generation and database operations.</param>
+    Task GenerateSessionsAsync(CancellationToken ct);
 
     /// <summary>Lists recorded sessions with an optional status filter.</summary>
     /// <param name="id">The campaign ID.</param>

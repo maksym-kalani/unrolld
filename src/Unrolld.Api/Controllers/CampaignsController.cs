@@ -52,6 +52,10 @@ public sealed class CampaignsController(ICampaignService service) : ControllerBa
     public async Task<ActionResult<CampaignResponse>> UpdateStatus(long id, UpdateCampaignStatusRequest request,
         CancellationToken ct) => await service.UpdateStatusAsync(id, request, ct);
 
+    [HttpPut("{id:long}/schedule")]
+    public async Task<ActionResult<CampaignResponse>> UpdateSchedule(long id, UpdateCampaignScheduleRequest request,
+        CancellationToken ct) => await service.UpdateScheduleAsync(id, request, ct);
+
     [HttpGet]
     public async Task<ActionResult<PagedResponse<CampaignResponse>>> Query(
         [FromQuery] CampaignQueryRequest request, CancellationToken ct) => await service.QueryAsync(request, ct);
@@ -94,6 +98,27 @@ public sealed class CampaignsController(ICampaignService service) : ControllerBa
     public async Task<ActionResult<CampaignSessionResponse>> AssignSessionDate(long id, long sessionId,
         AssignCampaignSessionDateRequest request, CancellationToken ct) =>
         await service.AssignSessionDateAsync(id, sessionId, request, ct);
+
+    [HttpPut("{id:long}/sessions/{sessionId:long}/absences/{userId:long}")]
+    public async Task<IActionResult> MarkAbsence(long id, long sessionId, long userId, CancellationToken ct)
+    {
+        await service.SetSessionAbsenceAsync(id, sessionId, userId, true, ct);
+        return NoContent();
+    }
+
+    [HttpDelete("{id:long}/sessions/{sessionId:long}/absences/{userId:long}")]
+    public async Task<IActionResult> ClearAbsence(long id, long sessionId, long userId, CancellationToken ct)
+    {
+        await service.SetSessionAbsenceAsync(id, sessionId, userId, false, ct);
+        return NoContent();
+    }
+
+    [HttpDelete("{id:long}/sessions/{sessionId:long}")]
+    public async Task<IActionResult> DeleteSession(long id, long sessionId, CancellationToken ct)
+    {
+        await service.DeleteSessionAsync(id, sessionId, ct);
+        return NoContent();
+    }
 
     [HttpGet("{id:long}/history")]
     public async Task<ActionResult<PagedResponse<CampaignHistoryItem>>> GetHistory(long id,

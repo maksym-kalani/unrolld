@@ -12,4 +12,5 @@ public enum NotificationKind
     CampaignParticipantLeft,
     CampaignParticipantRemoved,
     CampaignMasterChanged,
+    CampaignDaysChanged,
 }

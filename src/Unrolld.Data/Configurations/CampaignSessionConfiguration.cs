@@ -12,5 +12,7 @@ public sealed class CampaignSessionConfiguration : IEntityTypeConfiguration<Camp
         builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.HasOne(session => session.Campaign).WithMany().HasForeignKey(session => session.CampaignId);
         builder.HasIndex(session => new { session.CampaignId, session.Date });
+        builder.HasIndex(session => new { session.CampaignId, session.ScheduledOn }).IsUnique()
+            .HasFilter("\"ScheduledOn\" IS NOT NULL");
     }
 }

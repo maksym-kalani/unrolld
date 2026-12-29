@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using Unrolld.Business.Models.Auth;
 using Xunit;
 
@@ -11,7 +12,12 @@ public sealed class InputValidationTests : IntegrationTestBase
     private readonly QueryProbe _probe = new();
 
     /// <inheritdoc />
-    protected override void ConfigureEnvironment() => Environment.Interceptors.Add(_probe);
+    protected override void ConfigureEnvironment()
+    {
+        Environment.Interceptors.Add(_probe);
+        Environment.ConfigureServices = services => services.Remove(services.Single(service =>
+            service.ServiceType == typeof(IHostedService) && service.ImplementationType?.Name == "CampaignSessionGenerationJob"));
+    }
 
     public static TheoryData<string, string, string, HttpStatusCode> Cases => new()
     {
