@@ -18,6 +18,8 @@ public class Notification
     public long? CampaignId { get; init; }
     public long? InvitationId { get; init; }
     public long? SessionId { get; init; }
+    public long? RecapId { get; init; }
+    public int? Year { get; init; }
     public DateTime CreatedAt { get; init; }
     public DateTime? SeenAt { get; set; }
 }

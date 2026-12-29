@@ -45,7 +45,7 @@ public sealed class RecoveryEmailDeliveryTests : IntegrationTestBase
             services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = TimeSpan.FromMinutes(20));
             services.AddSingleton<IBrevoEmailService>(_transport);
             foreach (var job in services.Where(service => service.ServiceType == typeof(IHostedService)
-                && service.ImplementationType?.Name is "CampaignSessionGenerationJob" or "NotificationCleanupJob").ToArray())
+                && service.ImplementationType?.Name is "CampaignSessionGenerationJob" or "NotificationCleanupJob" or "YearlyRecapJob").ToArray())
                 services.Remove(job);
         };
     }

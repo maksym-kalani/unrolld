@@ -45,7 +45,8 @@ Use the current `Notification`, `NotificationConfiguration`, and `AppDbContext.N
 | `Title`, `Description` | Required text, with limits of 200 and 5,000 characters respectively. |
 | `Kind` | Required `NotificationKind`. Store the stable name as a string with a maximum of 26 characters. |
 | `ActorUserId`, `ParticipantUserId`, `PreviousMasterUserId`, `NewMasterUserId` | Nullable `bigint` columns. User IDs match the numeric Identity key. |
-| `CampaignId`, `InvitationId`, `SessionId` | Nullable `bigint` columns. `CampaignId` identifies the future campaign record, not the catalog `Game` entity. |
+| `CampaignId`, `InvitationId`, `SessionId`, `RecapId` | Nullable `bigint` columns. `CampaignId` identifies the campaign, not the catalog `Game` entity. |
+| `Year` | Nullable integer. It identifies the issue for `YearlyRecapReady`. |
 | `CreatedAt` | Required UTC timestamp. |
 | `SeenAt` | Nullable UTC timestamp. The first seen status change sets it. |
 
@@ -56,6 +57,8 @@ Require the recipient ID, both text fields, a defined kind, and a context. Rejec
 Use `RequestValidationHelper` to validate the nested `NotificationContext`, as it does for child data in game and profile requests.
 Use the [kind table in PRD 0018](../prd/0018-notifications.md#business-rules) to require each listed ID and reject non-null IDs outside that set.
 Reject nonpositive identifiers. Bind all context identifiers as nullable `long` values.
+Require a calendar year and a recap ID for `YearlyRecapReady`, without any actor or campaign context.
+See [SDD 0045](0045-personal-yearly-play-recap.md#recap-ready-notification).
 Do not add foreign keys for context IDs or check whether the related records exist. Keep the recipient foreign key.
 Extend `NotificationMapper` to map the creation fields to columns and the stored fields to one `NotificationContext` in the response.
 Use the tracked account write from [profile favorites](0022-profile-favorite-games.md#validation-and-writes) as the precedent for creation. Standalone creation does not use the HTTP actor.

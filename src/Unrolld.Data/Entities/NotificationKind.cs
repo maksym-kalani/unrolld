@@ -14,4 +14,5 @@ public enum NotificationKind
     CampaignMasterChanged,
     CampaignDaysChanged,
     CampaignModeChanged,
+    YearlyRecapReady,
 }

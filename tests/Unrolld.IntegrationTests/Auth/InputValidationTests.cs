@@ -15,8 +15,12 @@ public sealed class InputValidationTests : IntegrationTestBase
     protected override void ConfigureEnvironment()
     {
         Environment.Interceptors.Add(_probe);
-        Environment.ConfigureServices = services => services.Remove(services.Single(service =>
-            service.ServiceType == typeof(IHostedService) && service.ImplementationType?.Name == "CampaignSessionGenerationJob"));
+        Environment.ConfigureServices = services =>
+        {
+            foreach (var job in services.Where(service => service.ServiceType == typeof(IHostedService)
+                && service.ImplementationType?.Name is "CampaignSessionGenerationJob" or "YearlyRecapJob").ToArray())
+                services.Remove(job);
+        };
     }
 
     public static TheoryData<string, string, string, HttpStatusCode> Cases => new()

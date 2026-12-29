@@ -272,6 +272,7 @@ public sealed class NotificationTests : IntegrationTestBase
     [InlineData(9, "CampaignParticipantRemoved", "actorUserId", "campaignId", "participantUserId")]
     [InlineData(10, "CampaignMasterChanged", "actorUserId", "campaignId", "previousMasterUserId", "newMasterUserId")]
     [InlineData(11, "CampaignDaysChanged", "actorUserId", "campaignId")]
+    [InlineData(13, "YearlyRecapReady", "recapId", "year")]
     public async Task Create_OnKindSpecificContext_RequiresExactFieldsAndReturnsThemOverHttp(
         int value, string kind, params string[] fields)
     {
@@ -291,6 +292,8 @@ public sealed class NotificationTests : IntegrationTestBase
             ["campaignId"] = 15,
             ["invitationId"] = 16,
             ["sessionId"] = 17,
+            ["recapId"] = 18,
+            ["year"] = 2027,
         };
         request.Context = BuildContext();
 
@@ -333,6 +336,8 @@ public sealed class NotificationTests : IntegrationTestBase
                 CampaignId = GetId("campaignId"),
                 InvitationId = GetId("invitationId"),
                 SessionId = GetId("sessionId"),
+                RecapId = GetId("recapId"),
+                Year = (int?)GetId("year"),
             };
         }
     }

@@ -22,8 +22,9 @@ public sealed class CampaignGenerationJobTests : IntegrationTestBase
         Environment.ConfigureServices = services =>
         {
             services.AddSingleton<TimeProvider>(_clock);
-            services.Remove(services.Single(service => service.ServiceType == typeof(IHostedService)
-                && service.ImplementationType?.Name == "NotificationCleanupJob"));
+            foreach (var job in services.Where(service => service.ServiceType == typeof(IHostedService)
+                && service.ImplementationType?.Name is "NotificationCleanupJob" or "YearlyRecapJob").ToArray())
+                services.Remove(job);
         };
         _probe.BeforeRead = command => command.Contains("\"TrackingStartDate\" IS NOT NULL", StringComparison.Ordinal)
             && command.Contains("ORDER BY", StringComparison.Ordinal) && Interlocked.Increment(ref _attempts) == 1
