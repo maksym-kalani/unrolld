@@ -11,4 +11,5 @@ public sealed class CampaignResponse
     public required long CreatorUserId { get; init; }
     public long? MasterUserId { get; init; }
     public required IReadOnlyList<long> UserIds { get; init; }
+    public CampaignScheduleResponse? Schedule { get; init; }
 }

@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Helpers;
+using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Game;
 using Unrolld.Business.Models.Notifications;
 using Unrolld.Business.Models.Users;
@@ -248,6 +249,32 @@ public sealed class RequestValidationHelperTests
             Assert.Throws<BusinessValidationException>(() => RequestValidationHelper.Validate(request));
     }
 
+    public static TheoryData<string[]> InvalidScheduleWeekdays => new()
+    {
+        { [] },
+        { ["Monday", "Monday"] },
+        { ["monday"] },
+        { ["1"] },
+        { [null!] },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidScheduleWeekdays))]
+    public void Validate_OnInvalidScheduleWeekdays_RejectsTheNestedRequest(string[] weekdays)
+    {
+        // Arrange
+        var request = new CreateCampaignRequest
+        {
+            Name = "Campaign",
+            GameId = 11L,
+            IsOneshot = false,
+            Schedule = new UpdateCampaignScheduleRequest { Weekdays = weekdays },
+        };
+
+        // Act & Assert
+        Assert.Throws<BusinessValidationException>(() => RequestValidationHelper.Validate(request));
+    }
+
     public static TheoryData<NotificationKind, NotificationContext> ValidNotificationContexts => new()
     {
         { NotificationKind.NewFollower, new() { ActorUserId = 11L } },
@@ -260,6 +287,7 @@ public sealed class RequestValidationHelperTests
         { NotificationKind.CampaignParticipantLeft, new() { ActorUserId = 11L, CampaignId = 181L } },
         { NotificationKind.CampaignParticipantRemoved, new() { ActorUserId = 11L, CampaignId = 182L, ParticipantUserId = 20L } },
         { NotificationKind.CampaignMasterChanged, new() { ActorUserId = 11L, CampaignId = 183L, PreviousMasterUserId = 18L, NewMasterUserId = 19L } },
+        { NotificationKind.CampaignDaysChanged, new() { ActorUserId = 11L, CampaignId = 183L } },
     };
 
     [Theory]

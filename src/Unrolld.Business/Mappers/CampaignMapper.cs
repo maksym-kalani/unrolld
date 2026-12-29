@@ -7,7 +7,8 @@ namespace Unrolld.Business.Mappers;
 
 public static class CampaignMapper
 {
-    public static CampaignResponse ToResponse(this Campaign campaign, long? masterUserId, IReadOnlyList<long> userIds) =>
+    public static CampaignResponse ToResponse(this Campaign campaign, long? masterUserId, IReadOnlyList<long> userIds,
+        IReadOnlyList<string>? weekdays = null) =>
         new()
         {
             Id = campaign.Id,
@@ -19,6 +20,8 @@ public static class CampaignMapper
             CreatorUserId = campaign.CreatorUserId,
             MasterUserId = masterUserId,
             UserIds = userIds,
+            Schedule = weekdays is not null && campaign.TrackingStartDate is { } start
+                ? new CampaignScheduleResponse { Weekdays = weekdays, TrackingStartDate = start } : null,
         };
 
     internal static CampaignCharacterResponse ToResponse(this CampaignCharacter character, long userId, bool isActive) =>
@@ -38,6 +41,8 @@ public static class CampaignMapper
             Date = row.Session.Date,
             MasterUserId = row.MasterUserId,
             Status = row.Status.ToString(),
+            AttendedUserIds = row.Status == CampaignSessionStatus.Held ? row.CoveredUserIds : [],
+            AbsentUserIds = row.AbsentUserIds,
         };
 
     internal static CampaignHistoryItem ToResponse(this CampaignHistoryRow row)

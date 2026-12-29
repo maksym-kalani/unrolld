@@ -101,11 +101,23 @@ public static class StringConstants
     public const string CampaignSessionNotFound = "Campaign session not found.";
     public const string CampaignSessionDateRequiresOneshot = "Only oneshots can receive a first session date.";
     public const string CampaignSessionDateBeforeCreation = "The session date cannot be before campaign creation.";
-    public const string CampaignSessionDateAlreadyAssigned = "The session already has a date.";
     public const string CampaignSessionDateRequiresOngoing = "The campaign must be Ongoing to assign a session date.";
     public const string CampaignSessionRecordingRequiresRecurring = "Only recurring campaigns can record occurrences.";
     public const string CampaignSessionDateChangedTitle = "Campaign session date changed";
-    public const string CampaignSessionDateChangedDescription = "A date was assigned to the campaign session.";
+    public const string CampaignSessionDateChangedDescription = "The campaign session date changed.";
+    public const string CampaignScheduleRequired = "A recurring campaign requires a schedule.";
+    public const string CampaignScheduleRequiresRecurring = "Only recurring campaigns can have a schedule.";
+    public const string CampaignScheduleInvalidWeekdays = "Select distinct weekday names from Sunday through Saturday.";
+    public const string CampaignScheduleStartBeforeCreation = "Tracking cannot start before campaign creation.";
+    public const string CampaignScheduleStartSkipsSession = "Tracking cannot start after a recorded session.";
+    public const string CampaignScheduleCalendarLimit = "The schedule cannot fit the required sessions in the calendar.";
+    public const string CampaignDaysChangedTitle = "Campaign weekdays changed";
+    public const string CampaignDaysChangedDescription = "The recurring weekdays for the campaign changed.";
+    public const string CampaignSessionDateOccupied = "Another campaign session already uses that date.";
+    public const string CampaignSessionMoveRequiresCurrentOrFuture = "Only sessions dated today or later can move to a new date that is today or later.";
+    public const string CampaignSessionAbsenceRequiresDate = "The session must have a date to mark an absence.";
+    public const string CampaignSessionAbsenceRequiresParticipation = "The participant has no participation period covering the session date.";
+    public const string CampaignSessionDeleteRequiresPast = "Only past recurring sessions can be deleted.";
 
     // Campaign invitations
     public const string CampaignInvitationNotFound = "Campaign invitation not found.";

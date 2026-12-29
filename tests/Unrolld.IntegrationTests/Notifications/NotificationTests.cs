@@ -271,6 +271,7 @@ public sealed class NotificationTests : IntegrationTestBase
     [InlineData(8, "CampaignParticipantLeft", "actorUserId", "campaignId")]
     [InlineData(9, "CampaignParticipantRemoved", "actorUserId", "campaignId", "participantUserId")]
     [InlineData(10, "CampaignMasterChanged", "actorUserId", "campaignId", "previousMasterUserId", "newMasterUserId")]
+    [InlineData(11, "CampaignDaysChanged", "actorUserId", "campaignId")]
     public async Task Create_OnKindSpecificContext_RequiresExactFieldsAndReturnsThemOverHttp(
         int value, string kind, params string[] fields)
     {

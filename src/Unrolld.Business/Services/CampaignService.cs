@@ -25,6 +25,8 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     ILogger<CampaignService> logger) : ICampaignService
 {
     private const int ParticipantLimit = 25;
+    private const int UpcomingSessionReserve = 3;
+    private const int GenerationPageSize = 50;
 
     private static readonly SortMap<Campaign> SortMap =
         new SortMap<Campaign>(nameof(Campaign.Name), SortDirection.Asc, campaign => campaign.Id)
@@ -45,12 +47,16 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         RequestValidationHelper.Validate(request);
         var creatorId = authContext.GetUserIdOrThrow();
         var stamp = authContext.SecurityStamp ?? throw new AuthenticationException(StringConstants.AuthenticationRequired);
+        var weekdays = request.Schedule is { } schedule ? NormalizeWeekdays(schedule) : null;
 
         for (var attempt = 0; attempt < 3; attempt++)
         {
             var instant = timeProvider.GetUtcNow();
             var date = InstanceCalendarHelper.GetDate(instant, instanceZone);
             RequireSessionDateOnOrAfterCreation(request.OneshotSessionDate, date);
+            DateOnly? trackingStart = weekdays is null ? null : request.Schedule!.TrackingStartDate ?? date;
+            RequireTrackingStartOnOrAfterCreation(trackingStart, date);
+            var reserve = trackingStart is { } start ? RequiredScheduleDates(start, date, weekdays!, [], ct) : [];
             context.ChangeTracker.Clear();
             await using var transaction = await context.Database.BeginTransactionAsync(ct);
             var creator = await UserEligibilityHelper.LoadAsync(context, creatorId, stamp,
@@ -77,6 +83,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 IsOneshot = request.IsOneshot!.Value,
                 Status = CampaignStatus.Ongoing,
                 CreatedAt = now,
+                TrackingStartDate = trackingStart,
                 Participants =
                 {
                     new CampaignParticipant
@@ -118,9 +125,13 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             });
             if (campaign.IsOneshot)
                 AddSession(campaign, request.OneshotSessionDate);
+            else
+                AddScheduleRevision(campaign, date, 1, weekdays!);
             await context.SaveChangesAsync(ct);
+            if (reserve.Length != 0)
+                await RecordSessionsAsync(campaign, reserve, transaction, ct);
             await transaction.CommitAsync(ct);
-            return campaign.ToResponse(creatorId, [creatorId]);
+            return campaign.ToResponse(creatorId, [creatorId], weekdays);
         }
 
         throw new ConflictException(StringConstants.AccountChangedConcurrently);
@@ -242,7 +253,8 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
 
             if (status == CampaignStatus.Ended)
             {
-                AddCompletion(id, actorId, date, instant.UtcDateTime, previousStatus, CampaignHistoryCause.ManualCompletion);
+                await CompleteCampaignAsync(campaign, actorId, date, instant.UtcDateTime, previousStatus,
+                    CampaignHistoryCause.ManualCompletion, ct);
                 await NotifyAsync(transaction, recipients, NotificationKind.CampaignCompleted,
                     StringConstants.CampaignCompletedTitle, StringConstants.CampaignCompletedDescription,
                     new NotificationContext { ActorUserId = actorId, CampaignId = id }, ct);
@@ -265,8 +277,9 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             }
 
             await context.SaveChangesAsync(ct);
+            var weekdays = campaign.TrackingStartDate is null ? null : (await LatestScheduleAsync(id, ct))?.Weekdays;
             await transaction.CommitAsync(ct);
-            return campaign.ToResponse(master.UserId, userIds);
+            return campaign.ToResponse(master.UserId, userIds, weekdays);
         }
         catch (Exception ex) when (ex.IsPostgresDeadlock())
         {
@@ -502,8 +515,8 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             }
             else if (campaign.Status != CampaignStatus.Ended)
             {
-                AddCompletion(campaign.Id, actorId, date, now, campaign.Status,
-                    CampaignHistoryCause.LastParticipantAccountDeletion);
+                await CompleteCampaignAsync(campaign, actorId, date, now, campaign.Status,
+                    CampaignHistoryCause.LastParticipantAccountDeletion, ct);
                 campaign.Status = CampaignStatus.Ended;
             }
         }
@@ -557,17 +570,27 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         }
     }
 
-    private void AddCompletion(long campaignId, long actorId, DateOnly date, DateTime now,
-        CampaignStatus previousStatus, CampaignHistoryCause cause) =>
+    private async Task CompleteCampaignAsync(Campaign campaign, long actorId, DateOnly date, DateTime now,
+        CampaignStatus previousStatus, CampaignHistoryCause cause, CancellationToken ct)
+    {
         context.CampaignCompletions.Add(new CampaignCompletion
         {
-            CampaignId = campaignId,
+            CampaignId = campaign.Id,
             ActorUserId = actorId,
             CompletedOn = date,
             RecordedAt = now,
             PreviousStatus = previousStatus,
             Cause = cause,
         });
+        if (campaign.IsOneshot)
+            return;
+
+        var future = await SessionsForCampaign(campaign.Id).Where(session => session.Date > date).ToListAsync(ct);
+        var earlierOccurrences = future.Where(session => session.ScheduledOn <= date)
+            .Select(session => session.ScheduledOn!.Value).ToArray();
+        await SkipOccurrencesAsync(campaign.Id, earlierOccurrences, ct);
+        context.CampaignSessions.RemoveRange(future);
+    }
 
     private static void EndPeriod(CampaignParticipationPeriod period, long actorId, DateOnly date, DateTime now,
         CampaignHistoryCause cause)
@@ -870,10 +893,13 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 throw new ConflictException(StringConstants.CampaignSessionRecordingRequiresRecurring);
 
             RequireSessionDateOnOrAfterCreation(occurrenceDate, await GetCampaignCreationDateAsync(id, ct));
-            await AdvanceCampaignVersionsAsync([campaign], ct);
-            var session = AddSession(campaign, occurrenceDate);
-            await context.SaveChangesAsync(ct);
-            return session.Id;
+            if (await SessionsForCampaign(id).AnyAsync(item => item.Date == occurrenceDate || item.ScheduledOn == occurrenceDate, ct)
+                || await context.CampaignSkippedOccurrences.AnyAsync(item => item.CampaignId == id
+                    && item.ScheduledOn == occurrenceDate, ct))
+                throw new ConflictException(StringConstants.CampaignSessionDateOccupied);
+
+            var sessions = await RecordSessionsAsync(campaign, [occurrenceDate], transaction, ct);
+            return sessions[0].Id;
         }
         catch (Exception ex) when (ex.IsPostgresDeadlock())
         {
@@ -893,30 +919,43 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         {
             await using var transaction = await context.Database.BeginTransactionAsync(ct);
             var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
-            RequireCampaignManager(campaign, actorId);
-            var sessions = context.CampaignSessions.Where(session => session.CampaignId == id && session.Id == sessionId);
+            var sessions = SessionsForCampaign(id).Where(session => session.Id == sessionId);
             var session = await sessions.SingleOrDefaultAsync(ct)
                 ?? throw new NotFoundException(StringConstants.CampaignSessionNotFound);
-            if (!campaign.IsOneshot)
-                throw new ConflictException(StringConstants.CampaignSessionDateRequiresOneshot);
 
             if (session.Date != date)
             {
-                if (session.Date is not null)
-                    throw new ConflictException(StringConstants.CampaignSessionDateAlreadyAssigned);
-                if (campaign.Status != CampaignStatus.Ongoing)
-                    throw new ConflictException(StringConstants.CampaignSessionDateRequiresOngoing);
+                var isMove = session.Date is not null;
+                if (isMove)
+                {
+                    RequireNotEndedCampaign(campaign);
+                    if (session.Date < today || date < today)
+                        throw new BusinessValidationException(StringConstants.CampaignSessionMoveRequiresCurrentOrFuture);
+                }
+                else
+                {
+                    RequireCampaignManager(campaign, actorId);
+                    if (!campaign.IsOneshot)
+                        throw new ConflictException(StringConstants.CampaignSessionDateRequiresOneshot);
+                    if (campaign.Status != CampaignStatus.Ongoing)
+                        throw new ConflictException(StringConstants.CampaignSessionDateRequiresOngoing);
+                }
 
                 RequireSessionDateOnOrAfterCreation(date, await GetCampaignCreationDateAsync(id, ct));
+                if (await SessionsForCampaign(id).AnyAsync(item => item.Id != sessionId && item.Date == date, ct))
+                    throw new ConflictException(StringConstants.CampaignSessionDateOccupied);
+
                 var recipients = await CoordinateGroupWriteAsync(campaign, actor, ct);
                 session.Date = date;
+                session.IsDateCorrected = isMove;
                 await context.SaveChangesAsync(ct);
                 await NotifyAsync(transaction, recipients, NotificationKind.SessionDateChanged,
                     StringConstants.CampaignSessionDateChangedTitle, StringConstants.CampaignSessionDateChangedDescription,
                     new NotificationContext { ActorUserId = actorId, CampaignId = id, SessionId = sessionId }, ct);
             }
 
-            var result = await sessions.AsNoTracking().Select(SessionProjection(today)).SingleAsync(ct);
+            var result = await sessions.AsNoTracking().AsSingleQuery().Select(SessionProjection(today)).SingleOrDefaultAsync(ct)
+                ?? throw new NotFoundException(StringConstants.CampaignSessionNotFound);
             await transaction.CommitAsync(ct);
             return result.ToResponse();
         }
@@ -927,13 +966,247 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
+    public async Task<CampaignResponse> UpdateScheduleAsync(long id, UpdateCampaignScheduleRequest request,
+        CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        var weekdays = NormalizeWeekdays(request);
+        var actorId = authContext.GetUserIdOrThrow();
+        var today = InstanceCalendarHelper.GetDate(timeProvider.GetUtcNow(), instanceZone);
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
+            var master = RequireCampaignManager(campaign, actorId);
+            RequireNotEndedCampaign(campaign);
+            if (campaign.IsOneshot)
+                throw new ConflictException(StringConstants.CampaignScheduleRequiresRecurring);
+
+            var current = await LatestScheduleAsync(id, ct);
+            var start = request.TrackingStartDate ?? campaign.TrackingStartDate ?? today;
+            RequireTrackingStartOnOrAfterCreation(start, await GetCampaignCreationDateAsync(id, ct));
+            if (campaign.TrackingStartDate < start
+                && await SessionsForCampaign(id).AnyAsync(session => session.Date < start, ct))
+                throw new ConflictException(StringConstants.CampaignScheduleStartSkipsSession);
+
+            var weekdaysChanged = current is null || !weekdays.SequenceEqual(current.Weekdays);
+            var userIds = campaign.Participants.OrderBy(participant => participant.Id)
+                .Select(participant => participant.UserId).ToArray();
+            if (!weekdaysChanged && start == campaign.TrackingStartDate)
+                return campaign.ToResponse(master.UserId, userIds, weekdays);
+
+            DateOnly[] reserve = [];
+            (CampaignSession Session, DateOnly Date)[] moves = [];
+            if (current is null && campaign.Status == CampaignStatus.Ongoing)
+            {
+                var (dates, upcoming) = await ReadOccurrenceDatesAsync(id, today, ct);
+                reserve = RequiredScheduleDates(start, today, weekdays, dates, ct, Math.Max(0, UpcomingSessionReserve - upcoming));
+            }
+            else if (current is not null && weekdaysChanged)
+            {
+                moves = await PlanScheduleMovesAsync(id, start, today, weekdays, ct);
+            }
+
+            var recipients = current is not null && weekdaysChanged ? userIds.Where(userId => userId != actorId).ToArray() : [];
+            await CoordinateAccountsAsync(recipients, actor, ct);
+            await AdvanceCampaignVersionsAsync([campaign], ct);
+            campaign.TrackingStartDate = start;
+            if (weekdaysChanged)
+                AddScheduleRevision(campaign, today, (current?.Revision ?? 0) + 1, weekdays);
+
+            foreach (var (session, date) in moves)
+            {
+                session.Date = date;
+                session.ScheduledOn = date;
+            }
+
+            await context.SaveChangesAsync(ct);
+            if (reserve.Length != 0)
+                await RecordSessionsAsync(campaign, reserve, transaction, ct);
+
+            await NotifyAsync(transaction, recipients, NotificationKind.CampaignDaysChanged,
+                StringConstants.CampaignDaysChangedTitle, StringConstants.CampaignDaysChangedDescription,
+                new NotificationContext { ActorUserId = actorId, CampaignId = id }, ct);
+            await transaction.CommitAsync(ct);
+            return campaign.ToResponse(master.UserId, userIds, weekdays);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task SetSessionAbsenceAsync(long id, long sessionId, long userId, bool isAbsent,
+        CancellationToken ct = default)
+    {
+        RequestValidationHelper.ValidateId(userId);
+        var actorId = authContext.GetUserIdOrThrow();
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
+            RequireNotEndedCampaign(campaign);
+            var session = await LoadSessionAsync(id, sessionId, ct);
+            if (session.Date is null)
+                throw new ConflictException(StringConstants.CampaignSessionAbsenceRequiresDate);
+
+            var participant = await context.CampaignParticipants.Where(item => item.CampaignId == id && item.UserId == userId)
+                .Select(item => new
+                {
+                    item.Id,
+                    IsCovered = item.Periods.Any(period => period.StartedOn <= session.Date
+                        && (period.EndedOn == null || period.EndedOn >= session.Date)),
+                }).SingleOrDefaultAsync(ct) ?? throw new NotFoundException(StringConstants.CampaignParticipantNotFound);
+            var absence = await context.CampaignSessionAbsences.SingleOrDefaultAsync(item => item.SessionId == sessionId
+                && item.ParticipantId == participant.Id, ct);
+            if (isAbsent == (absence is not null))
+                return;
+            if (isAbsent && !participant.IsCovered)
+                throw new ConflictException(StringConstants.CampaignSessionAbsenceRequiresParticipation);
+
+            await CoordinateAccountsAsync([], actor, ct);
+            await AdvanceCampaignVersionsAsync([campaign], ct);
+            if (isAbsent)
+                context.CampaignSessionAbsences.Add(new CampaignSessionAbsence { SessionId = sessionId, ParticipantId = participant.Id });
+            else
+                context.CampaignSessionAbsences.Remove(absence!);
+            await context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task DeleteSessionAsync(long id, long sessionId, CancellationToken ct = default)
+    {
+        var actorId = authContext.GetUserIdOrThrow();
+        var today = InstanceCalendarHelper.GetDate(timeProvider.GetUtcNow(), instanceZone);
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
+            RequireCampaignManager(campaign, actorId);
+            RequireNotEndedCampaign(campaign);
+            var session = await LoadSessionAsync(id, sessionId, ct);
+            if (campaign.IsOneshot || session.Date is not { } date || date >= today)
+                throw new ConflictException(StringConstants.CampaignSessionDeleteRequiresPast);
+
+            await CoordinateAccountsAsync([], actor, ct);
+            await AdvanceCampaignVersionsAsync([campaign], ct);
+            await SkipOccurrencesAsync(id, [session.ScheduledOn ?? date], ct);
+            context.CampaignSessions.Remove(session);
+            await context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task GenerateSessionsAsync(CancellationToken ct)
+    {
+        var today = InstanceCalendarHelper.GetDate(timeProvider.GetUtcNow(), instanceZone);
+        var eligible = context.Campaigns.Where(campaign => !campaign.IsOneshot && campaign.Status == CampaignStatus.Ongoing
+            && campaign.TrackingStartDate != null);
+        long lastId = 0;
+        while (true)
+        {
+            var ids = await eligible.Where(campaign => campaign.Id > lastId).OrderBy(campaign => campaign.Id)
+                .Select(campaign => campaign.Id).Take(GenerationPageSize).ToListAsync(ct);
+            if (ids.Count == 0)
+                return;
+
+            foreach (var id in ids)
+            {
+                try
+                {
+                    await using var transaction = await context.Database.BeginTransactionAsync(ct);
+                    var campaign = await eligible.SingleOrDefaultAsync(item => item.Id == id, ct);
+                    if (campaign is null)
+                        continue;
+
+                    var start = campaign.TrackingStartDate!.Value;
+                    var revisions = await context.CampaignScheduleRevisions.AsNoTracking().Where(item => item.CampaignId == id)
+                        .OrderBy(item => item.EffectiveOn).ThenBy(item => item.Revision).ToListAsync(ct);
+                    var latest = revisions[^1];
+                    if (latest.EffectiveOn > today)
+                        continue;
+
+                    var (occupied, upcoming) = await ReadOccurrenceDatesAsync(id, today, ct);
+                    var dates = start < today ? await MissingPastOccurrencesAsync(id, start, today, revisions, occupied, ct) : [];
+                    if (upcoming < UpcomingSessionReserve)
+                    {
+                        dates.AddRange(FreeDates(start > today ? start : today, latest.Weekdays, occupied, ct)
+                            .Take(UpcomingSessionReserve - upcoming));
+                    }
+
+                    if (dates.Count != 0)
+                    {
+                        await RecordSessionsAsync(campaign, dates, transaction, ct);
+                        await transaction.CommitAsync(ct);
+                    }
+                }
+                catch (Exception ex) when (ex is DbUpdateConcurrencyException || ex.IsPostgresDeadlock())
+                {
+                    logger.LogWarning(ex, "Session generation skipped campaign {CampaignId} after a write conflict", id);
+                }
+                finally
+                {
+                    context.ChangeTracker.Clear();
+                }
+            }
+
+            lastId = ids[^1];
+        }
+    }
+
+    private async Task<List<DateOnly>> MissingPastOccurrencesAsync(long id, DateOnly start, DateOnly today,
+        List<CampaignScheduleRevision> revisions, HashSet<DateOnly> occupied, CancellationToken ct)
+    {
+        var changes = context.CampaignLifecycleChanges.Where(item => item.CampaignId == id && item.EffectiveOn < today
+            && (item.Kind == CampaignLifecycleChangeKind.Paused || item.Kind == CampaignLifecycleChangeKind.Resumed
+                || item.Kind == CampaignLifecycleChangeKind.Reactivated))
+            .Select(item => new { Date = item.EffectiveOn, Delta = item.Kind == CampaignLifecycleChangeKind.Paused ? -1 : 1 });
+        var completions = context.CampaignCompletions.Where(item => item.CampaignId == id && item.CompletedOn < today
+            && item.PreviousStatus == CampaignStatus.Ongoing)
+            .Select(item => new { Date = item.CompletedOn, Delta = -1 });
+        var events = await changes.Concat(completions).OrderBy(item => item.Date).ToListAsync(ct);
+        var days = revisions.Select(item => item.Weekdays.Select(Enum.Parse<DayOfWeek>).ToHashSet()).ToArray();
+        var occurrences = new List<DateOnly>();
+        var active = 1;
+        var nextEvent = 0;
+        var revisionIndex = 0;
+        for (var day = start.DayNumber; day < today.DayNumber; day++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var date = DateOnly.FromDayNumber(day);
+            while (nextEvent < events.Count && events[nextEvent].Date < date)
+                active += events[nextEvent++].Delta;
+            while (revisionIndex + 1 < revisions.Count && revisions[revisionIndex + 1].EffectiveOn <= date)
+                revisionIndex++;
+
+            if (!days[revisionIndex].Contains(date.DayOfWeek) || occupied.Contains(date))
+                continue;
+            if (active > 0 || events.Skip(nextEvent).TakeWhile(item => item.Date == date).Any(item => item.Delta > 0))
+                occurrences.Add(date);
+        }
+
+        return occurrences;
+    }
+
+    /// <inheritdoc />
     public async Task<PagedResponse<CampaignSessionResponse>> QuerySessionsAsync(long id, CampaignSessionQueryRequest request,
         CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
         var today = InstanceCalendarHelper.GetDate(timeProvider.GetUtcNow(), instanceZone);
-        var sessions = context.CampaignSessions.AsNoTracking().Where(session => session.CampaignId == id)
-            .Select(SessionProjection(today));
+        var sessions = SessionsForCampaign(id).AsNoTracking().AsSingleQuery().Select(SessionProjection(today));
         if (request.Status is { } status)
             sessions = sessions.Where(row => row.Status == status);
 
@@ -950,6 +1223,13 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         new CampaignSessionRow
         {
             Session = session,
+            CoveredUserIds = context.CampaignParticipants.Where(participant => participant.CampaignId == session.CampaignId
+                && participant.Periods.Any(period => period.StartedOn <= session.Date
+                    && (period.EndedOn == null || period.EndedOn >= session.Date))
+                && !session.Absences.Any(absence => absence.ParticipantId == participant.Id))
+                .OrderBy(participant => participant.UserId).Select(participant => participant.UserId).ToArray(),
+            AbsentUserIds = session.Absences.OrderBy(absence => absence.Participant.UserId)
+                .Select(absence => absence.Participant.UserId).ToArray(),
             MasterUserId = context.CampaignMasterAssignments
                 .Where(assignment => assignment.CampaignId == session.CampaignId
                     && assignment.StartedOn <= session.Date
@@ -976,9 +1256,119 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                         : CampaignSessionStatus.Cancelled,
         };
 
-    private CampaignSession AddSession(Campaign campaign, DateOnly? date)
+    private IQueryable<CampaignSession> SessionsForCampaign(long id) => context.CampaignSessions
+        .Where(session => session.CampaignId == id);
+
+    private async Task<CampaignSession> LoadSessionAsync(long id, long sessionId, CancellationToken ct) =>
+        await SessionsForCampaign(id).SingleOrDefaultAsync(session => session.Id == sessionId, ct)
+            ?? throw new NotFoundException(StringConstants.CampaignSessionNotFound);
+
+    private Task<CampaignScheduleRevision?> LatestScheduleAsync(long id, CancellationToken ct) =>
+        context.CampaignScheduleRevisions.AsNoTracking().Where(revision => revision.CampaignId == id)
+            .OrderByDescending(revision => revision.Revision).FirstOrDefaultAsync(ct);
+
+    private void AddScheduleRevision(Campaign campaign, DateOnly date, int number, string[] weekdays) =>
+        context.CampaignScheduleRevisions.Add(new CampaignScheduleRevision
+        {
+            Campaign = campaign,
+            EffectiveOn = date,
+            Revision = number,
+            Weekdays = weekdays,
+        });
+
+    private static string[] NormalizeWeekdays(UpdateCampaignScheduleRequest request) =>
+        request.Weekdays.OrderBy(Enum.Parse<DayOfWeek>).ToArray();
+
+    private static void RequireTrackingStartOnOrAfterCreation(DateOnly? start, DateOnly createdOn)
     {
-        var session = new CampaignSession { Campaign = campaign, Date = date };
+        if (start < createdOn)
+            throw new BusinessValidationException(StringConstants.CampaignScheduleStartBeforeCreation);
+    }
+
+    private async Task<(CampaignSession Session, DateOnly Date)[]> PlanScheduleMovesAsync(long id, DateOnly start,
+        DateOnly today, string[] weekdays, CancellationToken ct)
+    {
+        var selected = weekdays.Select(Enum.Parse<DayOfWeek>).ToHashSet();
+        var candidates = await SessionsForCampaign(id).Where(session => session.Date >= today && session.ScheduledOn != null
+            && !session.IsDateCorrected && !session.IsNotHeld).OrderBy(session => session.Date).ThenBy(session => session.Id)
+            .ToListAsync(ct);
+        var moves = candidates.Where(session => !selected.Contains(session.Date!.Value.DayOfWeek)).ToArray();
+        if (moves.Length == 0)
+            return [];
+
+        var (occupied, _) = await ReadOccurrenceDatesAsync(id, today, ct);
+        var dates = RequiredScheduleDates(start, today, weekdays, occupied, ct, moves.Length);
+        return moves.Zip(dates).ToArray();
+    }
+
+    private async Task<(HashSet<DateOnly> Dates, int Upcoming)> ReadOccurrenceDatesAsync(long id, DateOnly today,
+        CancellationToken ct)
+    {
+        var dates = (await context.CampaignSkippedOccurrences.Where(occurrence => occurrence.CampaignId == id)
+            .Select(occurrence => occurrence.ScheduledOn).ToListAsync(ct)).ToHashSet();
+        var sessions = await SessionsForCampaign(id).Select(session => new { session.Date, session.ScheduledOn, session.IsNotHeld })
+            .ToListAsync(ct);
+        var upcoming = 0;
+        foreach (var session in sessions)
+        {
+            if (session.ScheduledOn is { } scheduledOn)
+                dates.Add(scheduledOn);
+            if (session.Date is not { } date)
+                continue;
+            dates.Add(date);
+            if (date >= today && !session.IsNotHeld)
+                upcoming++;
+        }
+
+        return (dates, upcoming);
+    }
+
+    private static DateOnly[] RequiredScheduleDates(DateOnly start, DateOnly today, string[] weekdays, HashSet<DateOnly> occupied,
+        CancellationToken ct, int count = UpcomingSessionReserve)
+    {
+        var dates = FreeDates(start > today ? start : today, weekdays, occupied, ct).Take(count).ToArray();
+        if (dates.Length != count)
+            throw new BusinessValidationException(StringConstants.CampaignScheduleCalendarLimit);
+        return dates;
+    }
+
+    private static IEnumerable<DateOnly> FreeDates(DateOnly start, string[] weekdays, HashSet<DateOnly> occupied,
+        CancellationToken ct)
+    {
+        var selected = weekdays.Select(Enum.Parse<DayOfWeek>).ToHashSet();
+        for (var day = start.DayNumber; day <= DateOnly.MaxValue.DayNumber; day++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var date = DateOnly.FromDayNumber(day);
+            if (selected.Contains(date.DayOfWeek) && !occupied.Contains(date))
+                yield return date;
+        }
+    }
+
+    private async Task SkipOccurrencesAsync(long id, DateOnly[] dates, CancellationToken ct)
+    {
+        if (dates.Length == 0)
+            return;
+
+        var existing = await context.CampaignSkippedOccurrences.Where(item => item.CampaignId == id
+            && dates.Contains(item.ScheduledOn)).Select(item => item.ScheduledOn).ToListAsync(ct);
+        context.CampaignSkippedOccurrences.AddRange(dates.Except(existing)
+            .Select(date => new CampaignSkippedOccurrence { CampaignId = id, ScheduledOn = date }));
+    }
+
+    private async Task<CampaignSession[]> RecordSessionsAsync(Campaign campaign, IReadOnlyCollection<DateOnly> dates,
+        IDbContextTransaction transaction, CancellationToken ct)
+    {
+        RequireCurrentTransaction(transaction);
+        await AdvanceCampaignVersionsAsync([campaign], ct);
+        var sessions = dates.Select(date => AddSession(campaign, date, date)).ToArray();
+        await context.SaveChangesAsync(ct);
+        return sessions;
+    }
+
+    private CampaignSession AddSession(Campaign campaign, DateOnly? date, DateOnly? scheduledOn = null)
+    {
+        var session = new CampaignSession { Campaign = campaign, Date = date, ScheduledOn = scheduledOn };
         context.CampaignSessions.Add(session);
         return session;
     }
@@ -1017,7 +1407,9 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 .Select(assignment => (long?)assignment.UserId).SingleOrDefault(),
             UserIds = campaign.Participants.Where(participant => participant.Periods.Any(period => period.EndedAt == null))
                 .OrderBy(participant => participant.Id).Select(participant => participant.UserId).ToList(),
-        }, result => result.Campaign.ToResponse(result.MasterUserId, result.UserIds), ct);
+            Weekdays = campaign.ScheduleRevisions.OrderByDescending(revision => revision.Revision)
+                .Select(revision => revision.Weekdays).FirstOrDefault(),
+        }, result => result.Campaign.ToResponse(result.MasterUserId, result.UserIds, result.Weekdays), ct);
     }
 
     /// <inheritdoc />

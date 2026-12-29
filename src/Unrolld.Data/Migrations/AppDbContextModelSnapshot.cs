@@ -184,6 +184,9 @@ namespace Unrolld.Data.Migrations
                         .HasMaxLength(7)
                         .HasColumnType("character varying(7)");
 
+                    b.Property<DateOnly?>("TrackingStartDate")
+                        .HasColumnType("date");
+
                     b.Property<uint>("Version")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -514,6 +517,35 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("CampaignParticipationPeriods");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignScheduleRevision", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("CampaignId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly>("EffectiveOn")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.PrimitiveCollection<string[]>("Weekdays")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CampaignId", "Revision")
+                        .IsUnique();
+
+                    b.ToTable("CampaignScheduleRevisions");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.CampaignSession", b =>
                 {
                     b.Property<long>("Id")
@@ -528,14 +560,52 @@ namespace Unrolld.Data.Migrations
                     b.Property<DateOnly?>("Date")
                         .HasColumnType("date");
 
+                    b.Property<bool>("IsDateCorrected")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsNotHeld")
                         .HasColumnType("boolean");
+
+                    b.Property<DateOnly?>("ScheduledOn")
+                        .HasColumnType("date");
 
                     b.HasKey("Id");
 
                     b.HasIndex("CampaignId", "Date");
 
+                    b.HasIndex("CampaignId", "ScheduledOn")
+                        .IsUnique()
+                        .HasFilter("\"ScheduledOn\" IS NOT NULL");
+
                     b.ToTable("CampaignSessions");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignSessionAbsence", b =>
+                {
+                    b.Property<long>("SessionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ParticipantId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("SessionId", "ParticipantId");
+
+                    b.HasIndex("ParticipantId");
+
+                    b.ToTable("CampaignSessionAbsences");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignSkippedOccurrence", b =>
+                {
+                    b.Property<long>("CampaignId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly>("ScheduledOn")
+                        .HasColumnType("date");
+
+                    b.HasKey("CampaignId", "ScheduledOn");
+
+                    b.ToTable("CampaignSkippedOccurrences");
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.Game", b =>
@@ -1249,6 +1319,17 @@ namespace Unrolld.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignScheduleRevision", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.Campaign", "Campaign")
+                        .WithMany("ScheduleRevisions")
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Campaign");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.CampaignSession", b =>
                 {
                     b.HasOne("Unrolld.Data.Entities.Campaign", "Campaign")
@@ -1258,6 +1339,32 @@ namespace Unrolld.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Campaign");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignSessionAbsence", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.CampaignParticipant", "Participant")
+                        .WithMany()
+                        .HasForeignKey("ParticipantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Unrolld.Data.Entities.CampaignSession", null)
+                        .WithMany("Absences")
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Participant");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignSkippedOccurrence", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.Campaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.Game", b =>
@@ -1431,6 +1538,8 @@ namespace Unrolld.Data.Migrations
                     b.Navigation("MasterAssignments");
 
                     b.Navigation("Participants");
+
+                    b.Navigation("ScheduleRevisions");
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.CampaignCharacter", b =>
@@ -1441,6 +1550,11 @@ namespace Unrolld.Data.Migrations
             modelBuilder.Entity("Unrolld.Data.Entities.CampaignParticipant", b =>
                 {
                     b.Navigation("Periods");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.CampaignSession", b =>
+                {
+                    b.Navigation("Absences");
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.Game", b =>

@@ -12,6 +12,8 @@ namespace Unrolld.Business.Helpers;
 
 internal static class RequestValidationHelper
 {
+    private static readonly string[] WeekdayNames = Enum.GetNames<DayOfWeek>();
+
     public static void ValidateId(long? id)
     {
         if (id is null or <= 0)
@@ -59,8 +61,24 @@ internal static class RequestValidationHelper
         else if (request is MarkNotificationsAsSeenRequest selection)
             foreach (var id in selection.NotificationIds)
                 ValidateId(id);
-        else if (request is CreateCampaignRequest { IsOneshot: false, OneshotSessionDate: not null })
-            throw new BusinessValidationException(StringConstants.CampaignSessionDateRequiresOneshot);
+        else if (request is CreateCampaignRequest campaign)
+        {
+            if (campaign.IsOneshot == false)
+            {
+                if (campaign.OneshotSessionDate is not null)
+                    throw new BusinessValidationException(StringConstants.CampaignSessionDateRequiresOneshot);
+                if (campaign.Schedule is null)
+                    throw new BusinessValidationException(StringConstants.CampaignScheduleRequired);
+
+                Validate(campaign.Schedule);
+            }
+            else if (campaign.Schedule is not null)
+                throw new BusinessValidationException(StringConstants.CampaignScheduleRequiresRecurring);
+        }
+        else if (request is UpdateCampaignScheduleRequest schedule
+            && (schedule.Weekdays.Any(day => !WeekdayNames.Contains(day, StringComparer.Ordinal))
+                || schedule.Weekdays.Distinct(StringComparer.Ordinal).Count() != schedule.Weekdays.Length))
+            throw new BusinessValidationException(StringConstants.CampaignScheduleInvalidWeekdays);
     }
 
     public static void Validate(IReadOnlyList<GameLinkRequest?>? links)

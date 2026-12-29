@@ -18,4 +18,5 @@ public sealed class CreateCampaignRequest
     public bool? IsOneshot { get; set; }
 
     public DateOnly? OneshotSessionDate { get; set; }
+    public UpdateCampaignScheduleRequest? Schedule { get; set; }
 }
