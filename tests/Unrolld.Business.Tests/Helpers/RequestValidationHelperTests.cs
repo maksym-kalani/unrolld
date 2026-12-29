@@ -275,6 +275,12 @@ public sealed class RequestValidationHelperTests
         Assert.Throws<BusinessValidationException>(() => RequestValidationHelper.Validate(request));
     }
 
+    [Theory]
+    [MemberData(nameof(InvalidScheduleWeekdays))]
+    public void Validate_OnInvalidConversionWeekdays_RejectsTheRequest(string[] weekdays) =>
+        Assert.Throws<BusinessValidationException>(() =>
+            RequestValidationHelper.Validate(new ConvertCampaignToRecurringRequest { Weekdays = weekdays }));
+
     public static TheoryData<NotificationKind, NotificationContext> ValidNotificationContexts => new()
     {
         { NotificationKind.NewFollower, new() { ActorUserId = 11L } },

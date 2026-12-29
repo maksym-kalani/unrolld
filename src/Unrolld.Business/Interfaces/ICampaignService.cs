@@ -161,6 +161,14 @@ public interface ICampaignService
     Task<CampaignResponse> UpdateScheduleAsync(long id, UpdateCampaignScheduleRequest request,
         CancellationToken ct = default);
 
+    /// <summary>Converts a oneshot to recurring and notifies other active participants.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="request">The recurring weekdays.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The converted campaign and its schedule.</returns>
+    Task<CampaignResponse> ConvertToRecurringAsync(long id, ConvertCampaignToRecurringRequest request,
+        CancellationToken ct = default);
+
     /// <summary>Marks or clears an absence for a campaign participant.</summary>
     /// <param name="id">The campaign ID.</param>
     /// <param name="sessionId">The session ID.</param>

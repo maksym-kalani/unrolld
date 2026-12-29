@@ -806,6 +806,203 @@ public sealed class CampaignTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task ConvertToRecurring_OnOngoingOneshot_KeepsRecordsAndNotifiesOnlyOtherActiveParticipants()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        var member = await Environment.CreateActorAsync("Moderator");
+        var former = await Environment.CreateActorAsync("User");
+        var invitee = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        using var participant = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        using var departed = Environment.CreateBearerClient(await Environment.LoginAsync(former));
+        var today = StartDate.AddDays(7);
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Continuing group", true, today);
+        var original = Assert.Single((await ReadSessionsAsync(owner, campaign.Id)).Items);
+        await JoinAsync(campaign.Id, member.Id);
+        await JoinAsync(campaign.Id, former.Id);
+        var path = $"{Route}/{campaign.Id}";
+        using var leave = await departed.DeleteAsync($"{path}/participation");
+        Assert.Equal(HttpStatusCode.NoContent, leave.StatusCode);
+        using var invitation = await SendInvitationAsync(owner, campaign.Id, invitee.Id);
+        Assert.Equal(HttpStatusCode.Created, invitation.StatusCode);
+        var character = await CreateCharacterAsync(participant, $"{path}/characters", "Amber");
+        using var absence = await participant.PutAsync($"{path}/sessions/{original.Id}/absences/{member.Id}", null);
+        Assert.Equal(HttpStatusCode.NoContent, absence.StatusCode);
+        _clock.Now = _clock.Now.AddDays(7);
+
+        using var invalid = await ConvertToRecurringAsync(owner, campaign.Id, ["Thursday", "Thursday"]);
+        await HttpAssert.ProblemAsync(invalid, HttpStatusCode.BadRequest);
+        using var forbidden = await ConvertToRecurringAsync(participant, campaign.Id, ["Thursday"]);
+        await HttpAssert.ProblemAsync(forbidden, HttpStatusCode.Forbidden);
+        using var response = await ConvertToRecurringAsync(owner, campaign.Id, ["Friday", "Thursday"]);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var converted = Assert.IsType<CampaignResponse>(await response.Content.ReadFromJsonAsync<CampaignResponse>());
+        Assert.Equal((campaign.Id, creator.Id, (long?)creator.Id, "Ongoing", false),
+            (converted.Id, converted.CreatorUserId, converted.MasterUserId, converted.Status, converted.IsOneshot));
+        Assert.Equal(new[] { creator.Id, member.Id }, converted.UserIds);
+        var schedule = Assert.IsType<CampaignScheduleResponse>(converted.Schedule);
+        Assert.Equal(today, schedule.TrackingStartDate);
+        Assert.Equal<string>(["Thursday", "Friday"], schedule.Weekdays);
+        using var repeat = await ConvertToRecurringAsync(owner, campaign.Id, ["Saturday"]);
+        await HttpAssert.ProblemAsync(repeat, HttpStatusCode.Conflict);
+
+        var sessions = (await ReadSessionsAsync(owner, campaign.Id)).Items;
+        Assert.Equal<DateOnly?>([today.AddDays(7), today.AddDays(1), today], sessions.Select(session => session.Date));
+        Assert.Equal(member.Id, Assert.Single(Assert.Single(sessions, session => session.Id == original.Id).AbsentUserIds));
+        var history = (await ReadHistoryAsync(owner, campaign.Id)).Items;
+        var change = Assert.Single(history, item => item.Kind == "CampaignModeChanged");
+        Assert.Equal((creator.Id, today, _clock.Now.UtcDateTime, (bool?)true, (bool?)false),
+            (change.ActorUserId, change.EffectiveOn, change.RecordedAt, change.Context.PreviousIsOneshot,
+                change.Context.NewIsOneshot));
+        Assert.Contains(history, item => item.Kind == "CampaignParticipationEnded" && item.Context.ParticipantUserId == former.Id);
+        var inbox = await participant.GetFromJsonAsync<PagedResponse<NotificationResponse>>("/api/notifications");
+        Assert.NotNull(inbox);
+        var notice = Assert.Single(inbox.Items, item => item.Kind == "CampaignModeChanged");
+        Assert.Equal((creator.Id, campaign.Id), (notice.Context.ActorUserId, notice.Context.CampaignId));
+        await using var db = Environment.CreateDbContext();
+        var savedNotice = Assert.Single(await db.Notifications.Where(item => item.Kind == NotificationKind.CampaignModeChanged)
+            .AsNoTracking().ToListAsync());
+        Assert.Equal(member.Id, savedNotice.RecipientId);
+        Assert.False(await db.Notifications.AnyAsync(item => item.Kind == NotificationKind.CampaignDaysChanged));
+        Assert.Equal(campaign.Id, await db.CampaignInvitations.Where(item => item.RecipientUserId == invitee.Id
+            && item.Decision == null).Select(item => item.CampaignId).SingleAsync());
+        Assert.Equal(character.Id, await db.CampaignCharacters.Select(item => item.Id).SingleAsync());
+        Assert.Equal(creator.Id, await db.CampaignMasterAssignments.Select(item => item.UserId).SingleAsync());
+        Assert.Equal(3, await db.CampaignParticipationPeriods.CountAsync());
+    }
+
+    [Fact]
+    public async Task ConvertToRecurring_OnPausedUndatedOneshot_DefersGenerationAndKeepsTheOriginalSession()
+    {
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Paused oneshot", true);
+        var original = Assert.Single((await ReadSessionsAsync(owner, campaign.Id)).Items);
+        _clock.Now = _clock.Now.AddDays(1);
+        using var pause = await UpdateStatusAsync(owner, campaign.Id, "Paused");
+        Assert.Equal(HttpStatusCode.OK, pause.StatusCode);
+        _clock.Now = _clock.Now.AddDays(2);
+
+        using var response = await ConvertToRecurringAsync(owner, campaign.Id, ["Monday", "Wednesday"]);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var converted = Assert.IsType<CampaignResponse>(await response.Content.ReadFromJsonAsync<CampaignResponse>());
+        Assert.False(converted.IsOneshot);
+        Assert.Equal("Paused", converted.Status);
+        Assert.Equal(StartDate.AddDays(3), converted.Schedule?.TrackingStartDate);
+        await GenerateSessionsAsync();
+        Assert.Equal(original.Id, Assert.Single((await ReadSessionsAsync(owner, campaign.Id)).Items).Id);
+
+        _clock.Now = _clock.Now.AddDays(3);
+        using var resume = await UpdateStatusAsync(owner, campaign.Id, "Ongoing");
+        Assert.Equal(HttpStatusCode.OK, resume.StatusCode);
+        await GenerateSessionsAsync();
+
+        var sessions = (await ReadSessionsAsync(owner, campaign.Id)).Items;
+        var retained = Assert.Single(sessions, session => session.Id == original.Id);
+        Assert.Null(retained.Date);
+        Assert.Empty(retained.AttendedUserIds);
+        Assert.Equal<DateOnly?>([StartDate.AddDays(13), StartDate.AddDays(11), StartDate.AddDays(6), null],
+            sessions.Select(session => session.Date));
+    }
+
+    [Fact]
+    public async Task ConvertToRecurring_OnEndedOneshotAndLateNotificationFailure_RollsBackBeforeSuccessfulReactivation()
+    {
+        var member = await Environment.CreateActorAsync("User");
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        using var master = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Ended oneshot", true, StartDate);
+        var original = Assert.Single((await ReadSessionsAsync(owner, campaign.Id)).Items);
+        await JoinAsync(campaign.Id, member.Id);
+        await JoinAsync(campaign.Id, (await Environment.CreateActorAsync("User")).Id);
+        using var transfer = await TransferMasterAsync(owner, campaign.Id, member.Id);
+        Assert.Equal(HttpStatusCode.NoContent, transfer.StatusCode);
+        using var complete = await UpdateStatusAsync(owner, campaign.Id, "Ended");
+        Assert.Equal(HttpStatusCode.OK, complete.StatusCode);
+        var initialCompletion = Assert.Single((await ReadHistoryAsync(owner, campaign.Id)).Items,
+            item => item.Kind == "CampaignCompleted");
+        _clock.Now = _clock.Now.AddDays(7);
+        var attempts = 0;
+        _save.BeforeSave = db => db.ChangeTracker.Entries<Notification>().Any(entry => entry.State == EntityState.Added
+            && entry.Entity.Kind == NotificationKind.CampaignModeChanged) && ++attempts == 2
+            ? throw new InvalidOperationException("Injected conversion notification failure.") : Task.CompletedTask;
+
+        using var failed = await ConvertToRecurringAsync(master, campaign.Id, ["Thursday"]);
+        await HttpAssert.ProblemAsync(failed, HttpStatusCode.InternalServerError);
+        Assert.Equal(2, attempts);
+        await using (var db = Environment.CreateDbContext())
+        {
+            var unchanged = await db.Campaigns.AsNoTracking().SingleAsync();
+            Assert.True(unchanged.IsOneshot);
+            Assert.Equal(CampaignStatus.Ended, unchanged.Status);
+            Assert.Null(unchanged.TrackingStartDate);
+            Assert.Equal(original.Id, await db.CampaignSessions.Select(session => session.Id).SingleAsync());
+            Assert.False(await db.CampaignScheduleRevisions.AnyAsync());
+            Assert.False(await db.CampaignLifecycleChanges.AnyAsync(item => item.Kind == CampaignLifecycleChangeKind.ModeChanged
+                || item.Kind == CampaignLifecycleChangeKind.Reactivated));
+            Assert.False(await db.Notifications.AnyAsync(item => item.Kind == NotificationKind.CampaignModeChanged));
+        }
+
+        _save.BeforeSave = null;
+        using var response = await ConvertToRecurringAsync(master, campaign.Id, ["Thursday"]);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var converted = Assert.IsType<CampaignResponse>(await response.Content.ReadFromJsonAsync<CampaignResponse>());
+        Assert.False(converted.IsOneshot);
+        Assert.Equal("Ongoing", converted.Status);
+        var history = (await ReadHistoryAsync(owner, campaign.Id)).Items;
+        var completion = Assert.Single(history, item => item.Kind == "CampaignCompleted");
+        Assert.Equal((initialCompletion.ActorUserId, initialCompletion.EffectiveOn, initialCompletion.RecordedAt),
+            (completion.ActorUserId, completion.EffectiveOn, completion.RecordedAt));
+        var mode = Assert.Single(history, item => item.Kind == "CampaignModeChanged");
+        var reactivation = Assert.Single(history, item => item.Kind == "CampaignReactivated");
+        Assert.Equal((member.Id, StartDate.AddDays(7), _clock.Now.UtcDateTime),
+            (reactivation.ActorUserId, reactivation.EffectiveOn, reactivation.RecordedAt));
+        Assert.Equal((mode.ActorUserId, mode.EffectiveOn, mode.RecordedAt),
+            (reactivation.ActorUserId, reactivation.EffectiveOn, reactivation.RecordedAt));
+        var sessions = (await ReadSessionsAsync(owner, campaign.Id)).Items;
+        Assert.Equal<DateOnly?>([StartDate.AddDays(21), StartDate.AddDays(14), StartDate.AddDays(7), StartDate],
+            sessions.Select(session => session.Date));
+        Assert.Equal(original.Id, sessions[^1].Id);
+        await using var saved = Environment.CreateDbContext();
+        Assert.Equal(2, await saved.Notifications.CountAsync(item => item.Kind == NotificationKind.CampaignModeChanged));
+        Assert.Equal(2, await saved.Notifications.CountAsync(item => item.Kind == NotificationKind.CampaignCompleted));
+    }
+
+    [Fact]
+    public async Task ConvertToRecurring_OnConcurrentRequests_CommitsOneModeChangeAndReserve()
+    {
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Concurrent conversions", true);
+        await JoinAsync(campaign.Id, (await Environment.CreateActorAsync("User")).Id);
+        var gate = new AsyncGate(2);
+        _save.BeforeSave = context => context.ChangeTracker.Entries<User>()
+            .Any(entry => entry.Property(item => item.ConcurrencyStamp).IsModified) ? gate.EnterAsync() : Task.CompletedTask;
+
+        var attempts = new[]
+        {
+            ConvertToRecurringAsync(owner, campaign.Id, ["Thursday"]),
+            ConvertToRecurringAsync(owner, campaign.Id, ["Friday"]),
+        };
+        try
+        {
+            await gate.Arrived;
+        }
+        finally
+        {
+            gate.Release();
+        }
+        var responses = await Task.WhenAll(attempts);
+        using var success = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+        using var conflict = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
+        await HttpAssert.ProblemAsync(conflict, HttpStatusCode.Conflict);
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(1, await db.CampaignLifecycleChanges.CountAsync(item => item.Kind == CampaignLifecycleChangeKind.ModeChanged));
+        Assert.Equal(1, await db.CampaignScheduleRevisions.CountAsync());
+        Assert.Equal(4, await db.CampaignSessions.CountAsync());
+        Assert.Equal(1, await db.Notifications.CountAsync(item => item.Kind == NotificationKind.CampaignModeChanged));
+    }
+
+    [Fact]
     public async Task UpdateSchedule_OnLegacyCampaignAndReserveFailure_LeavesItUnconfiguredUntilSuccessfulSetup()
     {
         using var owner = await Environment.CreateAuthenticatedClientAsync("User");
@@ -2170,6 +2367,9 @@ public sealed class CampaignTests : IntegrationTestBase
     private static Task<HttpResponseMessage> UpdateScheduleAsync(HttpClient actor, long id, string[] weekdays,
         DateOnly? start = null) => actor.PutAsJsonAsync($"{Route}/{id}/schedule",
         new UpdateCampaignScheduleRequest { Weekdays = weekdays, TrackingStartDate = start });
+
+    private static Task<HttpResponseMessage> ConvertToRecurringAsync(HttpClient actor, long id, string[] weekdays) =>
+        actor.PostAsJsonAsync($"{Route}/{id}/convert-to-recurring", new ConvertCampaignToRecurringRequest { Weekdays = weekdays });
 
     private async Task GenerateSessionsAsync()
     {

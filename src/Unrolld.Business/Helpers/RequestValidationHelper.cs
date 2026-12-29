@@ -75,10 +75,10 @@ internal static class RequestValidationHelper
             else if (campaign.Schedule is not null)
                 throw new BusinessValidationException(StringConstants.CampaignScheduleRequiresRecurring);
         }
-        else if (request is UpdateCampaignScheduleRequest schedule
-            && (schedule.Weekdays.Any(day => !WeekdayNames.Contains(day, StringComparer.Ordinal))
-                || schedule.Weekdays.Distinct(StringComparer.Ordinal).Count() != schedule.Weekdays.Length))
-            throw new BusinessValidationException(StringConstants.CampaignScheduleInvalidWeekdays);
+        else if (request is UpdateCampaignScheduleRequest schedule)
+            ValidateWeekdays(schedule.Weekdays);
+        else if (request is ConvertCampaignToRecurringRequest conversion)
+            ValidateWeekdays(conversion.Weekdays);
     }
 
     public static void Validate(IReadOnlyList<GameLinkRequest?>? links)
@@ -88,6 +88,13 @@ internal static class RequestValidationHelper
 
         foreach (var link in links)
             Validate((object?)link);
+    }
+
+    private static void ValidateWeekdays(string[] weekdays)
+    {
+        if (weekdays.Any(day => !WeekdayNames.Contains(day, StringComparer.Ordinal))
+            || weekdays.Distinct(StringComparer.Ordinal).Count() != weekdays.Length)
+            throw new BusinessValidationException(StringConstants.CampaignScheduleInvalidWeekdays);
     }
 
     private static void ValidateNotificationContext(NotificationKind kind, NotificationContext context)

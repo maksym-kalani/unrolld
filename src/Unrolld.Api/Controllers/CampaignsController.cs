@@ -56,6 +56,10 @@ public sealed class CampaignsController(ICampaignService service) : ControllerBa
     public async Task<ActionResult<CampaignResponse>> UpdateSchedule(long id, UpdateCampaignScheduleRequest request,
         CancellationToken ct) => await service.UpdateScheduleAsync(id, request, ct);
 
+    [HttpPost("{id:long}/convert-to-recurring")]
+    public async Task<ActionResult<CampaignResponse>> ConvertToRecurring(long id, ConvertCampaignToRecurringRequest request,
+        CancellationToken ct) => await service.ConvertToRecurringAsync(id, request, ct);
+
     [HttpGet]
     public async Task<ActionResult<PagedResponse<CampaignResponse>>> Query(
         [FromQuery] CampaignQueryRequest request, CancellationToken ct) => await service.QueryAsync(request, ct);

@@ -1,0 +1,11 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace Unrolld.Business.Models.Campaign;
+
+public sealed class ConvertCampaignToRecurringRequest
+{
+    [Required]
+    [MinLength(1)]
+    [MaxLength(7)]
+    public string[] Weekdays { get; set; } = default!;
+}

@@ -2,6 +2,7 @@
 
 - Feature: `notifications`
 - Status: Approved
+- Approved `CampaignModeChanged` revision: Git blob `4aeea32b32093350ec51250bd23d3f3d0e18845f`, approved by the user.
 - Approved `CampaignDaysChanged` revision: Draft Git blob `dc3aa8b40fd601995a0c464f47dc0783246f368d`, approved by the user.
 - Approved kind and context revision: The user approved draft Git blob `dd5bd1f834fdf951048d5f4799145cf75bba3460`.
 - Approved inbox baseline: The user approved draft Git blob `754e47192b34d29840e4532570d0fb95c451c092`.
@@ -68,12 +69,14 @@ Historical API and schema sketches do not define requirements for this story.
 | `SessionDateChanged` | `actorUserId`, `campaignId`, `sessionId` |
 | `SessionCancelled` | `actorUserId`, `campaignId`, `sessionId` |
 | `CampaignDaysChanged` | `actorUserId`, `campaignId` |
+| `CampaignModeChanged` | `actorUserId`, `campaignId` |
 | `CampaignCompleted` | `actorUserId`, `campaignId` |
 | `CampaignParticipantLeft` | `actorUserId`, `campaignId` |
 | `CampaignParticipantRemoved` | `actorUserId`, `campaignId`, `participantUserId` |
 | `CampaignMasterChanged` | `actorUserId`, `campaignId`, `previousMasterUserId`, `newMasterUserId` |
 
 [PRD 0028](0028-automatic-campaign-session-accounting.md#schedule-setup-and-changes) defines when to send `CampaignDaysChanged`.
+[PRD 0029](0029-oneshot-to-recurring-conversion.md#business-rules) defines when to send `CampaignModeChanged`.
 
 `campaignId` identifies the future campaign record. It does not identify a game in the catalog.
 

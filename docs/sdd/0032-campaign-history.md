@@ -67,7 +67,7 @@ Keep `Campaign.Status` and `Campaign.IsOneshot` for current reads. Later domain 
 | Lifecycle change | `CampaignPaused` | Previous status Ongoing and new status Paused. |
 | Lifecycle change | `CampaignResumed` | Previous status Paused and new status Ongoing. |
 | Lifecycle change | `CampaignReactivated` | Previous status Ended and new status Ongoing. |
-| Lifecycle change | `CampaignModeChanged` | Previous and new mode in either direction. An Ended oneshot conversion also produces a separate reactivation. |
+| Lifecycle change | `CampaignModeChanged` | Previous and new mode for [oneshot-to-recurring conversion](0040-oneshot-to-recurring-conversion.md). Conversion of an Ended oneshot also records a separate reactivation. |
 
 ### Writes and consistency
 

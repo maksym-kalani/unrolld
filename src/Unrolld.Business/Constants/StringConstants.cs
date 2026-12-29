@@ -113,6 +113,9 @@ public static class StringConstants
     public const string CampaignScheduleCalendarLimit = "The schedule cannot fit the required sessions in the calendar.";
     public const string CampaignDaysChangedTitle = "Campaign weekdays changed";
     public const string CampaignDaysChangedDescription = "The recurring weekdays for the campaign changed.";
+    public const string CampaignAlreadyRecurring = "The campaign is already recurring.";
+    public const string CampaignModeChangedTitle = "Campaign is now recurring";
+    public const string CampaignModeChangedDescription = "The oneshot campaign now follows a recurring schedule.";
     public const string CampaignSessionDateOccupied = "Another campaign session already uses that date.";
     public const string CampaignSessionMoveRequiresCurrentOrFuture = "Only sessions dated today or later can move to a new date that is today or later.";
     public const string CampaignSessionAbsenceRequiresDate = "The session must have a date to mark an absence.";
