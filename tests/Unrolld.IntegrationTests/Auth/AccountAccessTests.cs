@@ -19,9 +19,14 @@ namespace Unrolld.IntegrationTests.Auth;
 public sealed class AccountAccessTests : IntegrationTestBase
 {
     private readonly SaveProbe _save = new();
+    private readonly CommitProbe _commit = new();
 
     /// <inheritdoc />
-    protected override void ConfigureEnvironment() => Environment.Interceptors.Add(_save);
+    protected override void ConfigureEnvironment()
+    {
+        Environment.Interceptors.Add(_save);
+        Environment.Interceptors.Add(_commit);
+    }
 
     [Fact]
     public async Task Register_OnValidInput_PersistsIdentityMembershipAndHashedCredentials()
@@ -221,6 +226,121 @@ public sealed class AccountAccessTests : IntegrationTestBase
         var user = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
         Assert.Equal(category == "wrong" ? 1 : 0, user.AccessFailedCount);
         Assert.Equal(status == HttpStatusCode.OK ? 1 : 0, await db.RefreshTokens.CountAsync(x => x.UserId == actor.Id));
+    }
+
+    [Theory]
+    [InlineData("save")]
+    [InlineData("commit")]
+    public async Task Login_OnCredentialPersistenceFailure_PreservesCommittedFailedCount(string failure)
+    {
+        // Arrange
+        var actor = await Environment.CreateActorAsync("User");
+        using var client = Environment.CreateClient();
+        using var wrong = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest
+        {
+            UserName = actor.UserName,
+            Password = Password("minimum")
+        });
+        await HttpAssert.ProblemAsync(wrong, HttpStatusCode.Unauthorized);
+        await using var baseline = Environment.CreateDbContext();
+        var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        Assert.Equal(1, before.AccessFailedCount);
+        bool saveReached = false;
+        _save.BeforeSave = db =>
+        {
+            if (failure == "save" && db.ChangeTracker.Entries<RefreshToken>().Any(x => x.State == EntityState.Added))
+            {
+                saveReached = true;
+                throw new InvalidOperationException("injected-login-credential-failure");
+            }
+            return Task.CompletedTask;
+        };
+        _commit.Fail = failure == "commit";
+
+        // Act
+        using var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest
+        {
+            UserName = actor.UserName,
+            Password = actor.Password
+        });
+        _save.BeforeSave = null;
+        _commit.Fail = false;
+
+        // Assert
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.InternalServerError);
+        Assert.Equal(failure == "save", saveReached);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        string body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("accessToken", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("refreshToken", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("injected-", body, StringComparison.Ordinal);
+        string failureMarker = failure == "save" ? "injected-login-credential-failure" : "injected-commit-failure";
+        Assert.Contains(Environment.Logs.Entries, x => x.Exception?.Message == failureMarker
+            && x.Exception.StackTrace is not null
+            && x.Category.EndsWith("ExceptionHandlingMiddleware", StringComparison.Ordinal));
+        await using var db = Environment.CreateDbContext();
+        var stored = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
+        Assert.Equal(before.AccessFailedCount, stored.AccessFailedCount);
+        Assert.Equal(before.LockoutEnd, stored.LockoutEnd);
+        Assert.True(before.ConcurrencyStamp == stored.ConcurrencyStamp);
+        Assert.True(before.SecurityStamp == stored.SecurityStamp);
+        Assert.True(before.PasswordHash == stored.PasswordHash);
+        Assert.Empty(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync());
+        using var retry = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest
+        {
+            UserName = actor.UserName,
+            Password = actor.Password
+        });
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.True(retry.Headers.Contains("Set-Cookie"));
+        var auth = await retry.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.NotNull(auth);
+        await using var verify = Environment.CreateDbContext();
+        Assert.Equal(0, (await verify.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id)).AccessFailedCount);
+        Assert.Equal(Hash(auth.RefreshToken), (await verify.RefreshTokens.AsNoTracking()
+            .SingleAsync(x => x.UserId == actor.Id)).Token);
+    }
+
+    [Fact]
+    public async Task Login_OnIdentityResetFailure_DoesNotIssueCredentials()
+    {
+        // Arrange
+        var actor = await Environment.CreateActorAsync("User");
+        using var client = Environment.CreateClient();
+        using var wrong = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest
+        {
+            UserName = actor.UserName,
+            Password = Password("minimum")
+        });
+        await HttpAssert.ProblemAsync(wrong, HttpStatusCode.Unauthorized);
+        bool resetReached = false;
+        _save.BeforeSave = db =>
+        {
+            if (db.ChangeTracker.Entries<User>().Any(x => x.Entity.Id == actor.Id
+                && x.State == EntityState.Modified && x.Entity.AccessFailedCount == 0))
+            {
+                resetReached = true;
+                throw new DbUpdateConcurrencyException("injected-login-reset-failure");
+            }
+            return Task.CompletedTask;
+        };
+
+        // Act
+        using var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest
+        {
+            UserName = actor.UserName,
+            Password = actor.Password
+        });
+        _save.BeforeSave = null;
+
+        // Assert
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.Unauthorized);
+        Assert.True(resetReached);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        Assert.Contains(StringConstants.InvalidUsernameOrPassword, await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(1, (await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id)).AccessFailedCount);
+        Assert.Empty(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync());
     }
 
     [Fact]

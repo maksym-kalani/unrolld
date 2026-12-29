@@ -25,7 +25,8 @@ The infrastructure SDD owns shared authentication wiring, Problem Details, safe 
 Deletion and moderation SDDs own their restriction transitions and retained-data rules.
 The v0.1 recovery design replaces the historical TECH-12 reset-link and synchronous-delivery decisions.
 Account-wide logout and bounded replay are post-first-release changes. They do not change v0.1 scope or approve the full PRD or SDD.
-The transaction-only scope supersedes the earlier concurrency and retry design for logout and renewal.
+The transaction-only scope supersedes the earlier concurrency and retry design for login, logout, and renewal.
+The accepted [task #35](https://todo.laufin.xyz/tasks/261) decisions approve the affected login boundary only.
 
 ## Decisions and alternatives
 
@@ -38,6 +39,7 @@ The transaction-only scope supersedes the earlier concurrency and retry design f
 | Remove count-based limits entirely. | Expiry and rate limiting remain. A sixth login causes neither rejection nor eviction. | AUTH-09; DEC-40. |
 | Keep 15-minute access and sliding seven-day refresh lifetimes. | Renewal has no separate absolute maximum session age. | DEC-05, DEC-05a; AUTH-07. |
 | Bound replay detection by original token expiry. | Retained rows must not permit indefinite termination of later access. | AUTH-08. |
+| Use one ordinary transaction for login. | Successful Identity changes and refresh storage commit together. Failed-password state commits before authentication failure. No retry or stronger cross-request ordering applies. | Accepted task #35 login scope. |
 | Use an ordinary transaction for logout, replay termination, and rotation. | Required writes commit together. This change adds no retry or cross-request ordering. | Post-first-release logout and renewal decision. |
 | Commit related writes atomically. | Default-role or credential failures cannot leave partial registration. Cleanup cannot hide committed rotation success. | TECH-15. |
 | Use one password policy and separate registration conflicts. | Length is 8–128 without truncation. Explicit duplicate-email disclosure remains intentional. | DEC-06; AUTH-05. |
@@ -106,7 +108,13 @@ A required stamp or revocation write failure returns a safe failure without comm
 
 Do not add an account coordinator, custom Identity store, `WriteRevision`, or automatic retry.
 This change does not order two simultaneous uses of one token or issuance that overlaps termination.
-Login and password-write atomicity and moderation and deletion transitions are outside this scope.
+Password-write atomicity and moderation and deletion transitions are outside this scope.
+Login uses one transaction on the same scoped `AppDbContext` as the Identity stores.
+Begin it before `PasswordSignInAsync`. Check its native result before generating credentials.
+Commit successful Identity changes and refresh storage before returning the response.
+Commit intended failed-password and lockout changes before throwing the authentication failure.
+A required write or commit failure must not expose credentials or cookies or leave a partial successful change.
+Keep the existing exception diagnostics. Do not add a custom store, coordinator, or automatic retry.
 The broader cross-request guarantees remain deferred. Existing `ConcurrencyStamp` mapping does not establish these guarantees.
 
 Registration commits account creation, checked Admin or User assignment, and credential persistence together.
@@ -162,6 +170,8 @@ Never return credentials after failed default-role assignment or an uncommitted 
 Login uses username lookup, without an email fallback.
 Check current deletion and ban state before Identity sign-in. This also prevents an Identity cookie for a restricted account.
 Use Identity sign-in for eligible accounts and preserve failed-password lockout and two-factor behavior.
+Keep successful-login cookies. They remain pending response headers until commit and response delivery.
+The existing exception middleware clears pending headers on failure. Do not start the HTTP response before commit.
 Wrong passwords receive generic 401 failure, including for locked or banned accounts.
 Only correct passwords permit ban reason and temporary end or permanent-ban information.
 This password-correctness distinction is an accepted trade-off under MOD-05.
@@ -325,7 +335,7 @@ The table records the account-access implementation. The infrastructure and vali
 | Source | Observed implementation and target gap |
 |---|---|
 | [AuthService](../../src/Unrolld.Business/Services/AuthService.cs), `RegisterAsync`. | Registration uses one transaction, checked membership, and an Admin-role stamp write without automatic retries. Focused PostgreSQL tests cover initial assignment and rollback. |
-| `AuthService.LoginAsync`. | Checks deletion and active bans before Identity sign-in. Ban and lockout details require a correct password. |
+| `AuthService.LoginAsync`. | Checks deletion and active bans before Identity sign-in. Uses one transaction for sign-in and refresh storage. Commits intended failed-password state before authentication failure. Ban and lockout details require a correct password. |
 | `AuthService.RefreshTokenAsync`. | Checks expiry before replay. Commits rotation before bounded cleanup. Overlapping operations are not coordinated. |
 | `AuthService.LogoutAsync`; [AuthController](../../src/Unrolld.Api/Controllers/AuthController.cs). | Accepts no logout body. Changes the stamp and revokes active refresh tokens in the same transaction as for replay termination. |
 | `AuthService.ForgotPasswordAsync` and `ResetPasswordAsync`. | The recovery request checks bans and deletion. Reset still lacks one encompassing transaction and explicit failed-password lockout clearing. |
@@ -355,6 +365,9 @@ Its revoke test checks delegation to account-wide logout. The HTTP tests verify 
 [Seed tests](../../tests/Unrolld.IntegrationTests/Auth/SeedTests.cs) cover role-only seeds and registered Admin credentials across restart.
 The unit definitions alone do not prove PostgreSQL rollback, uniqueness races, real Identity persistence, authorization, automatic validation, middleware, or HTTP content types.
 HTTP tests cover lockout counters, username normalization, security-stamp rejection, cookies, and inherited two-factor behavior.
+Focused login tests inject refresh-save and pre-commit failures after a real failed-password count.
+Fresh PostgreSQL contexts check rollback and successful retry. Failed responses contain no credentials or cookies.
+A native Identity counter-reset failure prevents credential issuance.
 No external-login or two-factor feature is added by those checks.
 
 ## Open questions and risks
@@ -370,6 +383,9 @@ When Brevo is disabled, protect access to logs that contain usable recovery code
 ### Known implementation gaps
 
 Atomic reset and common password validation remain outside the logout and renewal scope.
+Login checks the native sign-in result. Identity checks counter-reset and failed-attempt results.
+In ASP.NET Core 10.0.15, the internal password-rehash update does not pass its `IdentityResult` to the caller.
+The login transaction includes those writes, but this change does not replace that native result handling.
 Complete account concurrency participation and last-working-Admin coordination are not established by existing transaction code.
 Normalized-email duplicates and legacy password incompatibilities require rollout assessment.
 Production console masking does not prove DEC-04. Other environments, raw HTTP values, and exception text can still expose credentials.

@@ -52,6 +52,7 @@ public sealed class AuthServiceTests
         timeProvider.GetUtcNow().Returns(_ => DateTimeOffset.UtcNow);
         var bans = new MockQuery<UserBan>();
         context.Set<UserBan>().Returns(bans.Rows);
+        MockDbContext.Transaction(context);
         sut = new AuthService(userManager, signInManager, context, Options.Create(settings), passwordResetTokenSender,
             authContext, Options.Create(new DataProtectionTokenProviderOptions()), timeProvider, NullLogger<AuthService>.Instance);
     }
@@ -793,6 +794,7 @@ public sealed class AuthServiceTests
         userManager.GetRolesAsync(user).Returns(roles);
         var tokens = Substitute.For<DbSet<RefreshToken>>();
         context.Set<RefreshToken>().Returns(tokens);
+        var transaction = MockDbContext.Transaction(context);
 
         // Act
         var response = await sut.LoginAsync(new LoginRequest { UserName = UserName, Password = Password });
@@ -806,6 +808,67 @@ public sealed class AuthServiceTests
         Assert.Equal(roles, jwt.Claims.Where(claim => claim.Type == ClaimTypes.Role).Select(claim => claim.Value));
         tokens.Received(1).Add(Arg.Is<RefreshToken>(token => token.UserId == UserId));
         await context.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("locked")]
+    [InlineData("two-factor")]
+    [InlineData("not-allowed")]
+    public async Task LoginAsync_OnUnsuccessfulSignIn_CommitsBeforeAuthenticationFailure(string outcome)
+    {
+        // Arrange
+        var user = new User { Id = UserId };
+        userManager.FindByNameAsync(UserName).Returns(user);
+        signInManager.PasswordSignInAsync(user, Password, false, true).Returns(outcome switch
+        {
+            "locked" => SignInResult.LockedOut,
+            "two-factor" => SignInResult.TwoFactorRequired,
+            "not-allowed" => SignInResult.NotAllowed,
+            _ => SignInResult.Failed
+        });
+        var transaction = MockDbContext.Transaction(context);
+
+        // Act
+        var error = await Assert.ThrowsAsync<AuthenticationException>(() => sut.LoginAsync(
+            new LoginRequest { UserName = UserName, Password = Password }));
+
+        // Assert
+        Assert.Equal(StringConstants.InvalidUsernameOrPassword, error.Message);
+        await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+        await userManager.DidNotReceive().GetRolesAsync(Arg.Any<User>());
+        await context.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("sign-in")]
+    [InlineData("save")]
+    [InlineData("commit")]
+    public async Task LoginAsync_OnRequiredWriteFailure_PropagatesOriginalException(string failure)
+    {
+        // Arrange
+        var user = new User { Id = UserId, UserName = UserName, Email = Email };
+        userManager.FindByNameAsync(UserName).Returns(user);
+        userManager.GetRolesAsync(user).Returns(new List<string>());
+        var tokens = Substitute.For<DbSet<RefreshToken>>();
+        context.Set<RefreshToken>().Returns(tokens);
+        var transaction = MockDbContext.Transaction(context);
+        var expected = new InvalidOperationException("write-failure");
+        signInManager.PasswordSignInAsync(user, Password, false, true).Returns(_ => failure == "sign-in"
+            ? throw expected : SignInResult.Success);
+        context.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ => failure == "save"
+            ? throw expected : Task.FromResult(1));
+        transaction.CommitAsync(Arg.Any<CancellationToken>()).Returns(_ => throw expected);
+
+        // Act
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.LoginAsync(
+            new LoginRequest { UserName = UserName, Password = Password }));
+
+        // Assert
+        Assert.Same(expected, error);
+        await transaction.Received(failure == "commit" ? 1 : 0).CommitAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).DisposeAsync();
     }
 
     public static TheoryData<string[], Type, string?> MixedRegistrationErrors => new()

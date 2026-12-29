@@ -54,6 +54,9 @@ It does not change reset completion or password changes.
 - Registration makes one attempt, without automatic retries. The client can submit a new request after a conflict.
 - Failed registration does not consume the initial Admin assignment.
 - Login uses the username, without a separate email-login option.
+- Successful login changes and renewal-credential storage commit together before credentials or cookies reach the client.
+- A required login write failure leaves no partial successful change. A failed Identity result prevents credential issuance.
+- A wrong-password response preserves its intended failed-password count or lockout change.
 - Passwords contain 8–128 characters, with uppercase, lowercase, a digit, and a special character.
 - Apply this password policy consistently. Never truncate passwords.
 - Five failed password attempts cause a 15-minute failed-password lockout.
@@ -90,7 +93,7 @@ It does not change reset completion or password changes.
 |---|---|---|
 | US-0001-AC-01 | A new user submits valid registration information. | The product creates the account, Admin membership if no account exists or User membership otherwise, and credentials together. The username can differ from the email address. |
 | US-0001-AC-02 | Registration has a duplicate username, duplicate email address, or invalid password. | Registration fails. Duplicate username and duplicate email have separate errors. A concurrent state conflict can return HTTP 409 before duplicate checks. |
-| US-0001-AC-03 | A user submits login information. | Correct username and password permit eligible-account login. Incorrect information produces a generic failure. |
+| US-0001-AC-03 | A user submits login information. | Correct username and password permit eligible-account login after related writes commit. Incorrect information produces a generic failure without erasing its intended failed-password count or lockout change. |
 | US-0001-AC-04 | A locked, banned, or deleted account attempts login. | The product refuses login. Only a correct password permits lockout or ban details. |
 | US-0001-AC-05 | A user renews access or submits an unusable renewal credential. | Valid renewal returns replacement credentials. Unusable renewal fails. Reuse within the original lifetime ends all account access. |
 | US-0001-AC-06 | An account starts a sixth or later concurrent login. | Valid login succeeds without count-based rejection or eviction of earlier credentials. |
@@ -106,7 +109,7 @@ It does not change reset completion or password changes.
 | US-0001-AC-16 | A user registers or uses emailed recovery information. | No separate email confirmation is required. Valid recovery information establishes mailbox control for that reset and expires after one hour. |
 | US-0001-AC-17 | Termination, ban, or deletion completes during conflicting access operations. | Subsequent authentication and renewal cannot bypass the completed transition. Already executing requests are not cancelled. |
 | US-0001-AC-18 | Account operations produce logs or public errors. | Passwords and email-service credentials remain secret. Recovery codes appear in logs only in the disabled-email fallback. Public errors disclose no credentials or internal details. |
-| US-0001-AC-19 | A required registration, password-change, reset, or credential write fails. | The operation leaves no partial successful change. Maintenance failure cannot hide an already completed successful renewal. |
+| US-0001-AC-19 | A required registration, login, password-change, reset, or credential write fails. | The operation leaves no partial successful change. Maintenance failure cannot hide an already completed successful renewal. |
 | US-0001-AC-20 | A send succeeds, fails, or is cancelled, or the account is deleted. | Success and account deletion remove pending email. Send failure and cancellation leave it pending for a later attempt and do not activate the log fallback. Public responses do not disclose delivery details. |
 | US-0001-AC-21 | A replaced renewal credential is reused at or after its original expiry. | Renewal fails without ending later account access. Retained history does not extend the termination window. |
 | US-0001-AC-22 | A database has no accounts, including during concurrent registration or after a failed registration. | Exactly one successful first registration receives Admin membership. Concurrent state conflicts return HTTP 409 without automatic retries or partial accounts. A separate later request can create a User account. No seeded account or password exists. |
@@ -118,6 +121,7 @@ It does not change reset completion or password changes.
 | Decision | User-confirmed answer or explicitly adopted source section |
 |---|---|
 | Replace the seeded account with first-registration Admin assignment. | Explicit user bootstrap decision, 2026-12-29. Supersedes only the TECH-14 seed-password policy. |
+| Keep login atomicity within one attempt, without stronger cross-request ordering or automatic retries. | Accepted [task #35](https://todo.laufin.xyz/tasks/261) login scope. |
 | Make one registration attempt and return HTTP 409 on a concurrent state conflict. | Explicit user registration simplification decision, 2026-12-29. The client can submit a new request; no automatic retry applies. |
 | Define target behavior and retain Draft status. | [Review register](../specification-review.md), DEC-01 and REVIEW-01. |
 | Keep one account-access story and separate role administration. | Existing confirmed story grouping; [Role administration](0002-role-administration.md). |

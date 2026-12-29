@@ -109,15 +109,21 @@ public class AuthService(
                 : StringConstants.BannedTemporarily.Format(activeBan.BannedUntil, activeBan.Reason));
         }
 
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
         var result = await signInManager.PasswordSignInAsync(
             user, request.Password, isPersistent: false, lockoutOnFailure: true);
-        if (result.IsLockedOut && await userManager.CheckPasswordAsync(user, request.Password))
-            throw new AuthenticationException(StringConstants.AccountLockedOut);
-
         if (!result.Succeeded)
-            throw new AuthenticationException(StringConstants.InvalidUsernameOrPassword);
+        {
+            var discloseLockout = result.IsLockedOut && await userManager.CheckPasswordAsync(user, request.Password);
+            await transaction.CommitAsync(ct);
+            throw new AuthenticationException(discloseLockout
+                ? StringConstants.AccountLockedOut
+                : StringConstants.InvalidUsernameOrPassword);
+        }
 
-        return await GenerateAuthResponseAsync(user, ct);
+        var response = await GenerateAuthResponseAsync(user, ct);
+        await transaction.CommitAsync(ct);
+        return response;
     }
 
     /// <inheritdoc />
