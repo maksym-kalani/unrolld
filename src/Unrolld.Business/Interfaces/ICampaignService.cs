@@ -177,6 +177,15 @@ public interface ICampaignService
     /// <param name="ct">The cancellation token for database operations.</param>
     Task SetSessionAbsenceAsync(long id, long sessionId, long userId, bool isAbsent, CancellationToken ct = default);
 
+    /// <summary>Cancels a dated recurring session or undoes its explicit cancellation.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="sessionId">The session ID.</param>
+    /// <param name="isCancelled">True to cancel or false to undo an explicit cancellation.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The updated session with its current status and attendance.</returns>
+    Task<CampaignSessionResponse> SetSessionCancellationAsync(long id, long sessionId, bool isCancelled,
+        CancellationToken ct = default);
+
     /// <summary>Deletes a past recurring session and prevents its occurrence from returning.</summary>
     /// <param name="id">The campaign ID.</param>
     /// <param name="sessionId">The session ID.</param>

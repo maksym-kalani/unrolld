@@ -873,11 +873,10 @@ public sealed class CampaignTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task ConvertToRecurring_OnPausedUndatedOneshot_DefersGenerationAndKeepsTheOriginalSession()
+    public async Task ConvertToRecurring_OnPausedUndatedOneshot_RemovesTheOriginalSessionAndDefersGeneration()
     {
         using var owner = await Environment.CreateAuthenticatedClientAsync("User");
         var campaign = await CreateAsync(owner, await AddGameAsync(), "Paused oneshot", true);
-        var original = Assert.Single((await ReadSessionsAsync(owner, campaign.Id)).Items);
         _clock.Now = _clock.Now.AddDays(1);
         using var pause = await UpdateStatusAsync(owner, campaign.Id, "Paused");
         Assert.Equal(HttpStatusCode.OK, pause.StatusCode);
@@ -890,7 +889,7 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Equal("Paused", converted.Status);
         Assert.Equal(StartDate.AddDays(3), converted.Schedule?.TrackingStartDate);
         await GenerateSessionsAsync();
-        Assert.Equal(original.Id, Assert.Single((await ReadSessionsAsync(owner, campaign.Id)).Items).Id);
+        Assert.Empty((await ReadSessionsAsync(owner, campaign.Id)).Items);
 
         _clock.Now = _clock.Now.AddDays(3);
         using var resume = await UpdateStatusAsync(owner, campaign.Id, "Ongoing");
@@ -898,20 +897,17 @@ public sealed class CampaignTests : IntegrationTestBase
         await GenerateSessionsAsync();
 
         var sessions = (await ReadSessionsAsync(owner, campaign.Id)).Items;
-        var retained = Assert.Single(sessions, session => session.Id == original.Id);
-        Assert.Null(retained.Date);
-        Assert.Empty(retained.AttendedUserIds);
-        Assert.Equal<DateOnly?>([StartDate.AddDays(13), StartDate.AddDays(11), StartDate.AddDays(6), null],
+        Assert.Equal<DateOnly?>([StartDate.AddDays(13), StartDate.AddDays(11), StartDate.AddDays(6)],
             sessions.Select(session => session.Date));
     }
 
     [Fact]
-    public async Task ConvertToRecurring_OnEndedOneshotAndLateNotificationFailure_RollsBackBeforeSuccessfulReactivation()
+    public async Task ConvertToRecurring_OnEndedUndatedOneshot_RollsBackDeletionAndReactivationIfNotificationFails()
     {
         var member = await Environment.CreateActorAsync("User");
         using var owner = await Environment.CreateAuthenticatedClientAsync("User");
         using var master = Environment.CreateBearerClient(await Environment.LoginAsync(member));
-        var campaign = await CreateAsync(owner, await AddGameAsync(), "Ended oneshot", true, StartDate);
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Ended oneshot", true);
         var original = Assert.Single((await ReadSessionsAsync(owner, campaign.Id)).Items);
         await JoinAsync(campaign.Id, member.Id);
         await JoinAsync(campaign.Id, (await Environment.CreateActorAsync("User")).Id);
@@ -960,9 +956,9 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Equal((mode.ActorUserId, mode.EffectiveOn, mode.RecordedAt),
             (reactivation.ActorUserId, reactivation.EffectiveOn, reactivation.RecordedAt));
         var sessions = (await ReadSessionsAsync(owner, campaign.Id)).Items;
-        Assert.Equal<DateOnly?>([StartDate.AddDays(21), StartDate.AddDays(14), StartDate.AddDays(7), StartDate],
+        Assert.Equal<DateOnly?>([StartDate.AddDays(21), StartDate.AddDays(14), StartDate.AddDays(7)],
             sessions.Select(session => session.Date));
-        Assert.Equal(original.Id, sessions[^1].Id);
+        Assert.DoesNotContain(sessions, session => session.Id == original.Id);
         await using var saved = Environment.CreateDbContext();
         Assert.Equal(2, await saved.Notifications.CountAsync(item => item.Kind == NotificationKind.CampaignModeChanged));
         Assert.Equal(2, await saved.Notifications.CountAsync(item => item.Kind == NotificationKind.CampaignCompleted));
@@ -998,7 +994,7 @@ public sealed class CampaignTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         Assert.Equal(1, await db.CampaignLifecycleChanges.CountAsync(item => item.Kind == CampaignLifecycleChangeKind.ModeChanged));
         Assert.Equal(1, await db.CampaignScheduleRevisions.CountAsync());
-        Assert.Equal(4, await db.CampaignSessions.CountAsync());
+        Assert.Equal(3, await db.CampaignSessions.CountAsync());
         Assert.Equal(1, await db.Notifications.CountAsync(item => item.Kind == NotificationKind.CampaignModeChanged));
     }
 
@@ -1236,6 +1232,116 @@ public sealed class CampaignTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task SetSessionCancellation_OnPausedCampaign_AppliesAccountingWithoutChangingDatesOrAbsences()
+    {
+        var creator = await Environment.CreateActorAsync("User");
+        var member = await Environment.CreateActorAsync("User");
+        using var owner = Environment.CreateBearerClient(await Environment.LoginAsync(creator));
+        using var participant = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Cancelled meetings", false,
+            schedule: new UpdateCampaignScheduleRequest { Weekdays = ["Thursday", "Friday", "Saturday"] });
+        await JoinAsync(campaign.Id, member.Id);
+        var sessions = (await ReadSessionsAsync(owner, campaign.Id)).Items.OrderBy(item => item.Date).ToArray();
+        var past = $"{Route}/{campaign.Id}/sessions/{sessions[0].Id}";
+        var future = $"{Route}/{campaign.Id}/sessions/{sessions[2].Id}/cancellation";
+        using var absence = await owner.PutAsync($"{past}/absences/{member.Id}", null);
+        Assert.Equal(HttpStatusCode.NoContent, absence.StatusCode);
+        _clock.Now = _clock.Now.AddDays(1);
+        using var pause = await UpdateStatusAsync(owner, campaign.Id, "Paused");
+        pause.EnsureSuccessStatusCode();
+
+        using var cancel = await participant.PutAsync($"{past}/cancellation", null);
+        Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+        var cancelled = Assert.IsType<CampaignSessionResponse>(await cancel.Content.ReadFromJsonAsync<CampaignSessionResponse>());
+        Assert.Equal((sessions[0].Id, sessions[0].Date, "Cancelled", true),
+            (cancelled.Id, cancelled.Date, cancelled.Status, cancelled.IsExplicitlyCancelled));
+        Assert.Empty(cancelled.AttendedUserIds);
+        Assert.Equal<long>([member.Id], cancelled.AbsentUserIds);
+        using var repeat = await participant.PutAsync($"{past}/cancellation", null);
+        await HttpAssert.ProblemAsync(repeat, HttpStatusCode.Conflict);
+        using var undo = await owner.DeleteAsync($"{past}/cancellation");
+        Assert.Equal(HttpStatusCode.OK, undo.StatusCode);
+        var restored = Assert.IsType<CampaignSessionResponse>(await undo.Content.ReadFromJsonAsync<CampaignSessionResponse>());
+        Assert.Equal((cancelled.Id, cancelled.Date, "Held", false),
+            (restored.Id, restored.Date, restored.Status, restored.IsExplicitlyCancelled));
+        Assert.Equal<long>([creator.Id], restored.AttendedUserIds);
+        Assert.Equal<long>([member.Id], restored.AbsentUserIds);
+
+        using var cancelFuture = await participant.PutAsync(future, null);
+        Assert.Equal(HttpStatusCode.OK, cancelFuture.StatusCode);
+        _clock.Now = _clock.Now.AddDays(2);
+        var stillCancelled = Assert.Single((await ReadSessionsAsync(owner, campaign.Id, "?status=Cancelled")).Items);
+        Assert.Equal(sessions[2].Id, stillCancelled.Id);
+        Assert.True(stillCancelled.IsExplicitlyCancelled);
+        using var undoFuture = await participant.DeleteAsync(future);
+        Assert.Equal(HttpStatusCode.OK, undoFuture.StatusCode);
+        var excluded = Assert.IsType<CampaignSessionResponse>(await undoFuture.Content.ReadFromJsonAsync<CampaignSessionResponse>());
+        Assert.Equal((stillCancelled.Id, "Cancelled", false), (excluded.Id, excluded.Status, excluded.IsExplicitlyCancelled));
+        Assert.Empty(excluded.AttendedUserIds);
+        using var cancelExcluded = await participant.PutAsync(future, null);
+        await HttpAssert.ProblemAsync(cancelExcluded, HttpStatusCode.Conflict);
+        using var undoExcluded = await participant.DeleteAsync(future);
+        await HttpAssert.ProblemAsync(undoExcluded, HttpStatusCode.Conflict);
+        await using var stored = Environment.CreateDbContext();
+        Assert.False(await stored.Notifications.AnyAsync());
+    }
+
+    [Fact]
+    public async Task SetSessionCancellation_OnConvertedSessions_RequiresMembershipDateAndAllowedCampaign()
+    {
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        using var outsider = await Environment.CreateAuthenticatedClientAsync("Moderator");
+        using var anonymous = Environment.CreateClient();
+        var game = await AddGameAsync();
+        var dated = await CreateAsync(owner, game, "Dated oneshot", true, StartDate);
+        var undated = await CreateAsync(owner, game, "Undated oneshot", true);
+        var datedSession = Assert.Single((await ReadSessionsAsync(owner, dated.Id)).Items);
+        var undatedSession = Assert.Single((await ReadSessionsAsync(owner, undated.Id)).Items);
+        var path = $"{Route}/{dated.Id}/sessions/{datedSession.Id}/cancellation";
+        var undatedPath = $"{Route}/{undated.Id}/sessions/{undatedSession.Id}/cancellation";
+        using var unauthenticated = await anonymous.PutAsync(path, null);
+        await HttpAssert.ProblemAsync(unauthenticated, HttpStatusCode.Unauthorized);
+        using var unauthorized = await outsider.PutAsync(path, null);
+        await HttpAssert.ProblemAsync(unauthorized, HttpStatusCode.Forbidden);
+        using var oneshot = await owner.PutAsync(path, null);
+        await HttpAssert.ProblemAsync(oneshot, HttpStatusCode.Conflict);
+        using var convertDated = await ConvertToRecurringAsync(owner, dated.Id, ["Thursday"]);
+        convertDated.EnsureSuccessStatusCode();
+        using var convertUndated = await ConvertToRecurringAsync(owner, undated.Id, ["Thursday"]);
+        convertUndated.EnsureSuccessStatusCode();
+        using var removed = await owner.PutAsync(undatedPath, null);
+        await HttpAssert.ProblemAsync(removed, HttpStatusCode.NotFound);
+        using var wrongCampaign = await owner.DeleteAsync($"{Route}/{undated.Id}/sessions/{datedSession.Id}/cancellation");
+        await HttpAssert.ProblemAsync(wrongCampaign, HttpStatusCode.NotFound);
+        using var cancel = await owner.PutAsync(path, null);
+        Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+        using var end = await UpdateStatusAsync(owner, dated.Id, "Ended");
+        end.EnsureSuccessStatusCode();
+        using var ended = await owner.DeleteAsync(path);
+        await HttpAssert.ProblemAsync(ended, HttpStatusCode.Conflict);
+        var kept = Assert.Single((await ReadSessionsAsync(owner, dated.Id)).Items);
+        Assert.Equal(datedSession.Id, kept.Id);
+        Assert.True(kept.IsExplicitlyCancelled);
+    }
+
+    [Fact]
+    public async Task SetSessionCancellation_OnSaveFailure_DoesNotCommitTheCancellation()
+    {
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Cancellation rollback", false);
+        var session = (await ReadSessionsAsync(owner, campaign.Id)).Items.Single(item => item.Date == StartDate);
+        _save.BeforeSave = db => db.ChangeTracker.Entries<CampaignSession>().Any(entry => entry.Entity.Id == session.Id
+            && entry.Property(item => item.IsNotHeld).IsModified)
+            ? throw new InvalidOperationException("Injected cancellation failure.") : Task.CompletedTask;
+
+        using var response = await owner.PutAsync($"{Route}/{campaign.Id}/sessions/{session.Id}/cancellation", null);
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.InternalServerError);
+
+        await using var stored = Environment.CreateDbContext();
+        Assert.False((await stored.CampaignSessions.SingleAsync(item => item.Id == session.Id)).IsNotHeld);
+    }
+
+    [Fact]
     public async Task DeleteSession_OnCancelledPastOccurrence_RemovesItsBlockOnTrackingWithoutRegeneratingIt()
     {
         var member = await Environment.CreateActorAsync("User");
@@ -1310,16 +1416,23 @@ public sealed class CampaignTests : IntegrationTestBase
         var distant = StartDate.AddDays(100);
         using var move = await AssignSessionDateAsync(owner, $"{Route}/{campaign.Id}/sessions/{sessions[2].Id}/date", distant);
         move.EnsureSuccessStatusCode();
-        await using (var db = Environment.CreateDbContext())
-        {
-            (await db.CampaignSessions.SingleAsync(item => item.Id == sessions[1].Id)).IsNotHeld = true;
-            await db.SaveChangesAsync();
-        }
+        var cancellation = $"{Route}/{campaign.Id}/sessions/{sessions[1].Id}/cancellation";
+        using var cancel = await owner.PutAsync(cancellation, null);
+        Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
 
         await GenerateSessionsAsync();
         var planned = (await ReadSessionsAsync(owner, campaign.Id, "?status=Planned")).Items;
         Assert.Equal<DateOnly?>([distant, StartDate.AddDays(21), StartDate], planned.Select(item => item.Date));
         Assert.Equal(sessions[1].Id, Assert.Single((await ReadSessionsAsync(owner, campaign.Id, "?status=Cancelled")).Items).Id);
+        using var undo = await owner.DeleteAsync(cancellation);
+        Assert.Equal(HttpStatusCode.OK, undo.StatusCode);
+        var restored = Assert.IsType<CampaignSessionResponse>(await undo.Content.ReadFromJsonAsync<CampaignSessionResponse>());
+        Assert.Equal((sessions[1].Id, "Planned", false), (restored.Id, restored.Status, restored.IsExplicitlyCancelled));
+        await GenerateSessionsAsync();
+        var surplus = (await ReadSessionsAsync(owner, campaign.Id, "?status=Planned")).Items;
+        Assert.Equal<long>([planned[0].Id, planned[1].Id, restored.Id, planned[2].Id], surplus.Select(item => item.Id));
+        using var cancelAgain = await owner.PutAsync(cancellation, null);
+        Assert.Equal(HttpStatusCode.OK, cancelAgain.StatusCode);
         using var end = await UpdateStatusAsync(owner, campaign.Id, "Ended");
         end.EnsureSuccessStatusCode();
         Assert.Equal(sessions[0].Id, Assert.Single((await ReadSessionsAsync(owner, campaign.Id)).Items).Id);
