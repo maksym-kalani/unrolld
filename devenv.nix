@@ -37,13 +37,13 @@ in
     port = 5432;
 
     initialDatabases = [
-      { name = "app"; }
+      { name = "unrolld"; }
     ];
 
     initialScript = ''
       CREATE USER api WITH PASSWORD 'devpassword';
-      GRANT ALL PRIVILEGES ON DATABASE app TO api;
-      \c app
+      GRANT ALL PRIVILEGES ON DATABASE unrolld TO api;
+      \c unrolld
       GRANT ALL ON SCHEMA public TO api;
     '';
   };
@@ -52,7 +52,7 @@ in
     ASPNETCORE_ENVIRONMENT = "Development";
     FileStorage__RootPath = "${config.devenv.state}/uploads";
     ConnectionStrings__DefaultConnection =
-      "Host=localhost;Port=5432;Database=app;Username=api;Password=devpassword";
+      "Host=localhost;Port=5432;Database=unrolld;Username=api;Password=devpassword";
   };
   
   enterShell = ''
