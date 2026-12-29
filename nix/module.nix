@@ -12,6 +12,9 @@ let
     types
     ;
   cfg = config.services.unrolld;
+  brevo = cfg.email.brevo;
+  brevoUsernameCredential = "ignore.brevo-username";
+  brevoPasswordCredential = "ignore.brevo-password";
   json = pkgs.formats.json { };
   stateDir = "/var/lib/unrolld";
   dataDir = "${stateDir}/data";
@@ -57,7 +60,15 @@ let
       [ (lib.toLower (lib.concatStringsSep ":" parents)) ];
   publicKeys = settingNames [ ] cfg.settings;
   publicSettings = lib.recursiveUpdate cfg.settings (
-    lib.optionalAttrs cfg.database.createLocally {
+    {
+      Email.Brevo = {
+        Enabled = brevo.enable;
+        Sender = brevo.sender;
+        Host = brevo.host;
+        Port = brevo.port;
+      };
+    }
+    // lib.optionalAttrs cfg.database.createLocally {
       ConnectionStrings.DefaultConnection = "Host=/run/postgresql;Port=${toString config.services.postgresql.settings.port};Database=unrolld;Username=unrolld";
     }
   );
@@ -103,6 +114,25 @@ in
       connectionStringFile = setting (types.nullOr runtimePath) null ''
         Absolute runtime file with the PostgreSQL connection string.
         Required when Unrolld is enabled and `createLocally` is false.
+      '';
+    };
+
+    email.brevo = {
+      enable = mkEnableOption "Brevo recovery email";
+      sender = setting types.str "no-reply@unrolld.app" ''
+        Sender email address for recovery messages.
+      '';
+      host = setting types.str "smtp-relay.brevo.com" ''
+        SMTP relay host for recovery messages. The relay must support STARTTLS.
+      '';
+      port = setting (types.ints.between 1 65535) 587 ''
+        SMTP relay port for recovery messages.
+      '';
+      usernameFile = setting (types.nullOr runtimePath) null ''
+        Absolute runtime file with the Brevo SMTP username. Required when Brevo is enabled.
+      '';
+      passwordFile = setting (types.nullOr runtimePath) null ''
+        Absolute runtime file with the Brevo SMTP password. Required when Brevo is enabled.
       '';
     };
 
@@ -195,6 +225,20 @@ in
           !lib.elem "forwardedheaders_enabled" (map lib.toLower (builtins.attrNames cfg.settings));
         message = "Use ForwardedHeaders.KnownProxies instead of ForwardedHeaders_Enabled in services.unrolld.settings.";
       }
+      {
+        assertion = !brevo.enable || (brevo.usernameFile != null && brevo.passwordFile != null);
+        message = "services.unrolld.email.brevo requires usernameFile and passwordFile when enabled.";
+      }
+      {
+        assertion = !lib.any (
+          key:
+          let
+            normalized = lib.replaceStrings [ "__" ] [ ":" ] key;
+          in
+          normalized == "email:brevo" || lib.hasPrefix "email:brevo:" normalized
+        ) publicKeys;
+        message = "Use services.unrolld.email.brevo instead of supplying Brevo settings in services.unrolld.settings.";
+      }
     ];
 
     users.users.unrolld = {
@@ -276,6 +320,10 @@ in
       }
       // lib.optionalAttrs (cfg.timeZone != null) {
         TZ = escapePercent cfg.timeZone;
+      }
+      // lib.optionalAttrs brevo.enable {
+        Email__Brevo__UsernameFile = "%d/${brevoUsernameCredential}";
+        Email__Brevo__PasswordFile = "%d/${brevoPasswordCredential}";
       };
       serviceConfig = {
         User = "unrolld";
@@ -287,7 +335,9 @@ in
         ]
         ++ lib.optional (
           cfg.database.connectionStringFile != null
-        ) "ConnectionStrings__DefaultConnection:${escapePercent cfg.database.connectionStringFile}";
+        ) "ConnectionStrings__DefaultConnection:${escapePercent cfg.database.connectionStringFile}"
+        ++ lib.optional (brevo.enable && brevo.usernameFile != null) "${brevoUsernameCredential}:${escapePercent brevo.usernameFile}"
+        ++ lib.optional (brevo.enable && brevo.passwordFile != null) "${brevoPasswordCredential}:${escapePercent brevo.passwordFile}";
         StateDirectory = "unrolld/data";
         StateDirectoryMode = "0700";
         UMask = "0077";

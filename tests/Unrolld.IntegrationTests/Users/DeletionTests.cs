@@ -49,6 +49,10 @@ public sealed class DeletionTests : IntegrationTestBase
                 Position = 0
             });
             arrange.UserBans.Add(new UserBan { UserId = target.Id, Reason = "unchanged moderation text", BannedAt = DateTime.UtcNow.AddDays(-2), BannedUntil = DateTime.UtcNow.AddDays(-1) });
+            var expiresAt = DateTime.UtcNow.AddHours(1);
+            arrange.PendingEmails.AddRange(
+                new PendingEmail { RecipientId = target.Id, ProtectedToken = "pending-target", ExpiresAt = expiresAt },
+                new PendingEmail { RecipientId = other.Id, ProtectedToken = "pending-other", ExpiresAt = expiresAt });
             await arrange.SaveChangesAsync();
         }
 
@@ -69,6 +73,7 @@ public sealed class DeletionTests : IntegrationTestBase
             Assert.NotNull(user.LockoutEnd);
             Assert.Empty(await db.UserRoles.AsNoTracking().Where(x => x.UserId == target.Id).ToListAsync());
             Assert.Empty(await db.UserProfileLinks.AsNoTracking().Where(x => x.UserId == target.Id).ToListAsync());
+            Assert.Equal(other.Id, await db.PendingEmails.Select(item => item.RecipientId).SingleAsync());
             var credentials = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == target.Id).ToListAsync();
             Assert.Equal(2, credentials.Count);
             Assert.True(credentials.Select(x => x.Token).ToHashSet().SetEquals(

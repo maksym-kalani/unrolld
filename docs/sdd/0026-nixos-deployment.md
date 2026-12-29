@@ -7,6 +7,7 @@
 - Signing key revision: The user directed first-start generation and default Unrolld state under `/var/lib/unrolld`.
 - Configuration revision: The user directed deployment defaults and a configurable listener port.
 - Instance time zone extension: See the approved [Instance time zone SDD](0029-instance-time-zone.md#configuration-and-validation).
+- Recovery email extension: Draft for [task #32](https://todo.laufin.xyz/tasks/193).
 - PRD: [NixOS deployment](../prd/0017-nixos-deployment.md).
 - PRD source revision: Git blob `ce8a073a84e696dad85d65e35f82b6f638020776`.
 - Codebase inspected at: `d36a1e36e0c4771c85eea5f4758a748eea2171d2`.
@@ -108,7 +109,28 @@ Reject `Jwt:Key` and `ConnectionStrings:DefaultConnection` as public settings, u
 Only the module supplies a non-secret connection string for the local database.
 Reject `ForwardedHeaders_Enabled` in public settings, without regard to case. Use `ForwardedHeaders.KnownProxies` to configure trusted forwarding.
 The service has no capability for privileged listener ports. The operator must configure the host for such listeners.
-Do not expose compile-time constants, Development tools, or SMTP as deployment options. Unrolld does not have an SMTP transport.
+Do not expose compile-time constants or Development tools as deployment options.
+
+### Recovery email
+
+[Task #32](https://todo.laufin.xyz/tasks/193) extends the module with these options under `services.unrolld.email.brevo`:
+
+| Option | Default | Purpose |
+|---|---|---|
+| `enable` | `false` | Enable Brevo recovery email. When false, the API logs usable recovery codes, including in Production. |
+| `sender` | `no-reply@unrolld.app` | Sender email address. |
+| `host` | `smtp-relay.brevo.com` | SMTP relay host. |
+| `port` | `587` | SMTP relay port, from 1 to 65535. |
+| `usernameFile` | `null` | Absolute runtime path to the SMTP username. Required when enabled. |
+| `passwordFile` | `null` | Absolute runtime path to the SMTP password. Required when enabled. |
+
+Use string paths outside the Nix store, for example the decrypted paths from sops-nix.
+When enabled, use `LoadCredential` with the names `ignore.brevo-username` and `ignore.brevo-password`.
+The Key-per-file provider skips these names. Set `Email__Brevo__UsernameFile` and `Email__Brevo__PasswordFile` to the systemd credential paths.
+The application uses the same file reader for NixOS and other deployments. It removes trailing LF or CRLF without removing spaces.
+When disabled, do not add either credential or path to the unit. Do not read these files during Nix evaluation or build.
+Reject Brevo settings in the module's freeform public JSON. Do not expose plaintext username or password as NixOS options.
+API deployments outside the module can use the [application inputs](0002-account-access.md#configuration-and-logs).
 
 ### Secret loading
 

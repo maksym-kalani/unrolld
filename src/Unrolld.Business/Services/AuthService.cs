@@ -25,7 +25,9 @@ public class AuthService(
     AppDbContext dbContext,
     IOptions<JwtSettings> jwtSettings,
     IPasswordResetTokenSender passwordResetTokenSender,
-    IAuthContext authContext) : IAuthService
+    IAuthContext authContext,
+    IOptions<DataProtectionTokenProviderOptions> tokenOptions,
+    TimeProvider timeProvider) : IAuthService
 {
     private readonly JwtSettings _jwtSettings = jwtSettings.Value;
 
@@ -199,16 +201,18 @@ public class AuthService(
     }
 
     /// <inheritdoc />
-    public async Task ForgotPasswordAsync(ForgotPasswordRequest request)
+    public async Task ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeEmail(request.Email), nameof(request.Email));
         var user = await userManager.FindByEmailAsync(request.Email);
-        if (user is null)
+        if (user is null || user.IsDeleted || await dbContext.UserBans.Active(DateTime.UtcNow)
+            .AnyAsync(ban => ban.UserId == user.Id, ct))
             return;
 
+        var expiresAt = timeProvider.GetUtcNow().UtcDateTime + tokenOptions.Value.TokenLifespan;
         var token = await userManager.GeneratePasswordResetTokenAsync(user);
-        await passwordResetTokenSender.SendPasswordResetTokenAsync(request.Email, token);
+        await passwordResetTokenSender.SendPasswordResetTokenAsync(user, token, expiresAt, ct);
     }
 
     /// <inheritdoc />

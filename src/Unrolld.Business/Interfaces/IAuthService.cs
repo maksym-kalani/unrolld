@@ -45,12 +45,12 @@ public interface IAuthService
     Task<bool> AssignRoleAsync(AssignRoleRequest request);
 
     /// <summary>
-    /// Sends a password-reset token through the notification service for a known email address.
-    /// Returns without notification when the address is unknown.
+    /// Queues or logs a password-reset token for an eligible account.
     /// </summary>
     /// <param name="request">The account email address.</param>
-    /// <returns>A task that completes after the recovery request is processed.</returns>
-    Task ForgotPasswordAsync(ForgotPasswordRequest request);
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes after request-time processing.</returns>
+    Task ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken ct = default);
 
     /// <summary>
     /// Resets an account password with a valid reset token and revokes active refresh tokens.

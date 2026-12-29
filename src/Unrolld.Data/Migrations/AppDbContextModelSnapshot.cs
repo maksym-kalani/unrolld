@@ -768,6 +768,34 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("Notifications");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.PendingEmail", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LastAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ProtectedToken")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("RecipientId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecipientId");
+
+                    b.ToTable("PendingEmails");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.RefreshToken", b =>
                 {
                     b.Property<long>("Id")
@@ -1422,6 +1450,15 @@ namespace Unrolld.Data.Migrations
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.Notification", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.PendingEmail", b =>
                 {
                     b.HasOne("Unrolld.Data.Entities.User", null)
                         .WithMany()

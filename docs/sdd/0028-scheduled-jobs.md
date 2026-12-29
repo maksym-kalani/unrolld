@@ -3,6 +3,7 @@
 - Feature: `scheduled-jobs`
 - Status: Approved
 - Approved design: The user approved draft Git blob `e9216947d894efabb05d232bd3165410618fc71b`.
+- Recovery email clarification: Draft for [task #32](https://todo.laufin.xyz/tasks/193).
 - PRD: Not applicable. This document defines a shared technical standard.
 - PRD source revision: Not applicable.
 - Codebase inspected at: `8a3c8aaab2a52cbc3f57a09625b1d2849e32f6be`.
@@ -32,7 +33,8 @@ The notification cleanup job does not retry failed attempts. After a failure, it
 - `Unrolld.Jobs` is a hosting component, not a new business layer. It can reference `Unrolld.Business` and reuse its services. It does not reference `Unrolld.Api`.
 - Keep business rules and database operations in the business layer. Use the existing data access rules in [SDD 0001](0001-project-standards.md#components-and-data).
 - Create and dispose a dependency injection scope for each attempt. Resolve scoped business services through that scope. Do not keep the scope between attempts.
-- Keep the schedule in memory. Do not add a job table, queue, scheduler package, or shared job framework.
+- Keep the schedule in memory. Do not add a scheduler table, scheduler package, or shared job framework.
+  The [recovery delivery design](0002-account-access.md#background-delivery) stores pending emails as feature data, not durable schedules.
 - Let each feature SDD specify the first run, interval, operation time limit, and data rules.
   Specify retry limits and delays only when the feature requires retries.
   Use UTC for business time and an elapsed delay for scheduling.

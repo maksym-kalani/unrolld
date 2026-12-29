@@ -34,6 +34,21 @@ let
     };
   };
   local = evaluate { };
+  brevoFiles = {
+    usernameFile = "/run/secrets/brevo-user";
+    passwordFile = "/run/secrets/brevo-password";
+  };
+  brevo = evaluate {
+    email.brevo = brevoFiles // {
+      enable = true;
+      sender = "recovery@example.test";
+      host = "relay.example.test";
+      port = 2525;
+    };
+  };
+  brevoOff = evaluate { email.brevo = brevoFiles; };
+  missingBrevoFile = evaluate { email.brevo.enable = true; };
+  invalidBrevo = evaluate { settings."eMail__bRevo__Password" = "not-a-secret"; };
   emptyTimeZone = evaluate { timeZone = ""; };
   explicitUrls = evaluate {
     port = 5080;
@@ -72,6 +87,22 @@ assert
   local.systemd.services.unrolld.serviceConfig.LoadCredential == [
     "Jwt__Key:/var/lib/unrolld/secrets/jwt-key"
   ];
+assert
+  brevo.systemd.services.unrolld.serviceConfig.LoadCredential == [
+    "Jwt__Key:/var/lib/unrolld/secrets/jwt-key"
+    "ignore.brevo-username:/run/secrets/brevo-user"
+    "ignore.brevo-password:/run/secrets/brevo-password"
+  ];
+assert
+  brevoOff.systemd.services.unrolld.serviceConfig.LoadCredential
+  == local.systemd.services.unrolld.serviceConfig.LoadCredential;
+assert brevo.systemd.services.unrolld.environment.Email__Brevo__UsernameFile == "%d/ignore.brevo-username";
+assert brevo.systemd.services.unrolld.environment.Email__Brevo__PasswordFile == "%d/ignore.brevo-password";
+assert !(brevoOff.systemd.services.unrolld.environment ? Email__Brevo__UsernameFile);
+assert !(brevoOff.systemd.services.unrolld.environment ? Email__Brevo__PasswordFile);
+assert !(hasError "services.unrolld" brevo);
+assert hasError "requires usernameFile and passwordFile" missingBrevoFile;
+assert hasError "instead of supplying Brevo settings" invalidBrevo;
 assert hasError "FileStorage.RootPath must not overlap" invalidUpload;
 assert hasError "Use ForwardedHeaders.KnownProxies" invalidForwarding;
 assert hasError "Use ForwardedHeaders.KnownProxies" invalidForwardingCase;
@@ -95,7 +126,11 @@ pkgs.runCommand "unrolld-module-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
     .Urls == "http://localhost:5080" and
     .Jwt.AccessTokenExpirationMinutes == 20 and
     .Jwt.Key == null and
-    .ConnectionStrings.DefaultConnection == null
+    .ConnectionStrings.DefaultConnection == null and
+    .Email.Brevo == {Enabled: false, Sender: "no-reply@unrolld.app", Host: "smtp-relay.brevo.com", Port: 587}
   ' ${config.systemd.services.unrolld.serviceConfig.WorkingDirectory}/appsettings.json
+  jq -e '
+    .Email.Brevo == {Enabled: true, Sender: "recovery@example.test", Host: "relay.example.test", Port: 2525}
+  ' ${brevo.systemd.services.unrolld.serviceConfig.WorkingDirectory}/appsettings.json
   touch "$out"
 ''

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
+using Unrolld.Business.Services;
 
 namespace Unrolld.Api.Logging;
 
@@ -25,7 +26,9 @@ public sealed partial class RedactingConsoleFormatter(IOptionsMonitor<RedactingC
     public override void Write<TState>(in LogEntry<TState> logEntry, IExternalScopeProvider? scopeProvider, TextWriter textWriter)
     {
         var settings = options.CurrentValue;
-        var state = ReadProperties(logEntry.State, settings, out var redacted);
+        var isRecoveryFallback = logEntry.Category == typeof(ConsolePasswordResetTokenSender).FullName
+            && logEntry.EventId == ConsolePasswordResetTokenSender.FallbackEvent;
+        var state = ReadProperties(logEntry.State, settings, out var redacted, isRecoveryFallback);
         var message = redacted
             ? RenderRedactedMessage(state!)
             : logEntry.Formatter(logEntry.State, logEntry.Exception);
@@ -58,7 +61,7 @@ public sealed partial class RedactingConsoleFormatter(IOptionsMonitor<RedactingC
     }
 
     private static Dictionary<string, object?>? ReadProperties(
-        object? state, RedactingConsoleFormatterOptions settings, out bool redacted)
+        object? state, RedactingConsoleFormatterOptions settings, out bool redacted, bool showRecoveryToken = false)
     {
         redacted = false;
         if (state is not IEnumerable<KeyValuePair<string, object?>> fields)
@@ -67,7 +70,8 @@ public sealed partial class RedactingConsoleFormatter(IOptionsMonitor<RedactingC
         var properties = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         foreach (var (name, value) in fields)
         {
-            if (SecretProperties.Contains(name) || settings.AdditionalSecretProperties.Contains(name, StringComparer.OrdinalIgnoreCase))
+            if ((!showRecoveryToken || !string.Equals(name, "Token", StringComparison.OrdinalIgnoreCase))
+                && (SecretProperties.Contains(name) || settings.AdditionalSecretProperties.Contains(name, StringComparer.OrdinalIgnoreCase)))
             {
                 properties[name] = Mask;
                 redacted = true;

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Unrolld.Api.Logging;
+using Unrolld.Business.Services;
 
 namespace Unrolld.Api.Tests.Logging;
 
@@ -54,6 +55,37 @@ public class RedactingConsoleFormatterTests
         Assert.Equal(7, log.GetProperty("Scopes")[0].GetProperty("RequestId").GetInt32());
         Assert.Equal("[REDACTED]", log.GetProperty("Scopes")[0].GetProperty("IdToken").GetString());
         Assert.Contains("Operation failed", log.GetProperty("Exception").GetString());
+    }
+
+    [Theory]
+    [InlineData(true, true, "recovery-proof")]
+    [InlineData(true, false, "[REDACTED]")]
+    [InlineData(false, true, "[REDACTED]")]
+    public void Write_OnRecoveryEvent_ExposesOnlyTheFallbackToken(bool categoryMatches, bool eventMatches, string expected)
+    {
+        // Arrange
+        var options = Substitute.For<IOptionsMonitor<RedactingConsoleFormatterOptions>>();
+        options.CurrentValue.Returns(new RedactingConsoleFormatterOptions { IncludeScopes = true });
+        var sut = new RedactingConsoleFormatter(options);
+        var scopes = new LoggerExternalScopeProvider();
+        using var scope = scopes.Push(new Dictionary<string, object?> { ["Token"] = "scope-secret" });
+        var category = categoryMatches ? typeof(ConsolePasswordResetTokenSender).FullName! : "Other";
+        var eventId = eventMatches ? ConsolePasswordResetTokenSender.FallbackEvent : new EventId(12);
+        var entry = new LogEntry<KeyValuePair<string, object?>[]>(LogLevel.Information, category, eventId,
+            [new("Email", "member@example.test"), new("Token", "recovery-proof"), new("Password", "other-secret"),
+                new("{OriginalFormat}", "Recovery for {Email}: {Token}; {Password}")], null, (_, _) => "unused");
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+
+        // Act
+        sut.Write(entry, scopes, writer);
+
+        // Assert
+        using var json = JsonDocument.Parse(writer.ToString());
+        var state = json.RootElement.GetProperty("State");
+        Assert.Equal(expected, state.GetProperty("Token").GetString());
+        Assert.Equal("m***@example.test", state.GetProperty("Email").GetString());
+        Assert.Equal("[REDACTED]", state.GetProperty("Password").GetString());
+        Assert.Equal("[REDACTED]", json.RootElement.GetProperty("Scopes")[0].GetProperty("Token").GetString());
     }
 
     [Theory]

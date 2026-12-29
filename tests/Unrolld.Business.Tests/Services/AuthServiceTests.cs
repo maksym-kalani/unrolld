@@ -47,7 +47,8 @@ public sealed class AuthServiceTests
     {
         signInManager = Substitute.For<SignInManager<User>>(userManager, Substitute.For<IHttpContextAccessor>(),
             Substitute.For<IUserClaimsPrincipalFactory<User>>(), null, null, null, null);
-        sut = new AuthService(userManager, signInManager, context, Options.Create(settings), passwordResetTokenSender, authContext);
+        sut = new AuthService(userManager, signInManager, context, Options.Create(settings), passwordResetTokenSender,
+            authContext, Options.Create(new DataProtectionTokenProviderOptions()), TimeProvider.System);
     }
 
     public static TheoryData<string?, string?, string?> InvalidRegistration => new()
@@ -352,10 +353,12 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
-    public async Task ForgotPasswordAsync_OnExistingAccount_SendsPasswordResetToken()
+    public async Task ForgotPasswordAsync_OnEligibleAccount_SendsPasswordResetToken()
     {
         // Arrange
-        var user = new User { Id = UserId, Email = Email };
+        var user = new User { Id = UserId, Email = Email, LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(5) };
+        var bans = new MockQuery<UserBan>();
+        context.Set<UserBan>().Returns(bans.Rows);
         userManager.FindByEmailAsync(Email).Returns(user);
         userManager.GeneratePasswordResetTokenAsync(user).Returns("reset-token");
         var request = new ForgotPasswordRequest { Email = Email };
@@ -364,7 +367,29 @@ public sealed class AuthServiceTests
         await sut.ForgotPasswordAsync(request);
 
         // Assert
-        await passwordResetTokenSender.Received(1).SendPasswordResetTokenAsync(Email, "reset-token");
+        await passwordResetTokenSender.Received(1).SendPasswordResetTokenAsync(user, "reset-token", Arg.Any<DateTime>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ForgotPasswordAsync_OnDeletedOrBannedAccount_DoesNotGenerateToken(bool deleted)
+    {
+        // Arrange
+        var user = new User { Id = UserId, Email = Email, DeletedAt = deleted ? DateTime.UtcNow : null };
+        userManager.FindByEmailAsync(Email).Returns(user);
+        var bans = new MockQuery<UserBan>();
+        context.Set<UserBan>().Returns(bans.Rows);
+        bans.Provider.ExecuteAsync<Task<bool>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(true));
+
+        // Act
+        await sut.ForgotPasswordAsync(new ForgotPasswordRequest { Email = Email });
+
+        // Assert
+        await userManager.DidNotReceive().GeneratePasswordResetTokenAsync(user);
+        Assert.Empty(passwordResetTokenSender.ReceivedCalls());
+        if (deleted)
+            context.DidNotReceive().Set<UserBan>();
     }
 
     [Fact]

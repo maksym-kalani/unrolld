@@ -14,6 +14,8 @@ public sealed class CredentialLoggingTests : IntegrationTestBase
     protected override void ConfigureEnvironment()
     {
         Environment.Settings["Logging:LogLevel:Default"] = "Trace";
+        Environment.Settings["Email:Brevo:Enabled"] = "false";
+        Environment.Settings["Email:Brevo:Port"] = "not-a-port";
         Environment.ConfigureServices = services =>
         {
             services.AddSingleton<FormattedLogCapture>();
@@ -54,9 +56,11 @@ public sealed class CredentialLoggingTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task ForgotPassword_OnProductionNotifier_MasksRealRecoveryProofInConsoleOutput()
+    public async Task ForgotPassword_OnDisabledBrevoWithInvalidPort_LogsUsableProofButKeepsRecipientMasked()
     {
         // Arrange
+        Environment.Settings["Logging:LogLevel:Default"] = "Warning";
+        await Environment.RestartAsync();
         var actor = await Environment.CreateActorAsync("User");
         using var client = Environment.CreateClient();
 
@@ -70,8 +74,18 @@ public sealed class CredentialLoggingTests : IntegrationTestBase
         try
         {
             var notification = Assert.Single(lines, line => line.RootElement.GetProperty("Category").GetString()!.EndsWith("ConsolePasswordResetTokenSender", StringComparison.Ordinal));
-            Assert.True(notification.RootElement.GetProperty("State").GetProperty("Token").GetString() == "[REDACTED]");
+            Assert.Equal(nameof(LogLevel.Warning), notification.RootElement.GetProperty("LogLevel").GetString());
+            var proof = notification.RootElement.GetProperty("State").GetProperty("Token").GetString();
             Assert.False(notification.RootElement.GetProperty("Message").GetString()!.Contains(actor.Email, StringComparison.Ordinal));
+            using var reset = await client.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordRequest
+            {
+                Email = actor.Email,
+                Token = proof!,
+                NewPassword = "OtherPassword1!",
+            });
+            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+            var encodedProof = JsonSerializer.Serialize(proof)[1..^1];
+            Assert.Single(capture.Lines, line => line.Contains(encodedProof, StringComparison.Ordinal));
         }
         finally
         {
