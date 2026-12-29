@@ -1,68 +1,28 @@
 # Unrolld
 
-RPG campaign management API built with ASP.NET Core and PostgreSQL.
+[![Stand With Ukraine](https://raw.githubusercontent.com/vshymanskyy/StandWithUkraine/main/banner-direct-single.svg)](https://stand-with-ukraine.pp.ua)
 
-For NixOS deployment, see the [deployment guide](docs/nixos-deployment.md).
+Unrolld helps you keep track of the tabletop role-playing games you play. Record your sessions, write game reviews, and explore your play statistics.
 
-## Prerequisites
+## Features
 
-- [Nix](https://nixos.org/download) with [devenv](https://devenv.sh/getting-started/)
+- **Your play history:** track oneshots and recurring campaigns, record sessions, and keep your participation history.
+- **Reviews and discovery:** rate games, share your reviews, and explore the game catalog.
+- **Play statistics:** see session totals, games played, campaigns, and session counts in player and master roles.
+- **Characters and groups:** keep character records and pictures, manage invitations and participants, and record session attendance.
+- **Player profiles:** share profile links, keep favorites and wishlists, follow other players, and browse their activity.
+- **Yearly recap (planned):** revisit your games, sessions, co-players, reviews, and play patterns in a personal annual summary.
+- **Account management:** password recovery, roles, and moderation tools.
 
-That's it — devenv provides .NET SDK and PostgreSQL automatically.
+## Self-hosting
 
-## Getting started
+Choose a deployment method:
 
-### 1. Start services
+- [Docker Compose](docs/docker-deployment.md): run the GHCR image with PostgreSQL and persistent storage.
+- [NixOS flake](docs/nixos-deployment.md): enable the NixOS module with managed or external PostgreSQL.
 
-```bash
-devenv up
-```
+Both guides include configuration examples, defaults, and behavior when options are supplied or omitted.
 
-This starts PostgreSQL. Run it in a separate terminal (or use `-d` for detached mode).
+## Development
 
-### 2. Enter the dev shell
-
-In another terminal:
-
-```bash
-devenv shell
-```
-
-### 3. Build
-
-```bash
-dotnet build Unrolld.sln
-```
-
-### 4. Run the API
-
-```bash
-dotnet run --project src/Unrolld.Api
-```
-
-The API starts at `http://localhost:8080`. Database migrations run automatically on startup.
-
-### 5. Run tests
-
-```bash
-dotnet test Unrolld.sln
-```
-
-## EF Core migrations
-
-Create a new migration:
-
-```bash
-dotnet ef migrations add MigrationName --project src/Unrolld.Data --startup-project src/Unrolld.Api
-```
-
-The API applies migrations at startup. Use the artwork upload route for new cover images. Back up PostgreSQL and the file volume together.
-
-## Production environment variables
-
-| Variable | Description | Example |
-|----------|-------------|---------|
-| `ConnectionStrings__DefaultConnection` | PostgreSQL connection string | `Host=db;Port=5432;Database=unrolld;Username=api;Password=secret` |
-| `Jwt__Key` | JWT signing key (min 32 bytes, must not contain "dev-key") | |
-| `FileStorage__RootPath` | Required absolute path to a private, writable, persistent directory outside the web root. | `/var/lib/unrolld/files` |
-| `TZ` | IANA calendar time zone. Default: process time zone. | `Europe/Paris` |
+See the [developer guide](docs/developer-guide.md) for local setup, migrations, and verification.
