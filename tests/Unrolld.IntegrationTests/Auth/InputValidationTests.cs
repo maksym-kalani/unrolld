@@ -88,7 +88,7 @@ public sealed class InputValidationTests : IntegrationTestBase
         if (category != "maximum")
             Assert.Equal(reads, _probe.Reads);
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(expected == HttpStatusCode.Created ? 2 : 1, await db.Users.AsNoTracking().CountAsync());
+        Assert.Equal(expected == HttpStatusCode.Created ? 1 : 0, await db.Users.AsNoTracking().CountAsync());
         Assert.Equal(expected == HttpStatusCode.Created ? 1 : 0, await db.RefreshTokens.AsNoTracking().CountAsync());
         if (expected == HttpStatusCode.Created)
         {

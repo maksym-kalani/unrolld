@@ -6,6 +6,8 @@ namespace Unrolld.IntegrationTests.Infrastructure;
 
 public sealed class EmptyDatabaseStartupTests : IntegrationTestBase
 {
+    private static readonly string[] SeededRoles = ["Admin", "Moderator", "User"];
+
     /// <inheritdoc />
     protected override void ConfigureEnvironment()
     {
@@ -32,8 +34,11 @@ public sealed class EmptyDatabaseStartupTests : IntegrationTestBase
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.Equal(typeof(long), db.Model.FindEntityType(typeof(Unrolld.Data.Entities.User))!
             .FindProperty(nameof(Unrolld.Data.Entities.User.Id))!.ClrType);
-        Assert.Single(await db.Users.AsNoTracking().ToListAsync());
-        Assert.Equal(3, await db.Roles.CountAsync());
-        Assert.Single(await db.UserRoles.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.Users.AsNoTracking().ToListAsync());
+        Assert.Equal(SeededRoles, await db.Roles.OrderBy(role => role.Name).Select(role => role.Name).ToArrayAsync());
+        Assert.Empty(await db.UserRoles.AsNoTracking().ToListAsync());
+        Assert.Empty(await db.RefreshTokens.AsNoTracking().ToListAsync());
+        Assert.True(db.Model.FindEntityType(typeof(Microsoft.AspNetCore.Identity.IdentityRole<long>))!
+            .FindProperty(nameof(Microsoft.AspNetCore.Identity.IdentityRole<long>.ConcurrencyStamp))!.IsConcurrencyToken);
     }
 }

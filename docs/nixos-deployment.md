@@ -35,7 +35,7 @@ If your configuration uses a different Nixpkgs input, keep that input and import
 1. Rebuild the host with `sudo nixos-rebuild switch --flake .#tabletop`.
 2. Check the service with `systemctl status unrolld.service`.
 3. Send `curl -i http://localhost:5000/api/games`. Expect `401 Unauthorized` without a bearer token.
-4. Change the seeded Admin password before you give other users access. Do this for each fresh production database.
+4. Register the intended initial Admin before you give other users access. Only roles are seeded; no account or password is supplied. The first successful registration receives Admin. Later registrations receive User, even if existing accounts are deleted or disabled and no Admin remains.
 
 Use `journalctl -u unrolld.service -b` to inspect startup errors. The API validates its upload directory and applies database migrations before it listens.
 
@@ -129,7 +129,7 @@ Only trust a proxy address if untrusted clients cannot connect to the API from t
 Use `ForwardedHeaders.KnownProxies` to configure trust. The module rejects `ForwardedHeaders_Enabled` in `settings`, including case-varied names.
 Do not enable unrestricted forwarding through framework environment switches.
 
-For example, after the first Admin password change, add this to the consuming NixOS configuration. Use a real DNS name and certificate contact address.
+For example, after initial Admin registration, add this to the consuming NixOS configuration. Use a real DNS name and certificate contact address.
 
 ```nix
 {

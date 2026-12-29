@@ -138,7 +138,8 @@ No new schema migration or API contract change applies. Preserve existing startu
 Do not enable local provisioning over an unrelated database named `unrolld`. NixOS ensures ownership for that name.
 To use an existing Unrolld deployment, back up the database and uploads together. Point the module at the existing data before switching.
 A rebuild applies changed unit and public settings. Restart `unrolld.service` after replacing a credential at the same path.
-Before public access, change the seeded Admin password on every fresh production database.
+Before public access, register the intended initial Admin. No account or password is seeded.
+The explicit user bootstrap decision of 2026-12-29 replaces only the TECH-14 seed-password policy; see [account access](0002-account-access.md).
 
 ## Requirements coverage and verification
 
@@ -161,7 +162,7 @@ The checks below are planned. They do not imply a successful build or deployment
 - No design question remains open for the selected scope. The module does not support ARM64 in this release.
 - A wrong proxy address or unsafe proxy header policy can affect IP-based rate limiting. The API only trusts the explicit list.
 - Use the same persistent volumes on rebuild. NixOS does not reverse a database migration when it rolls back a generation.
-- A new production database retains the known seeded Admin credential until the operator changes it.
+- Public registration before the intended initial Admin registers can give another registrant Admin access.
 
 ## Implementation sequence
 

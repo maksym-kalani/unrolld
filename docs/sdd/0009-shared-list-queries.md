@@ -138,7 +138,7 @@ NUL and enum rejection tighten invalid-input handling without changing valid que
 Ordinary directory clients must stop protected filters and sorts and use their reduced response contract.
 Coordinate that compatibility change with the User discovery SDD, not a separate shared-list endpoint.
 Changing the ban mapper requires all response-producing callers to pass the selected evaluation time.
-Startup migrations and the existing Admin seed remain under TECH-14; no separate migration or bootstrap step is introduced.
+Startup migrations remain. The explicit user bootstrap decision of 2026-12-29 replaces only the TECH-14 seed-password policy with role-only seeds and first-registration Admin assignment; see [account access](0002-account-access.md). No separate migration deployment step is introduced.
 This document revision performs no deployment, migration, code change, or test execution.
 
 ## Requirements coverage and verification

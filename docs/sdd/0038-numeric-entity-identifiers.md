@@ -54,9 +54,11 @@ No new authorization or logging mechanism applies.
 ## Migration and rollout
 
 Replace the unreleased migrations with a current-schema baseline and a seed migration.
-Preserve the three roles, seeded Admin identity fields, password hash, and first-launch password policy.
-Omit primary keys when inserting seeds. Resolve the seeded membership from normalized names in the same migration.
-The seed migration may use narrowly scoped SQL for this relationship because generated IDs are not known in advance.
+Preserve the three role seeds and omit their primary keys.
+The explicit user bootstrap decision of 2026-12-29 replaces only the TECH-14 seed-password policy: no account, membership, or password is seeded.
+The first successful registration receives Admin under [account access](0002-account-access.md).
+Remove only account and membership seed operations from the unreleased seed migration. Keep its migration identity.
+Do not change the initial schema or model snapshot for this seed-only revision. Do not delete real accounts or add a conversion migration.
 Do not add application SQL, production-data conversion, UUIDv7, or deployment steps.
 
 ## Requirements coverage and verification

@@ -33,7 +33,7 @@ As a NixOS operator, I want to deploy Unrolld from my system configuration so th
 ## Non-goals
 
 - Provisioning a database or role on an external PostgreSQL server.
-- Changing the API, database schema, or first-launch Admin password policy.
+- Changing the API or database schema. Initial Admin registration follows [account access](0001-account-access.md).
 
 ## Business rules
 
@@ -43,7 +43,7 @@ As a NixOS operator, I want to deploy Unrolld from my system configuration so th
 4. The operator can supply secrets through protected runtime files. Secret values stay outside the repository and the Nix store.
 5. The module manages startup and keeps Unrolld state under `/var/lib/unrolld` by default. PostgreSQL keeps its standard data directory.
    The module prepares the default upload directory. The operator prepares any custom upload directory and its mounts.
-6. The application continues to apply its database migrations at startup. The existing first-launch Admin password procedure still applies to each new production database.
+6. The application continues to apply its database migrations at startup. Only roles are seeded. Register the intended initial Admin before public access.
 
 ## Acceptance criteria
 
@@ -64,7 +64,7 @@ As a NixOS operator, I want to deploy Unrolld from my system configuration so th
 |---|---|
 | Provision PostgreSQL on the Unrolld host by default without changing its data directory. Allow operators to disable provisioning. | The user's decisions on local PostgreSQL and its storage location. |
 | Generate and retain a signing key under `/var/lib/unrolld` unless the operator supplies a key file. | The user's decisions on first-setup generation and state location. |
-| Keep startup migrations and the first-launch Admin password change. | [Project standards](../sdd/0001-project-standards.md#migration-and-rollout). |
+| Keep startup migrations and register the initial Admin before public access. | Explicit user bootstrap decision, 2026-12-29; [account access](0001-account-access.md). Supersedes only TECH-14 seed-password policy. |
 | Keep uploads in a private, persistent local directory. | [File uploads](../sdd/0018-file-uploads.md#storage-and-writes). |
 | Prepare the default upload directory automatically. Keep custom-directory preparation and data moves with the operator. | The user's approved deployment review decisions. |
 

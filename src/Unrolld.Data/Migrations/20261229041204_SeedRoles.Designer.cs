@@ -13,7 +13,7 @@ namespace Unrolld.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
     [Migration("20261229041204_SeedRolesAndAdmin")]
-    partial class SeedRolesAndAdmin
+    partial class SeedRoles
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)

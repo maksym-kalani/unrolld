@@ -162,7 +162,7 @@ No version, publication, uniqueness, or soft-delete migration is required.
 Staff apply content eligibility without automatic reclassification or duplicate cleanup.
 A separate soft-deletion release must precede reviews; this feature keeps current permanent deletion.
 Shared error and logging changes follow the API infrastructure rollout.
-Startup migrations and the existing privileged seed remain under TECH-14; no separate migration or bootstrap step is introduced.
+Startup migrations remain. The explicit user bootstrap decision of 2026-12-29 replaces only the TECH-14 seed-password policy with role-only seeds and first-registration Admin assignment; see [account access](0002-account-access.md). No separate migration deployment step is introduced.
 
 Existing migration history:
 
