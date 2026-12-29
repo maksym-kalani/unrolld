@@ -1057,6 +1057,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             var previousStatus = campaign.Status;
             var instant = timeProvider.GetUtcNow();
             var today = InstanceCalendarHelper.GetDate(instant, instanceZone);
+            var undatedSession = await SessionsForCampaign(id).SingleOrDefaultAsync(session => session.Date == null, ct);
             var reserve = previousStatus == CampaignStatus.Paused
                 ? [] : await PlanInitialReserveAsync(id, today, today, weekdays, ct);
             var userIds = campaign.Participants.OrderBy(participant => participant.Id)
@@ -1069,6 +1070,8 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 campaign.Status = CampaignStatus.Ongoing;
             await context.SaveChangesAsync(ct);
 
+            if (undatedSession is not null)
+                context.CampaignSessions.Remove(undatedSession);
             AddScheduleRevision(campaign, today, 1, weekdays);
             context.CampaignLifecycleChanges.Add(new CampaignLifecycleChange
             {
@@ -1136,6 +1139,44 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 context.CampaignSessionAbsences.Remove(absence!);
             await context.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<CampaignSessionResponse> SetSessionCancellationAsync(long id, long sessionId, bool isCancelled,
+        CancellationToken ct = default)
+    {
+        var actorId = authContext.GetUserIdOrThrow();
+        var today = InstanceCalendarHelper.GetDate(timeProvider.GetUtcNow(), instanceZone);
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
+            RequireNotEndedCampaign(campaign);
+            var session = await LoadSessionAsync(id, sessionId, ct);
+            if (campaign.IsOneshot || session.Date is null)
+                throw new ConflictException(StringConstants.CampaignSessionCancellationRequiresDatedRecurring);
+
+            var sessions = SessionsForCampaign(id).Where(item => item.Id == sessionId);
+            if (isCancelled && await sessions.Select(SessionProjection(today))
+                .AnyAsync(row => row.Status == CampaignSessionStatus.Cancelled, ct))
+                throw new ConflictException(StringConstants.CampaignSessionAlreadyCancelled);
+            if (!isCancelled && !session.IsNotHeld)
+                throw new ConflictException(StringConstants.CampaignSessionNotExplicitlyCancelled);
+
+            await CoordinateAccountsAsync([], actor, ct);
+            await AdvanceCampaignVersionsAsync([campaign], ct);
+            session.IsNotHeld = isCancelled;
+            await context.SaveChangesAsync(ct);
+
+            var result = await sessions.AsNoTracking().AsSingleQuery().Select(SessionProjection(today)).SingleOrDefaultAsync(ct)
+                ?? throw new NotFoundException(StringConstants.CampaignSessionNotFound);
+            await transaction.CommitAsync(ct);
+            return result.ToResponse();
         }
         catch (Exception ex) when (ex.IsPostgresDeadlock())
         {

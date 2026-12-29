@@ -41,6 +41,7 @@ public static class CampaignMapper
             Date = row.Session.Date,
             MasterUserId = row.MasterUserId,
             Status = row.Status.ToString(),
+            IsExplicitlyCancelled = row.Session.IsNotHeld,
             AttendedUserIds = row.Status == CampaignSessionStatus.Held ? row.CoveredUserIds : [],
             AbsentUserIds = row.AbsentUserIds,
         };

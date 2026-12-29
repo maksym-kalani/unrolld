@@ -120,6 +120,9 @@ public static class StringConstants
     public const string CampaignSessionMoveRequiresCurrentOrFuture = "Only sessions dated today or later can move to a new date that is today or later.";
     public const string CampaignSessionAbsenceRequiresDate = "The session must have a date to mark an absence.";
     public const string CampaignSessionAbsenceRequiresParticipation = "The participant has no participation period covering the session date.";
+    public const string CampaignSessionCancellationRequiresDatedRecurring = "Only dated recurring sessions support cancellation and reversal.";
+    public const string CampaignSessionAlreadyCancelled = "The session is already cancelled.";
+    public const string CampaignSessionNotExplicitlyCancelled = "Only an explicit cancellation can be undone.";
     public const string CampaignSessionDeleteRequiresPast = "Only past recurring sessions can be deleted.";
 
     // Campaign invitations

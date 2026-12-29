@@ -117,6 +117,15 @@ public sealed class CampaignsController(ICampaignService service) : ControllerBa
         return NoContent();
     }
 
+    [HttpPut("{id:long}/sessions/{sessionId:long}/cancellation")]
+    public async Task<ActionResult<CampaignSessionResponse>> CancelSession(long id, long sessionId, CancellationToken ct) =>
+        await service.SetSessionCancellationAsync(id, sessionId, true, ct);
+
+    [HttpDelete("{id:long}/sessions/{sessionId:long}/cancellation")]
+    public async Task<ActionResult<CampaignSessionResponse>> UndoSessionCancellation(long id, long sessionId,
+        CancellationToken ct) =>
+        await service.SetSessionCancellationAsync(id, sessionId, false, ct);
+
     [HttpDelete("{id:long}/sessions/{sessionId:long}")]
     public async Task<IActionResult> DeleteSession(long id, long sessionId, CancellationToken ct)
     {
