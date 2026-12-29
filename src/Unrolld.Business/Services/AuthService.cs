@@ -130,7 +130,7 @@ public class AuthService(
             .FirstOrDefaultAsync(r => r.Token == tokenHash, ct);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        if (storedToken is null || storedToken.ExpiresAt <= now)
+        if (storedToken is null || storedToken.ExpiresAt <= now || storedToken.User.IsDeleted)
             throw new AuthenticationException(StringConstants.InvalidOrExpiredRefreshToken);
 
         if (storedToken.IsRevoked)
@@ -142,7 +142,7 @@ public class AuthService(
             throw new AuthenticationException(StringConstants.TokenReuseDetected);
         }
 
-        if (storedToken.User.IsDeleted || await dbContext.UserBans.ActiveForUser(storedToken.UserId, now).AnyAsync(ct))
+        if (await dbContext.UserBans.ActiveForUser(storedToken.UserId, now).AnyAsync(ct))
             throw new AuthenticationException(StringConstants.InvalidOrExpiredRefreshToken);
 
         AuthResponse response;
@@ -174,6 +174,8 @@ public class AuthService(
         var user = await userManager.FindByIdAsync(request.UserId.ToString(CultureInfo.InvariantCulture))
             ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
 
+        if (user.IsDeleted)
+            throw new ConflictException(StringConstants.UserAlreadyDeleted);
         if (await userManager.IsInRoleAsync(user, request.Role))
             return false;
 
@@ -208,7 +210,7 @@ public class AuthService(
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeEmail(request.Email), nameof(request.Email));
         var user = await userManager.FindByEmailAsync(request.Email);
-        if (user is null)
+        if (user is null || user.IsDeleted)
             throw new BusinessValidationException(StringConstants.PasswordResetFailed);
 
         var result = await userManager.ResetPasswordAsync(user, request.Token, request.NewPassword);

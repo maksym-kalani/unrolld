@@ -94,6 +94,13 @@ public class UsersController(IUsersService service) : ControllerBase
         return await service.QueryStaffAsync(request, ct);
     }
 
+    [HttpDelete("me")]
+    public async Task<IActionResult> DeleteSelf(CancellationToken ct)
+    {
+        await service.DeleteSelfAsync(ct);
+        return NoContent();
+    }
+
     [HttpDelete("{id:long}")]
     [Authorize(Policy = AppPolicies.RequireAdmin)]
     public async Task<IActionResult> Delete(long id, CancellationToken ct)

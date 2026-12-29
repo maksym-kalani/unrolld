@@ -136,18 +136,27 @@ public sealed class UsersServiceTests
         authContext.UserId.Returns(11L);
 
         // Act
-        var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.DeleteAsync(11L));
+        await Assert.ThrowsAsync<AuthorizationException>(() => sut.DeleteAsync(11L));
 
         // Assert
-        Assert.Equal(StringConstants.CannotDeleteSelf, error.Message);
         Assert.Empty(userManager.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task DeleteAsync_OnCallerWithoutCurrentAdminMembership_RejectsBeforeTargetLookup()
+    {
+        ConfigureDeletionActor(admin: false);
+
+        await Assert.ThrowsAsync<AuthorizationException>(() => sut.DeleteAsync(12L));
+
+        await userManager.DidNotReceive().FindByIdAsync("12");
     }
 
     [Fact]
     public async Task DeleteAsync_OnUnknownTarget_ReturnsNotFound()
     {
         // Arrange
-        authContext.UserId.Returns(11L);
+        ConfigureDeletionActor();
         userManager.FindByIdAsync("12").Returns((User?)null);
 
         // Act & Assert
@@ -158,8 +167,10 @@ public sealed class UsersServiceTests
     public async Task DeleteAsync_OnDeletedAccount_ReturnsConflict()
     {
         // Arrange
-        authContext.UserId.Returns(11L);
-        userManager.FindByIdAsync("12").Returns(new User { Id = 12L, DeletedAt = DateTime.UnixEpoch });
+        ConfigureDeletionActor();
+        var target = new User { Id = 12L, DeletedAt = DateTime.UnixEpoch };
+        userManager.FindByIdAsync("12").Returns(target);
+        userManager.GetRolesAsync(target).Returns(new List<string>());
 
         // Act
         var error = await Assert.ThrowsAsync<ConflictException>(() => sut.DeleteAsync(12L));
@@ -560,27 +571,33 @@ public sealed class UsersServiceTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public async Task DeleteAsync_OnSelectedResources_DelegatesCampaignCleanupBeforeCommit(bool debug, bool picture)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteAsync_OnSelectedResources_DelegatesCampaignCleanupBeforeCommit(bool picture)
     {
         // Arrange
         var setup = ConfigureAccount();
+        ConfigureDeletionActor();
         var user = new User { Id = 12L, PhoneNumber = "private", PhoneNumberConfirmed = true, TwoFactorEnabled = true };
         userManager.FindByIdAsync(user.Id.ToString(CultureInfo.InvariantCulture)).Returns(user);
-        userManager.GetRolesAsync(user).Returns(new List<string>());
+        userManager.GetRolesAsync(user).Returns([AppRoles.User]);
+        userManager.RemoveFromRolesAsync(user, Arg.Any<IEnumerable<string>>()).Returns(IdentityResult.Success);
         userManager.RemovePasswordAsync(user).Returns(IdentityResult.Success);
         userManager.SetUserNameAsync(user, Arg.Any<string>()).Returns(IdentityResult.Success);
-        userManager.SetEmailAsync(user, Arg.Any<string>()).Returns(IdentityResult.Success);
         userManager.SetLockoutEnabledAsync(user, true).Returns(IdentityResult.Success);
         userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue).Returns(IdentityResult.Success);
-        userManager.UpdateAsync(user).Returns(IdentityResult.Success);
+        userManager.UpdateSecurityStampAsync(user).Returns(IdentityResult.Success);
         var clock = Substitute.For<TimeProvider>();
         var now = new DateTimeOffset(2025, 1, 1, 23, 30, 0, TimeSpan.Zero);
         clock.GetUtcNow().Returns(now);
-        var logger = Substitute.For<ILogger<UsersService>>();
-        logger.IsEnabled(LogLevel.Debug).Returns(debug);
-        sut = new UsersService(context, userManager, authContext, files, notifications, campaigns, logger, clock);
+        sut = new UsersService(context, userManager, authContext, files, notifications, campaigns,
+            Substitute.For<ILogger<UsersService>>(), clock);
+        var claims = new MockQuery<AppUserClaim>();
+        var logins = new MockQuery<IdentityUserLogin<long>>();
+        var tokens = new MockQuery<IdentityUserToken<long>>();
+        context.UserClaims.Returns(claims.Rows);
+        context.UserLogins.Returns(logins.Rows);
+        context.UserTokens.Returns(tokens.Rows);
         var profileLinks = new MockQuery<UserProfileLink>();
         var notificationRows = new MockQuery<Notification>();
         var recapRows = new MockQuery<UserRecap>();
@@ -632,21 +649,6 @@ public sealed class UsersServiceTests
             _ = setup.Transaction.CommitAsync(CancellationToken.None);
         });
         files.Received(picture ? 1 : 0).CleanUpBlob(file.BlobKey, file.Id);
-        var logs = logger.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log)).ToArray();
-        if (debug)
-        {
-            Assert.Collection(logs,
-                call => Assert.Equal("Deleting user {UserId}", Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(call.GetArguments()[2]).ToDictionary()["{OriginalFormat}"]),
-                call => Assert.Equal("Deleted user {UserId}", Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(call.GetArguments()[2]).ToDictionary()["{OriginalFormat}"]));
-            Assert.All(logs, call =>
-            {
-                var arguments = call.GetArguments();
-                Assert.Equal(LogLevel.Debug, arguments[0]);
-                Assert.Equal(user.Id, Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(arguments[2]).ToDictionary()["UserId"]);
-            });
-        }
-        else
-            Assert.Empty(logs);
     }
 
     private (User Actor, MockQuery<User> Users, MockQuery<UserBan> Bans, IDbContextTransaction Transaction) ConfigureAccount()
@@ -883,39 +885,42 @@ public sealed class UsersServiceTests
     [InlineData("roles")]
     [InlineData("password")]
     [InlineData("username")]
-    [InlineData("email")]
     [InlineData("lockout-enabled")]
     [InlineData("lockout-end")]
-    [InlineData("update")]
+    [InlineData("stamp")]
     [InlineData("concurrency")]
+    [InlineData("collision")]
     public async Task DeleteAsync_OnIdentityFailure_StopsBeforeCleanupOrCommit(string operation)
     {
         // Arrange
         var user = new User { Id = 12L };
-        authContext.UserId.Returns(11L);
+        ConfigureDeletionActor();
         userManager.FindByIdAsync(user.Id.ToString(CultureInfo.InvariantCulture)).Returns(user);
-        userManager.GetRolesAsync(user).Returns(operation == "email" ? new List<string>() : [AppRoles.User]);
+        userManager.GetRolesAsync(user).Returns([AppRoles.User]);
         userManager.RemoveFromRolesAsync(user, Arg.Any<IEnumerable<string>>()).Returns(IdentityResult.Success);
         userManager.RemovePasswordAsync(user).Returns(IdentityResult.Success);
         userManager.SetUserNameAsync(user, Arg.Any<string>()).Returns(IdentityResult.Success);
-        userManager.SetEmailAsync(user, Arg.Any<string>()).Returns(IdentityResult.Success);
         userManager.SetLockoutEnabledAsync(user, true).Returns(IdentityResult.Success);
         userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue).Returns(IdentityResult.Success);
-        userManager.UpdateAsync(user).Returns(IdentityResult.Success);
+        userManager.UpdateSecurityStampAsync(user).Returns(IdentityResult.Success);
         var failure = IdentityResult.Failed(new IdentityError
         {
-            Code = operation == "concurrency" ? nameof(IdentityErrorDescriber.ConcurrencyFailure) : "Rejected",
-            Description = "rejected",
+            Code = operation switch
+            {
+                "concurrency" => nameof(IdentityErrorDescriber.ConcurrencyFailure),
+                "collision" => nameof(IdentityErrorDescriber.DuplicateUserName),
+                _ => "Rejected"
+            },
+            Description = "private identity detail",
         });
         switch (operation)
         {
             case "roles": userManager.RemoveFromRolesAsync(user, Arg.Any<IEnumerable<string>>()).Returns(failure); break;
             case "password": userManager.RemovePasswordAsync(user).Returns(failure); break;
-            case "username": userManager.SetUserNameAsync(user, Arg.Any<string>()).Returns(failure); break;
-            case "email": userManager.SetEmailAsync(user, Arg.Any<string>()).Returns(failure); break;
+            case "username" or "collision": userManager.SetUserNameAsync(user, Arg.Any<string>()).Returns(failure); break;
             case "lockout-enabled": userManager.SetLockoutEnabledAsync(user, true).Returns(failure); break;
             case "lockout-end": userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue).Returns(failure); break;
-            default: userManager.UpdateAsync(user).Returns(failure); break;
+            default: userManager.UpdateSecurityStampAsync(user).Returns(failure); break;
         }
         var transaction = Substitute.For<IDbContextTransaction>();
         var database = Substitute.For<DatabaseFacade>(context);
@@ -926,10 +931,20 @@ public sealed class UsersServiceTests
         var error = await Record.ExceptionAsync(() => sut.DeleteAsync(user.Id));
 
         // Assert
-        Assert.IsType(operation == "concurrency" ? typeof(ConflictException) : typeof(BusinessValidationException), error);
-        Assert.Equal(operation == "concurrency" ? StringConstants.AccountChangedConcurrently : "rejected", error.Message);
+        Assert.IsType(operation is "concurrency" or "collision" ? typeof(ConflictException) : typeof(InvalidOperationException), error);
+        Assert.DoesNotContain("private identity detail", error.Message, StringComparison.Ordinal);
         await context.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
         await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
         await transaction.Received(1).DisposeAsync();
+    }
+
+    private void ConfigureDeletionActor(bool admin = true)
+    {
+        var actor = new User { Id = 11L };
+        authContext.UserId.Returns(actor.Id);
+        userManager.FindByIdAsync("11").Returns(actor);
+        userManager.IsInRoleAsync(actor, AppRoles.Admin).Returns(admin);
+        var bans = new MockQuery<UserBan>();
+        context.Set<UserBan>().Returns(bans.Rows);
     }
 }

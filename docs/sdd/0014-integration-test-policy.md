@@ -155,7 +155,7 @@ Shared account-write checks also include:
 - Use barriers for refresh/refresh, refresh/logout, refresh/replay, refresh/ban, login/deletion, reset/restriction, and role/moderation races.
 - Inject failures in registration, default membership, credentials, password changes, role audit, deletion, and moderation. Check no partial result commits.
 - Check bounded retries and safe terminal conflicts. Check that failed-password counters and lockout persist when the public operation fails authentication.
-- Check all-role self-deletion and last-working-Admin coordination across accounts. Check that concurrent moderation leaves at most one active ban.
+- Check that concurrent moderation leaves at most one active ban. [SDD 0007](0007-user-deletion.md#shared-account-write-coordination) defines the narrower account deletion scope.
 - Observe existing real Identity cookie and two-factor outcomes without adding features or treating those observations as new requirements.
 
 ### Role administration
@@ -224,18 +224,8 @@ Source: [SDD 0006](0006-user-discovery.md#requirements-coverage-and-verification
 
 ### Account deletion
 
-Source: [SDD 0007](0007-user-deletion.md#requirements-coverage-and-verification).
-
-| PRD criterion | Design section | Target check |
-|---|---|---|
-| US-0006-AC-01–02 | Deletion endpoint; deletion flow. | Exercise the caller and target role matrix. Reject Admin targets, forged identities, and target substitution. Check authenticated self-deletion for every role. |
-| US-0006-AC-03–04 | Deletion inventory and invariants; failures and transaction limits. | Check missing and repeated deletion. Seed personal fields and references. Verify the original ID and retained foreign keys stay unchanged. Check the `deleted-user-` prefix, eight random lowercase letters or digits, and normalized uniqueness. Verify removal of other account PII, normalized copies, and external logins. |
-| US-0006-AC-05 | Deletion inventory and invariants; deletion flow. | Check removal of usable passwords, roles, claims, logins, Identity tokens, authenticator and recovery data, and historical refresh credentials. |
-| US-0006-AC-06 | Refresh tokens and access limits. | Check HTTP login, refresh, and bearer rejection after commit. Race issuance and distinguish requests that were already running. |
-| US-0006-AC-07–08 | Attribution across retained histories. | Check stored resource and participant keys, counts, content, and access. Compare participant IDs before and after deletion. Verify replacement usernames where applicable and no former profile details. Reviews must return the original `authorId` without a username. |
-| US-0006-AC-09–10 | Last working Admin coordination; shared account-write coordination. | Race Admin self-deletions and other eligibility changes. Cover unusable or locked Admins. Check bounded retries, safe 409, and valid serial outcomes. |
-| US-0006-AC-11 | Deletion flow; deletion inventory and invariants. | Inject failures during Identity updates, personal data cleanup, and credential changes. Force a normalized username collision, then verify a fresh suffix. Force three collisions and verify 409 with full rollback. Check null email fields and false email confirmation after success. |
-| US-0006-AC-12 | Deletion flow; refresh tokens and access limits. | Check that ban, lift, reset, or expiry cannot restore a deleted account. Check unchanged state after denial. |
+Use the scenario mapping in [SDD 0007](0007-user-deletion.md#requirements-coverage-and-verification).
+Account deletion tests use real HTTP and PostgreSQL. Task #41 does not require Admin deletion, cross-request ordering, automatic retries, or a data migration.
 
 ### Moderation
 
@@ -290,7 +280,7 @@ Source: [SDD 0010](0010-api-infrastructure.md#requirements-coverage-and-verifica
 ## Open questions and risks
 
 - Cross-request account-write coordination and atomic reset remain product gaps. The logout and replay tests cover sequential cutoff.
-- Role audit, directory privacy, self-deletion, removal of account PII other than the retained ID, and independent moderation restrictions remain incomplete.
+- Role audit and independent moderation restrictions still need coverage. See [SDD 0007](0007-user-deletion.md#requirements-coverage-and-verification) for account deletion coverage.
 - Barriers, database failure injection, real expiry, migrations, and host restart have tests. They do not establish the missing product guarantees.
 - Exact `BannedUntil == now` validation at the private ban-write clock instant is unverified. Query-time equality and neighboring expiry cases have tests.
 - Abrupt process termination, live HTTPS, trusted proxy configuration, and delivery through Brevo remain separate from the automated checks.
