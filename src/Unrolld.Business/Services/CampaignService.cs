@@ -961,7 +961,8 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                     new NotificationContext { ActorUserId = actorId, CampaignId = id, SessionId = sessionId }, ct);
             }
 
-            var result = await sessions.AsNoTracking().AsSingleQuery().Select(SessionProjection(today)).SingleOrDefaultAsync(ct)
+            var result = await sessions.AsNoTracking().AsSingleQuery().Select(context.SessionProjection(today))
+                .SingleOrDefaultAsync(ct)
                 ?? throw new NotFoundException(StringConstants.CampaignSessionNotFound);
             await transaction.CommitAsync(ct);
             return result.ToResponse();
@@ -1163,7 +1164,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 throw new ConflictException(StringConstants.CampaignSessionCancellationRequiresDatedRecurring);
 
             var sessions = SessionsForCampaign(id).Where(item => item.Id == sessionId);
-            if (isCancelled && await sessions.Select(SessionProjection(today))
+            if (isCancelled && await sessions.Select(context.SessionProjection(today))
                 .AnyAsync(row => row.Status == CampaignSessionStatus.Cancelled, ct))
                 throw new ConflictException(StringConstants.CampaignSessionAlreadyCancelled);
             if (!isCancelled && !session.IsNotHeld)
@@ -1174,7 +1175,8 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             session.IsNotHeld = isCancelled;
             await context.SaveChangesAsync(ct);
 
-            var result = await sessions.AsNoTracking().AsSingleQuery().Select(SessionProjection(today)).SingleOrDefaultAsync(ct)
+            var result = await sessions.AsNoTracking().AsSingleQuery().Select(context.SessionProjection(today))
+                .SingleOrDefaultAsync(ct)
                 ?? throw new NotFoundException(StringConstants.CampaignSessionNotFound);
             await transaction.CommitAsync(ct);
             return result.ToResponse();
@@ -1311,7 +1313,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     {
         RequestValidationHelper.Validate(request);
         var today = InstanceCalendarHelper.GetDate(timeProvider.GetUtcNow(), instanceZone);
-        var sessions = SessionsForCampaign(id).AsNoTracking().AsSingleQuery().Select(SessionProjection(today));
+        var sessions = SessionsForCampaign(id).AsNoTracking().AsSingleQuery().Select(context.SessionProjection(today));
         if (request.Status is { } status)
             sessions = sessions.Where(row => row.Status == status);
 
@@ -1332,7 +1334,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             .Select(participant => participant.CampaignId);
         var statistics = await context.CampaignSessions.AsNoTracking()
             .Where(session => campaignIds.Contains(session.CampaignId))
-            .Select(SessionProjection(today))
+            .Select(context.SessionProjection(today))
             .Where(row => row.Status == CampaignSessionStatus.Held && row.CoveredUserIds.Contains(userId))
             .GroupBy(_ => 1)
             .Select(group => new UserProfileStatisticsResponse
@@ -1344,43 +1346,6 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             }).SingleOrDefaultAsync(ct);
         return statistics ?? new UserProfileStatisticsResponse();
     }
-
-    private Expression<Func<CampaignSession, CampaignSessionRow>> SessionProjection(DateOnly today) => session =>
-        new CampaignSessionRow
-        {
-            Session = session,
-            CoveredUserIds = context.CampaignParticipants.Where(participant => participant.CampaignId == session.CampaignId
-                && participant.Periods.Any(period => period.StartedOn <= session.Date
-                    && (period.EndedOn == null || period.EndedOn >= session.Date))
-                && !session.Absences.Any(absence => absence.ParticipantId == participant.Id))
-                .OrderBy(participant => participant.UserId).Select(participant => participant.UserId).ToArray(),
-            AbsentUserIds = session.Absences.OrderBy(absence => absence.Participant.UserId)
-                .Select(absence => absence.Participant.UserId).ToArray(),
-            MasterUserId = context.CampaignMasterAssignments
-                .Where(assignment => assignment.CampaignId == session.CampaignId
-                    && assignment.StartedOn <= session.Date
-                    && (assignment.EndedOn == null || assignment.EndedOn >= session.Date)
-                    && !context.CampaignMasterAssignments.Any(next => next.CampaignId == session.CampaignId
-                        && next.PreviousAssignmentId == assignment.Id && next.StartedOn <= session.Date))
-                .Select(assignment => (long?)assignment.UserId).SingleOrDefault(),
-            Status = session.IsNotHeld
-                ? CampaignSessionStatus.Cancelled
-                : session.Date == null || session.Date >= today
-                    ? CampaignSessionStatus.Planned
-                    : (context.CampaignLifecycleChanges.Any(change => change.CampaignId == session.CampaignId
-                        && change.EffectiveOn == session.Date
-                        && (change.Kind == CampaignLifecycleChangeKind.Resumed
-                            || change.Kind == CampaignLifecycleChangeKind.Reactivated))
-                        || 1 + context.CampaignLifecycleChanges.Count(change => change.CampaignId == session.CampaignId
-                            && change.EffectiveOn < session.Date && (change.Kind == CampaignLifecycleChangeKind.Resumed
-                                || change.Kind == CampaignLifecycleChangeKind.Reactivated))
-                        > context.CampaignLifecycleChanges.Count(change => change.CampaignId == session.CampaignId
-                            && change.EffectiveOn < session.Date && change.Kind == CampaignLifecycleChangeKind.Paused)
-                        + context.CampaignCompletions.Count(completion => completion.CampaignId == session.CampaignId
-                            && completion.CompletedOn < session.Date && completion.PreviousStatus == CampaignStatus.Ongoing))
-                        ? CampaignSessionStatus.Held
-                        : CampaignSessionStatus.Cancelled,
-        };
 
     private IQueryable<CampaignSession> SessionsForCampaign(long id) => context.CampaignSessions
         .Where(session => session.CampaignId == id);
