@@ -60,6 +60,11 @@ pkgs.testers.runNixOSTest {
         services.unrolld = {
           enable = true;
           jwtKeyFile = "/run/unrolld-secrets/jwt";
+          email.brevo = {
+            enable = true;
+            usernameFile = "/run/unrolld-secrets/brevo-user";
+            passwordFile = "/run/unrolld-secrets/brevo-password";
+          };
           database = {
             createLocally = false;
             connectionStringFile = "/run/unrolld-secrets/postgresql";
@@ -148,6 +153,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("external database and required connection file"):
         external.succeed("umask 077; install -d /run/unrolld-secrets; head -c 64 /dev/urandom | base64 -w 0 > /run/unrolld-secrets/jwt")
+        external.succeed("umask 077; printf 'test-user\\r\\n' > /run/unrolld-secrets/brevo-user; printf 'test-password \\r\\n' > /run/unrolld-secrets/brevo-password")
         external.fail("systemctl cat postgresql.service")
         external.fail("systemctl cat unrolld-jwt-key.service")
         external.execute("systemctl start unrolld.service")
@@ -167,6 +173,11 @@ pkgs.testers.runNixOSTest {
             external.copy_from_host(str(connection), "/run/unrolld-secrets/postgresql")
         external.succeed("systemctl start unrolld.service")
         check_response(external, 5000)
+        for key, name in [("UsernameFile", "username"), ("PasswordFile", "password")]:
+            external.succeed(
+                f"grep -zxq 'Email__Brevo__{key}=/run/credentials/unrolld.service/ignore.brevo-{name}' "
+                "/proc/$(systemctl show -p MainPID --value unrolld)/environ"
+            )
         authenticate(external, 5000, "register", dict(login, email="vm-check@example.invalid"))
   '';
 }

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Unrolld.Business.Configuration;
 using Unrolld.Business.Helpers;
 using Unrolld.Business.Interfaces;
@@ -27,7 +28,22 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IUsersService, UsersService>();
         services.AddScoped<INotificationsService, NotificationsService>();
         services.AddScoped<IFeedService, FeedService>();
-        services.AddScoped<IPasswordResetTokenSender, ConsolePasswordResetTokenSender>();
+        services.AddOptions<BrevoEmailSettings>()
+            .Configure(options =>
+            {
+                var section = configuration.GetSection(BrevoEmailSettings.SectionName);
+                options.Enabled = section.GetValue<bool>(nameof(BrevoEmailSettings.Enabled));
+                if (options.Enabled)
+                    section.Bind(options);
+            })
+            .PostConfigure<IFileSystem>((options, fileSystem) => options.Resolve(fileSystem))
+            .ValidateOnStart();
+        services.AddScoped<IQueuedEmailService, QueuedEmailService>();
+        services.AddScoped<IBrevoEmailService, BrevoEmailService>();
+        services.AddScoped<IPasswordResetTokenSender>(provider =>
+            provider.GetRequiredService<IOptionsMonitor<BrevoEmailSettings>>().CurrentValue.Enabled
+                ? ActivatorUtilities.CreateInstance<EmailPasswordResetTokenService>(provider)
+                : ActivatorUtilities.CreateInstance<ConsolePasswordResetTokenSender>(provider));
         return services;
     }
 }

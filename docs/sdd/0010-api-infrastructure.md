@@ -16,7 +16,7 @@ Target contracts below do not claim that the current application implements them
 
 The target uses one API instance, PostgreSQL, EF Core, Identity, and JWT.
 It uses account-wide security stamps, not separate logical-session records, `sid`, or an external session cache.
-SMTP refinement remains deferred under TECH-12. No reset-page UI forms part of this API work.
+The [account access SDD](0002-account-access.md#v01-recovery-delivery) owns v0.1 recovery email. No reset-page UI forms part of this API work.
 
 ## Decisions and alternatives
 
@@ -141,10 +141,11 @@ The formatter keeps application and framework categories. It masks fields in the
 The formatter does not scan raw URLs, request or response bodies, header text, or exception text for secrets.
 The request middleware still logs raw paths and queries at `Information`. At `Debug`, it can also log selected headers and bodies.
 The middleware still buffers responses. The formatter does not change HTTP request processing.
-The console recovery notifier writes structured `Email` and `Token` fields. The Production formatter masks them. The notifier does not deliver email.
+The [disabled-email fallback](0002-account-access.md#configuration-and-logs) exempts only its named event's `Token` field from masking.
+The formatter still masks its `Email` field and structured scopes. Recovery email mode does not use the fallback.
 
 [IMP-16](https://todo.laufin.xyz/tasks/270) is closed as superseded. The former metadata-only HTTP logging design no longer applies.
-DEC-04 and [account access](0002-account-access.md) still require password and recovery credential secrecy. Formatter coverage does not prove that requirement.
+DEC-04 and [account access](0002-account-access.md) require password and recovery credential secrecy except for that fallback. Formatter coverage does not prove secrecy.
 The formatter does not protect proxy, analytics, or other output paths. Development and Staging do not use it.
 A role-change audit remains separate from HTTP logging under [role administration](0003-role-administration.md).
 Deletion privacy still applies to retained audit attribution. This design sets no log or backup retention period.
@@ -179,7 +180,7 @@ The unreleased seed baseline needs no existing-database conversion. Initialized 
 
 Before release, verify single-instance operation, HTTPS, trusted proxy handling, protected JWT keys, and DataProtection key persistence.
 These are planned checks. This documentation change performs no production inspection, password change, migration, or deployment.
-SMTP release work remains blocked on TECH-12 refinement.
+Verify recovery email with isolated test resources before release. Live Brevo setup requires separate authorization.
 
 ## Requirements coverage and verification
 
@@ -202,7 +203,6 @@ The previous audit recorded an OpenAPI dependency update. It was not a fresh dep
 
 ## Open questions and risks
 
-- TECH-12 still defers SMTP transport and client token-handoff details. No URL-fragment handoff is approved.
 - REVIEW-01 has not approved this exact document revision.
 - Raw HTTP data and exception text can still contain credentials. The Production formatter covers only named structured fields.
 - Existing error paths, proxy handling, and key persistence do not establish the target HTTP or deployment guarantees.
@@ -218,4 +218,4 @@ The previous audit recorded an OpenAPI dependency update. It was not a fresh dep
 4. Validate credential options at startup without restoring the removed count setting.
 5. Configure trusted proxy handling, HTTPS, protected signing material, and persistent DataProtection keys.
 6. Preserve startup migrations, role-only seeds, and initial Admin registration before public access.
-7. Refine TECH-12 before implementing its remaining SMTP and token-handoff details.
+7. Verify the recovery log fallback and unchanged Production masking under task #32.

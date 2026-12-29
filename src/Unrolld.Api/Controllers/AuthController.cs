@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Unrolld.Api.Attributes;
 using Unrolld.Api.Constants;
 using Unrolld.Business.Interfaces;
 using Unrolld.Business.Models.Auth;
@@ -39,14 +40,15 @@ public class AuthController(IAuthService authService) : ControllerBase
 
     [AllowAnonymous]
     [HttpPost("forgot-password")]
-    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request, CancellationToken ct = default)
     {
-        await authService.ForgotPasswordAsync(request);
+        await authService.ForgotPasswordAsync(request, ct);
         return Ok();
     }
 
     [AllowAnonymous]
     [HttpPost("reset-password")]
+    [SkipBodyLogging]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
     {
         await authService.ResetPasswordAsync(request);

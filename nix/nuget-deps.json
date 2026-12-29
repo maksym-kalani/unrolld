@@ -5,6 +5,11 @@
     "hash": "sha256-EXvojddPu+9JKgOG9NSQgUTfWq1RpOYw7adxDPKDJ6o="
   },
   {
+    "pname": "MailKit",
+    "version": "5.2.1",
+    "hash": "sha256-WumW6jgS7zAuEaNkTJ1mYiqWB694JEhalfe9HwKoLIc="
+  },
+  {
     "pname": "Microsoft.AspNetCore.Authentication.JwtBearer",
     "version": "10.0.6",
     "hash": "sha256-e62RIibg5uKrjli5dBDeOYlLC0XashVY2Us2SBOr+sc="
@@ -303,6 +308,11 @@
     "pname": "Microsoft.VisualStudio.SolutionPersistence",
     "version": "1.0.52",
     "hash": "sha256-KZGPtOXe6Hv8RrkcsgoLKTRyaCScIpQEa2NhNB3iOXw="
+  },
+  {
+    "pname": "MimeKit.Core",
+    "version": "5.2.1",
+    "hash": "sha256-9JB5uTJghI0wBoF4HLiwQ6Ke4hXKS7p1+guLyHaY6GY="
   },
   {
     "pname": "Mono.TextTemplating",

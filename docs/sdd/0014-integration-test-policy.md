@@ -133,7 +133,7 @@ Source: [SDD 0002](0002-account-access.md#requirements-coverage-and-verification
 | US-0001-AC-06 | Settings and validation; renewal and revocation. | Issue more than five credentials. Check that no count rejection, eviction, or replacement cap applies. |
 | US-0001-AC-07 | Requests and responses; renewal and revocation. | Send authenticated logout without a body. Check old bearer and refresh credentials fail for that account only. |
 | US-0001-AC-08 | Password change and recovery. | Check current-password proof and atomic password, stamp, and refresh changes. Check that the caller must sign in again. |
-| US-0001-AC-09 | Password change and recovery. | Check eligible notification and indistinguishable outcomes for absent, banned, and deleted accounts. Defer adapter cases until TECH-12. |
+| US-0001-AC-09 | v0.1 recovery delivery. | Check that the HTTP request saves a queue row without calling SMTP. Repeat and overlap requests to verify one unchanged row per account before expiry. Check that the job removes expired emails without SMTP and a repeat request can replace an expired email before cleanup. Check uniform responses for absent, banned, deleted, and eligible accounts. |
 | US-0001-AC-10 | Password change and recovery. | Check real reset tokens, invalid, expired, and reused tokens, password validation, and termination of all prior credentials. |
 | US-0001-AC-11 | Settings and validation; requests and responses. | Check anonymous logout and password-change rejection. Check five real failures cause a 15-minute lockout. Check HTTP throttling. |
 | US-0001-AC-12 | Settings and validation. | Check 7/8/128/129-character password boundaries, each strength category, and absence of truncation. |
@@ -142,11 +142,12 @@ Source: [SDD 0002](0002-account-access.md#requirements-coverage-and-verification
 | US-0001-AC-15 | Password change and recovery. | Check that an eligible reset clears the failed-password counter and lockout but preserves independent restrictions. |
 | US-0001-AC-16 | Password change and recovery; registration and login. | Check no confirmation prerequisite, one-hour expiry, and single use with persistent DataProtection keys. |
 | US-0001-AC-17 | Account concurrency and atomic writes; JWT validation. | Race login and refresh against logout, replay, password change, and reset. Also race against ban, lift, deletion, role changes, and failed-password writes. Check access cutoff. |
-| US-0001-AC-18 | Error responses and secret protection. | Check HTTP errors and captured logs at all levels, including proxy, adapter, and exception failure paths. |
+| US-0001-AC-18 | Error responses and secret protection. | Check captured logs and HTTP responses for recovery and SMTP secrets. Test the disabled-mode exception separately. |
 | US-0001-AC-19 | Account concurrency and atomic writes; renewal and revocation. | Inject default-role, credential, password, commit, and cleanup failures. Check rollback or preservation of a committed rotation response. |
-| US-0001-AC-20 | Password change and recovery; error responses and secret protection. | After TECH-12, simulate SMTP failures without real email. Compare public results across existence and eligibility states. |
+| US-0001-AC-20 | v0.1 recovery delivery. | Use the existing job clock and a controlled transport. Check that success removes a row and failure or cancellation leaves it pending. Check deletion removes only the account's rows. |
 | US-0001-AC-21 | Renewal and revocation. | Replay just before, at, and after original expiry. Check retained rows, cleanup, and preservation of later credentials after expired replay. |
 | US-0001-AC-22–23 | Registration and login; account concurrency and atomic writes. | Check role-only seeds, sequential initial registration, and a concurrent initial Admin winner with a 409 loser and no partial writes. Check that a separate resubmission creates a User. Keep failed-registration rollback, deleted or disabled ordinary accounts without an Admin, and restart checks. Source: explicit user bootstrap and single-attempt registration decisions, 2026-12-29. |
+| US-0001-AC-24 | v0.1 recovery delivery. | In Production test mode, verify a usable code for an eligible account without an SMTP attempt. Check that disabled credentials are not read. |
 
 Shared account-write checks also include:
 
@@ -282,7 +283,7 @@ Source: [SDD 0010](0010-api-infrastructure.md#requirements-coverage-and-verifica
 - Check empty-database API startup and completed migrations through the shared smoke test. Check unchanged seeds across restart in `Auth`.
 - Use the shared migrated template for current-schema feature checks. Do not maintain historical migration frontiers.
 - Register the intended initial Admin before public access; no seeded password-change step applies.
-- Wait for TECH-12 and separate test authorization. Then check the SMTP adapter with a controlled transport or isolated test SMTP endpoint.
+- Check Brevo startup inputs and recovery delivery with disposable data and a controlled transport or local SMTP endpoint. Do not send real email.
 - Distinguish source configuration from actual runtime enforcement. Report blocked cases, source observations, results, and unverified deployment requirements separately.
 
 ## Open questions and risks
@@ -291,7 +292,7 @@ Source: [SDD 0010](0010-api-infrastructure.md#requirements-coverage-and-verifica
 - Role audit, directory privacy, self-deletion, removal of account PII other than the retained ID, and independent moderation restrictions remain incomplete.
 - Barriers, database failure injection, real expiry, migrations, and host restart have tests. They do not establish the missing product guarantees.
 - Exact `BannedUntil == now` validation at the private ban-write clock instant is unverified. Query-time equality and neighboring expiry cases have tests.
-- Abrupt process termination, live HTTPS, trusted proxy configuration, and SMTP delivery are unverified. SMTP design depends on TECH-12.
+- Abrupt process termination, live HTTPS, trusted proxy configuration, and delivery through Brevo remain separate from the automated checks.
 
 ## Implementation sequence
 

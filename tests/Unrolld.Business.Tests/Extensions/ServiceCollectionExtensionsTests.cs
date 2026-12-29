@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -8,6 +9,7 @@ using Unrolld.Business.Extensions;
 using Unrolld.Business.Helpers;
 using Unrolld.Business.Interfaces;
 using Unrolld.Business.Services;
+using Unrolld.Data;
 
 namespace Unrolld.Business.Tests.Extensions;
 
@@ -20,6 +22,9 @@ public sealed class ServiceCollectionExtensionsTests
     {
         // Arrange
         var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped<AppDbContext>(_ => MockDbContext.Create());
+        services.AddSingleton(Substitute.For<IDataProtectionProvider>());
         var clock = Substitute.For<TimeProvider>();
         var fileSystem = Substitute.For<IFileSystem>();
         if (overrides)
@@ -27,12 +32,27 @@ public sealed class ServiceCollectionExtensionsTests
             services.AddSingleton(clock);
             services.AddSingleton(fileSystem);
         }
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        var values = new Dictionary<string, string?>
         {
             ["Jwt:Issuer"] = "issuer",
             ["Jwt:AccessTokenExpirationMinutes"] = "3",
             ["FileStorage:RootPath"] = "/configured/uploads",
-        }).Build();
+        };
+        if (overrides)
+        {
+            values["Email:Brevo:Enabled"] = "true";
+            values["Email:Brevo:Username"] = "test-user";
+            values["Email:Brevo:Password"] = "test-password";
+            values["Email:Brevo:Sender"] = "recovery@example.test";
+            values["Email:Brevo:Host"] = "relay.example.test";
+            values["Email:Brevo:Port"] = "2525";
+        }
+        else
+        {
+            values["Email:Brevo:Enabled"] = "false";
+            values["Email:Brevo:Port"] = "";
+        }
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 
         // Act
         var result = services.AddBusiness(configuration, "Asia/Tokyo");
@@ -62,7 +82,8 @@ public sealed class ServiceCollectionExtensionsTests
             [typeof(IBansService)] = typeof(BansService),
             [typeof(IUsersService)] = typeof(UsersService),
             [typeof(INotificationsService)] = typeof(NotificationsService),
-            [typeof(IPasswordResetTokenSender)] = typeof(ConsolePasswordResetTokenSender),
+            [typeof(IBrevoEmailService)] = typeof(BrevoEmailService),
+            [typeof(IQueuedEmailService)] = typeof(QueuedEmailService),
         };
         foreach (var (contract, implementation) in contracts)
         {
@@ -70,5 +91,12 @@ public sealed class ServiceCollectionExtensionsTests
             Assert.Equal(implementation, descriptor.ImplementationType);
             Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
         }
+        using var scope = provider.CreateScope();
+        Assert.IsType(overrides ? typeof(EmailPasswordResetTokenService) : typeof(ConsolePasswordResetTokenSender),
+            scope.ServiceProvider.GetRequiredService<IPasswordResetTokenSender>());
+        var brevo = provider.GetRequiredService<IOptionsMonitor<BrevoEmailSettings>>().CurrentValue;
+        Assert.Equal(overrides ? "recovery@example.test" : "no-reply@unrolld.app", brevo.Sender);
+        Assert.Equal(overrides ? "relay.example.test" : "smtp-relay.brevo.com", brevo.Host);
+        Assert.Equal(overrides ? 2525 : 587, brevo.Port);
     }
 }

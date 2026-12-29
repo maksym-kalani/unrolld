@@ -94,7 +94,7 @@ If the server uses a private certificate authority, add `Root Certificate=<path>
 ## Module options
 
 All names below are relative to `services.unrolld`. Additional public ASP.NET Core settings can go in `settings`.
-Do not put any credentials in `settings`. Unrolld does not expose SMTP or Development tools in this service.
+Do not put any credentials in `settings`. Unrolld does not expose Development tools in this service.
 
 | Option | Type | Default | Purpose and conditions |
 |---|---|---|---|
@@ -119,6 +119,44 @@ Do not put any credentials in `settings`. Unrolld does not expose SMTP or Develo
 | `settings.Logging.Console.FormatterOptions.TimestampFormat` | Null or string | `null` | Set the timestamp format. A null value omits timestamps. |
 | `settings.Logging.Console.FormatterOptions.UseUtcTimestamp` | Boolean | `false` | Use UTC if timestamps are enabled. |
 | `settings.ForwardedHeaders.KnownProxies` | List of IP address strings | `[]` | Enable forwarded client addresses and schemes from the listed proxies only. |
+
+## Password recovery email
+
+Brevo email is disabled by default. When disabled, the service logs usable recovery codes at `Warning`, including in Production. Restrict access to these logs.
+When enabled, failed sends stay pending. They do not cause the service to log recovery codes.
+
+For NixOS, set these options under `services.unrolld`:
+
+```nix
+email.brevo = {
+  enable = true;
+  sender = "no-reply@unrolld.app";
+  host = "smtp-relay.brevo.com";
+  port = 587;
+  usernameFile = "/run/secrets/brevo-username";
+  passwordFile = "/run/secrets/brevo-password";
+};
+```
+
+Use absolute runtime file paths, such as decrypted sops-nix secret paths. Do not put the values in `settings`, Git, or the Nix store.
+Systemd makes the files available to the service only when Brevo is enabled. You can omit `sender`, `host`, and `port` to use the defaults shown above.
+
+For API deployments outside the NixOS module, use these environment inputs:
+
+| Input | Purpose |
+|---|---|
+| `Email__Brevo__Enabled` | Set `true` to enable email. Set `false` or leave it unset to use the log fallback. |
+| `Email__Brevo__Sender` | Sender email address. Default: `no-reply@unrolld.app`. |
+| `Email__Brevo__Host` | SMTP relay host. Default: `smtp-relay.brevo.com`. |
+| `Email__Brevo__Port` | SMTP relay port. Default: `587`. |
+| `Email__Brevo__Username` | Supply the Brevo SMTP username directly. |
+| `Email__Brevo__UsernameFile` | Supply the runtime file path for the username. |
+| `Email__Brevo__Password` | Supply the Brevo SMTP password directly. |
+| `Email__Brevo__PasswordFile` | Supply the runtime file path for the password. |
+
+For each credential, use its value or its file, not both. You can use a file for one and a value for the other.
+Enabled mode rejects missing, blank, or unreadable credentials at startup. Disabled mode ignores all other Brevo inputs.
+The API removes trailing LF or CRLF from credential files. It does not trim credentials supplied directly.
 
 ## TLS reverse proxy
 

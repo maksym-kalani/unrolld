@@ -1,15 +1,19 @@
 using Microsoft.Extensions.Logging;
 using Unrolld.Business.Interfaces;
+using Unrolld.Data.Entities;
 
 namespace Unrolld.Business.Services;
 
-public class ConsolePasswordResetTokenSender(ILogger<ConsolePasswordResetTokenSender> logger) : IPasswordResetTokenSender
+public sealed class ConsolePasswordResetTokenSender(ILogger<ConsolePasswordResetTokenSender> logger) : IPasswordResetTokenSender
 {
+    public static readonly EventId FallbackEvent = new(193, nameof(FallbackEvent));
+
     /// <inheritdoc />
-    public Task SendPasswordResetTokenAsync(string email, string token)
+    public Task SendPasswordResetTokenAsync(User recipient, string token, DateTime expiresAt,
+        CancellationToken ct = default)
     {
-        if (logger.IsEnabled(LogLevel.Information))
-            logger.LogInformation("Password reset token for {Email}: {Token}", email, token);
+        ct.ThrowIfCancellationRequested();
+        logger.LogWarning(FallbackEvent, "Password reset token for {Email}: {Token}", recipient.Email, token);
         return Task.CompletedTask;
     }
 }

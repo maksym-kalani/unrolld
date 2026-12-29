@@ -1,16 +1,16 @@
+using Unrolld.Data.Entities;
+
 namespace Unrolld.Business.Interfaces;
 
-/// <summary>
-/// Sends password-reset tokens to their destination.
-/// </summary>
+/// <summary>Queues or logs password-reset tokens.</summary>
 public interface IPasswordResetTokenSender
 {
-    /// <summary>
-    /// Sends a password-reset token to the notification destination.
-    /// The current console implementation writes it to the application log.
-    /// </summary>
-    /// <param name="email">The destination email address.</param>
+    /// <summary>Processes a token with the configured notification mode.</summary>
+    /// <param name="recipient">The tracked recipient account.</param>
     /// <param name="token">The password-reset token.</param>
-    /// <returns>A task that completes when the notification is processed.</returns>
-    Task SendPasswordResetTokenAsync(string email, string token);
+    /// <param name="expiresAt">The UTC expiry for queued delivery.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes after request-time processing.</returns>
+    Task SendPasswordResetTokenAsync(User recipient, string token, DateTime expiresAt,
+        CancellationToken ct = default);
 }

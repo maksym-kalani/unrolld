@@ -1,10 +1,13 @@
 # Account access — SDD 0002
 
 - Feature: `account-access`
-- Status: Draft
+- Status: Draft overall. The user approved the v0.1 recovery delivery design.
+- Approved recovery delivery design: Git blob `dc0c39f838664bfe47365e62e6286fc39eced2c1`.
+- Recovery message amendment: Use an HTML template and configurable sender, host, and port, as the user directed.
+- Pending email amendment: Keep an unexpired pending email for the same account. The user approved removal at expiry.
 - PRD: [Account access](../prd/0001-account-access.md)
-- PRD source revision: Draft Git blob `3773c3a2f17dc88ded09d6a0da5e5b05c06fab59`; not an approved revision.
-- Codebase inspected at: `4e76979d3fb6b8e6a7effe6363ae4258407d0809` (baseline), `bcbfe96` (logging).
+- PRD source revision: Git blob `9787ddc7f7ecbbfd2139e955bb575ded53bc25fe` for v0.1 recovery delivery. Other account access requirements remain Draft.
+- Codebase inspected at: `4e76979d3fb6b8e6a7effe6363ae4258407d0809` (baseline), `bcbfe96` (logging), `d7f2bb8964168c535fca9ca98194af55a116791a` (recovery delivery).
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [Role administration](0003-role-administration.md); [User deletion](0007-user-deletion.md); [User moderation](0008-user-moderation.md); [API infrastructure](0010-api-infrastructure.md).
 
 - Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
@@ -20,7 +23,8 @@ It supersedes only the TECH-14 seed-password policy. Other Draft decisions and u
 [Project standards](0001-project-standards.md) remain binding.
 The infrastructure SDD owns shared authentication wiring, Problem Details, safe logging, and deployment prerequisites.
 Deletion and moderation SDDs own their restriction transitions and retained-data rules.
-TECH-12 confirms SMTP direction only. Its deferred refinements prevent final recovery-design approval.
+[Task #32](https://todo.laufin.xyz/tasks/193) replaces the historical TECH-12 reset-link and synchronous-delivery decisions.
+This revision covers only v0.1 recovery delivery. [Task #38](https://todo.laufin.xyz/tasks/264) retains reset completion and password-write corrections.
 
 ## Decisions and alternatives
 
@@ -37,8 +41,9 @@ TECH-12 confirms SMTP direction only. Its deferred refinements prevent final rec
 | Commit related writes atomically. | Default-role or credential failures cannot leave partial registration. Cleanup cannot hide committed rotation success. | TECH-15. |
 | Use one password policy and separate registration conflicts. | Length is 8–128 without truncation. Explicit duplicate-email disclosure remains intentional. | DEC-06; AUTH-05. |
 | Use eligible-account email recovery without separate confirmation. | Reset clears only failed-password lockout. Change and reset terminate all sessions. | AUTH-01–AUTH-04. |
-| Keep synchronous notification through a configurable SMTP adapter. | Sender and trusted external HTTPS page are confirmed. Transport and token handoff remain deferred; no UI is included. | AUTH-06; TECH-12, partially answered. |
-| Use uniform errors and keep account credentials secret. | Public errors omit internal details. Passwords and recovery credentials must not enter logs. | TECH-10 and DEC-04. See [shared logging](0010-api-infrastructure.md#request-logging) for revised TECH-11. |
+| Save recovery email before responding. Send through Brevo SMTP with MailKit in a background job. | A send does not delay the HTTP response. The email contains a code, not a link. | [Task #32](https://todo.laufin.xyz/tasks/193); user-selected MailKit. |
+| Remove pending email during account deletion. | Deletion removes queued recovery credentials without waiting for a send. | User-selected deletion exception; [deletion inventory](0007-user-deletion.md#deletion-inventory-and-invariants). |
+| Use uniform responses and keep credentials secret except for the disabled-email fallback. | The fallback deliberately exposes a usable code to operators. SMTP failures do not select it. | TECH-10, DEC-04, and [task #32](https://todo.laufin.xyz/tasks/193). |
 | Defer provider and full HTTP verification. | These checks remain unexecuted. | [SDD 0014](0014-integration-test-policy.md#account-access). |
 
 ## Components and data
@@ -230,19 +235,50 @@ Ban and deletion remain independent checks even when Identity lockout fields ove
 Reset updates the password and stamp and revokes all active refresh credentials atomically.
 Recheck current account state during retries. Earlier token generation does not authorize a later restricted reset.
 
-Use `IPasswordResetTokenSender` for password reset delivery. The current implementation is `ConsolePasswordResetTokenSender`; its delivery and logging behavior stay unchanged. A configurable SMTP adapter, configured sender, and trusted external HTTPS reset page remain separate work.
-Delivery remains synchronous. A successful request does not prove mailbox receipt.
-Do not trust arbitrary request `Host` values when constructing links.
-Do not leak tokens into infrastructure-recorded URLs or logs.
-No recovery UI is included.
+### v0.1 recovery delivery
 
-TECH-12 remains partially answered and deferred.
-Detailed SMTP transport, sender/origin configuration constraints, token handoff, and privacy-safe delivery-error normalization remain unfinished.
-The proposed URL-fragment handoff is not selected.
-Do not treat that proposal or another token placement as an approved target contract.
-Recovery errors must be generic and privacy-safe for missing, banned, deleted, or invalid-token cases.
-Synchronous delivery failures must not disclose account existence through different public outcomes.
-Final delivery-failure mapping and handoff verification depend on the deferred refinement.
+#### Request and storage
+
+1. Keep the `forgot-password` route, request validation, and normalized Identity lookup. Check deletion and active bans before generating a code. Failed-password lockout alone does not prevent recovery.
+2. Keep `IPasswordResetTokenSender`. Pass the account, token, and UTC expiry to the selected implementation. Calculate expiry from the time immediately before token generation and the configured Identity token lifespan. `ConsolePasswordResetTokenSender` logs the token when disabled. `EmailPasswordResetTokenService` queues it when enabled.
+3. Add a `PendingEmails` table with a generated `long` key, recipient account ID, protected recovery token, UTC expiry, and nullable last-attempt time. Use the existing DataProtection provider with a dedicated purpose. Do not copy the email address into the table.
+4. Use `UserTrackingHelper` to write the account row in the same transaction as the queue insert. Recheck active bans. Keep an unexpired pending email unchanged. At or after expiry, delete the old row and insert the new email in the same transaction. The account-row write prevents duplicate queue inserts and inserts after account deletion commits. Do not rotate the security stamp or add automatic retries.
+5. Return the same empty HTTP 200 for valid requests regardless of account existence, eligibility, or the queue-write result. Pass handled queue-write exceptions to the logger. Do not add credential values or recipient addresses to the log message. No SMTP call runs in the request.
+
+#### Background delivery
+
+- Reuse the scope and schedule pattern of `NotificationCleanupJob` and [SDD 0028](0028-scheduled-jobs.md). Register the recovery job with `AddJobs()` and use `QueuedEmailService` for each run.
+- When Brevo is disabled, exit before resolving the email service or opening a connection.
+- Start after migrations. Run immediately, then wait 15 seconds after each run. Process at most 10 entries per run with a 30-second run limit. Pass cancellation to database and SMTP operations.
+- In one scope per run, select pending rows in least-recently-attempted order, with never-attempted rows first and ID as the tie breaker. Record an attempt before sending so a repeatedly failing row does not hold up later rows.
+- Resolve the current account address. Skip banned accounts until eligible. Account deletion removes that account's rows in the existing deletion transaction. Do not send for a deleted account or an account without an address. Do not hold a database transaction open during SMTP.
+- Use `BrevoEmailService` with MailKit. Require STARTTLS and standard certificate validation for the configured relay. Authenticate with the resolved credentials.
+- Use the configured sender and a fixed subject. Render the escaped Identity token in an embedded, unstyled HTML template. Include the token as a plain-text alternative. Neither format has a link. Styling stays outside this task.
+- Check expiry before SMTP. Delete a row at or after its expiry without sending it, including for banned accounts.
+- Delete the row after MailKit reports SMTP acceptance. A disconnect error after acceptance does not make the send fail.
+- Keep the row on failed, uncertain, or cancelled sending. Retry only before expiry. Pass delivery and job exceptions to the logger. Exception details can include SMTP responses and recipient addresses. Do not add message bodies or credentials to log messages. A failed attempt does not use the console fallback.
+
+#### Configuration and logs
+
+| Input | Rule |
+|---|---|
+| `Email__Brevo__Enabled` | A missing value is `false`. If false, ignore other Brevo inputs. Do not read credential files or connect. |
+| `Email__Brevo__Username` or `Email__Brevo__UsernameFile` | When enabled, use exactly one nonempty username value or a readable runtime file. |
+| `Email__Brevo__Password` or `Email__Brevo__PasswordFile` | When enabled, use exactly one nonempty password value or a readable runtime file. |
+| `Email__Brevo__Sender` | Sender email address. Default: `no-reply@unrolld.app`. |
+| `Email__Brevo__Host` | SMTP relay host. Default: `smtp-relay.brevo.com`. |
+| `Email__Brevo__Port` | SMTP relay port, from 1 to 65535. Default: `587`. |
+
+Use Business options and startup validation. Resolve each credential independently, and allow a direct input for one and a file for the other.
+Reject a conflict, missing or blank content, or an invalid or unreadable file. Report the affected input without its value or raw exception.
+Remove trailing LF or CRLF from file content. Do not trim directly supplied values. Never load files for disabled Brevo.
+Validate the sender, host, and port at startup when Brevo is enabled. Keep the subject and schedule fixed in code.
+The [NixOS options](0026-nixos-deployment.md#recovery-email) use the same defaults and accept credentials only through runtime files.
+
+Keep the Production formatter's default masking. Exempt only the structured `Token` field for the console fallback's category and event ID.
+Keep masking its `Email` field. Keep the existing scope and unrelated-event masking.
+Emit the fallback event at `Warning`. Apply normal log filtering without a category override.
+Reuse `SkipBodyLogging` for the reset endpoint. Do not change other request-body logging in this task.
 
 ### Error responses and secret protection
 
@@ -254,7 +290,7 @@ Apply recovery password-policy validation independently of account lookup, so fi
 Recovery errors must not expose existence, eligibility, tokens, SMTP details, or internal exceptions.
 
 [Shared logging](0010-api-infrastructure.md#request-logging) defines the Production formatter and its limits.
-DEC-04 still requires password and recovery credential secrecy in every environment.
+DEC-04 requires password and recovery credential secrecy except for the deliberate disabled-email fallback.
 This requirement covers application, proxy, notification, exception, and analytics output. Administrative audit stays separate.
 
 ## Migration and rollout
@@ -280,11 +316,16 @@ Update the unreleased seed migration under [SDD 0038](0038-numeric-entity-identi
 Keep its migration identity. Do not delete existing accounts or add a data-delete migration.
 Initialized development databases need recreation to use the changed seed policy. No live database action is authorized.
 Register the intended initial Admin before public access. No separate bootstrap credential or configuration is required.
-TECH-12 refinement blocks final recovery-design approval and recovery release readiness.
+Add the pending-email table in an EF Core migration. Apply it through the existing startup migration path.
+Preserve the token lifetime and persistent DataProtection keys. Do not add a client route, reset link, or live provider setup.
 
 ## Requirements coverage and verification
 
-The target checks for `US-0001-AC-01` through `US-0001-AC-23` are in [SDD 0014](0014-integration-test-policy.md#account-access).
+The target checks for `US-0001-AC-01` through `US-0001-AC-24` are in [SDD 0014](0014-integration-test-policy.md#account-access).
+For v0.1, test the HTTP and PostgreSQL queue with a controlled SMTP transport and the existing job clock.
+Test startup with direct, file, and mixed credentials, and with invalid enabled settings. Test that disabled mode reads no credential files.
+Check that the NixOS module loads the runtime files only when enabled. Verify the Production fallback and unrelated token masking.
+Use disposable mail data. Do not send through Brevo or to a real recipient without separate authorization.
 
 ### Current implementation evidence
 
@@ -329,12 +370,13 @@ The register records an earlier unit-test run. This documentation revision did n
 
 ## Open questions and risks
 
-### True unresolved refinement
+### Recovery delivery limits
 
-TECH-12 alone retains deferred SMTP transport and token-handoff details.
-A configured sender and trusted external HTTPS page are confirmed; the fragment proposal is not approved.
-Final recovery design must also resolve privacy-safe synchronous delivery-failure normalization.
-Do not reopen settled policy choices or treat a deferral as approval.
+No link or client token handoff is part of v0.1.
+A crash after SMTP acceptance and before row deletion can cause a duplicate email. SMTP acceptance does not guarantee mailbox receipt.
+A code can expire after an SMTP attempt starts, including while a relay holds the message. The queue checks expiry before it starts each send.
+A send already started when a ban or deletion commits cannot be recalled. A later attempt uses current account state.
+When Brevo is disabled, protect access to logs that contain usable recovery codes.
 
 ### Known implementation gaps
 
@@ -354,6 +396,7 @@ REVIEW-01 has no final document approval.
 ## Implementation sequence
 
 The sequence records required future work. It authorizes no implementation during this documentation revision.
+Task #32 does not depend on the other account-access corrections in this list.
 
 1. Add shared account concurrency handling and finite retries across the other participant paths. Keep registration single-attempt.
 2. Integrate deletion's cross-account last-working-Admin coordination with account and role operations.
@@ -364,5 +407,5 @@ The sequence records required future work. It authorizes no implementation durin
 7. Enforce independent restrictions during login, refresh, authentication, recovery requests, and reset completion.
 8. Clear only failed-password lockout on reset and require new login after change or reset.
 9. Apply shared safe logging, uniform Problem Details, cancellation support, and explicit response mapping.
-10. Resume TECH-12 only when requested, then complete the SMTP and external-page handoff design without UI.
+10. Add recovery eligibility, the pending-email queue, Brevo delivery, and the disabled-email log fallback under task #32. Verify the approved settings and failure paths.
 11. Verify deployment prerequisites and initial Admin registration before public access.

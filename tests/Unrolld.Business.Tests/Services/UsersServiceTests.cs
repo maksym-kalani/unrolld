@@ -583,12 +583,14 @@ public sealed class UsersServiceTests
         sut = new UsersService(context, userManager, authContext, files, notifications, campaigns, logger, clock);
         var profileLinks = new MockQuery<UserProfileLink>();
         var notificationRows = new MockQuery<Notification>();
+        var emailRows = new MockQuery<PendingEmail>();
         var invitationRows = new MockQuery<CampaignInvitation>();
         var followRows = new MockQuery<UserFollow>();
         var favoriteRows = new MockQuery<UserFavoriteGame>();
         var wishlistRows = new MockQuery<UserWishlistGame>();
         context.Set<UserProfileLink>().Returns(profileLinks.Rows);
         context.Set<Notification>().Returns(notificationRows.Rows);
+        context.Set<PendingEmail>().Returns(emailRows.Rows);
         context.Set<CampaignInvitation>().Returns(invitationRows.Rows);
         context.Set<UserFollow>().Returns(followRows.Rows);
         context.Set<UserFavoriteGame>().Returns(favoriteRows.Rows);
@@ -612,6 +614,7 @@ public sealed class UsersServiceTests
         Assert.Equal(now.UtcDateTime, user.DeletedAt);
         await profileLinks.Provider.Received(1).ExecuteAsync<Task<int>>(Arg.Is<Expression>(expression => expression is MethodCallExpression && ((MethodCallExpression)expression).Method.Name == nameof(EntityFrameworkQueryableExtensions.ExecuteDelete)), CancellationToken.None);
         await notificationRows.Provider.Received(1).ExecuteAsync<Task<int>>(Arg.Is<Expression>(expression => expression is MethodCallExpression && ((MethodCallExpression)expression).Method.Name == nameof(EntityFrameworkQueryableExtensions.ExecuteDelete)), CancellationToken.None);
+        await emailRows.Provider.Received(1).ExecuteAsync<Task<int>>(Arg.Is<Expression>(expression => expression is MethodCallExpression && ((MethodCallExpression)expression).Method.Name == nameof(EntityFrameworkQueryableExtensions.ExecuteDelete)), CancellationToken.None);
         await invitationRows.Provider.Received(1).ExecuteAsync<Task<int>>(Arg.Is<Expression>(expression => expression is MethodCallExpression && ((MethodCallExpression)expression).Method.Name == nameof(EntityFrameworkQueryableExtensions.ExecuteDelete)), CancellationToken.None);
         await followRows.Provider.Received(1).ExecuteAsync<Task<int>>(Arg.Is<Expression>(expression => expression is MethodCallExpression && ((MethodCallExpression)expression).Method.Name == nameof(EntityFrameworkQueryableExtensions.ExecuteDelete)), CancellationToken.None);
         await favoriteRows.Provider.Received(1).ExecuteAsync<Task<int>>(Arg.Is<Expression>(expression => expression is MethodCallExpression && ((MethodCallExpression)expression).Method.Name == nameof(EntityFrameworkQueryableExtensions.ExecuteDelete)), CancellationToken.None);

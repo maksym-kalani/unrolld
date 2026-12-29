@@ -155,7 +155,7 @@ These requirements do not introduce a session table, `sid`, external session cac
 - Build each feature query in the service that owns the operation. If necessary, use a private method in that service. Do not add a separate query class or query layer.
 - Use shared pagination for paged reads and the feature mapper for response mapping. `CampaignService` history and session reads follow this pattern.
 - Business failures use typed exceptions. Normal absent-result cases can return null or false where the contract defines that behavior.
-- Structured operation messages use placeholders, not string interpolation. Do not add passwords or tokens to operation messages.
+- Structured operation messages use placeholders, not string interpolation. Do not add passwords or tokens to operation messages except for the [disabled-email recovery fallback](0002-account-access.md#configuration-and-logs).
 - [API infrastructure](0010-api-infrastructure.md#request-logging) defines HTTP logging and Production console masking. Administrative audit remains separate.
 - Follow the code comment and interface documentation rules in `AGENTS.md`.
 - Transactions cover writes that must succeed together. Password change, refresh rotation, bans, and account deletion have transaction code.
@@ -259,7 +259,7 @@ Keep integration tests in `Unrolld.IntegrationTests`. Do not add infrastructure 
 - See [account access](0002-account-access.md#jwt-validation), [role assignment](0003-role-administration.md#existing-and-new-credentials), and [user deletion](0007-user-deletion.md#refresh-tokens-and-access-limits) for the source findings and remaining test gaps.
 - Confirmed decisions now define target corrections. Existing differences remain implementation work, not accepted standards exceptions.
 - All conflicting account writes need coordination. Per-account concurrency alone cannot prove cross-account Admin protection.
-- No standards question remains open. Deferred SMTP details belong to account recovery and do not change these standards.
+- No standards question remains open. The account access SDD owns the recovery transport and its narrow log fallback.
 
 ## Implementation sequence
 
