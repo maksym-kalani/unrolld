@@ -14,7 +14,8 @@
 This SDD defines the target design for US-0001 from the [confirmed register](../specification-review.md).
 Current code evidence does not approve conflicting behavior.
 The PRD and SDD remain Draft. REVIEW-01 has no final approval.
-This revision authorizes no application changes, tests, deployment, database changes, or real email delivery.
+The explicit user bootstrap decision of 2026-12-29 authorizes only first-registration Admin assignment and role-only seeds.
+It supersedes only the TECH-14 seed-password policy. Other Draft decisions and unrelated implementation gaps remain unchanged.
 
 [Project standards](0001-project-standards.md) remain binding.
 The infrastructure SDD owns shared authentication wiring, Problem Details, safe logging, and deployment prerequisites.
@@ -25,6 +26,7 @@ TECH-12 confirms SMTP direction only. Its deferred refinements prevent final rec
 
 | Decision | Rationale and trade-offs | User-confirmed answer or explicitly adopted source |
 |---|---|---|
+| Assign Admin only to the first successful registration; seed roles only. | No known account or password exists. Any existing account prevents automatic elevation. | Explicit user bootstrap decision, 2026-12-29; supersedes only TECH-14 seed-password policy. |
 | Keep PostgreSQL, EF Core, Identity, JWT, and account-wide security stamps. | Current account state supplies revocation. Separate logical sessions, `sid`, and an external session cache are excluded. | TECH-01. |
 | Log out the authenticated account everywhere. | Stamp rotation and all-active refresh revocation replace current-session-only logout. No refresh-token body is required. | TECH-02; DEC-03a. |
 | Remove count-based limits entirely. | Expiry and rate limiting remain. A sixth login causes neither rejection nor eviction. | AUTH-09; DEC-40. |
@@ -111,7 +113,16 @@ A refresh retry must check the original credential again, not select another act
 After budget exhaustion, return a safe 409 conflict without a partial write.
 Authentication failures remain 401 when fresh state establishes invalid credentials.
 
-Registration commits account creation, checked default-User assignment, and credential persistence together.
+Registration commits account creation, checked Admin or User assignment, and credential persistence together.
+After complete request and normalized-field validation, use up to three transaction attempts.
+Clear tracked state and create a fresh user for each attempt.
+Load the tracked seeded Admin role, change its `ConcurrencyStamp`, and save before `Users.AnyAsync`.
+Identity maps this role stamp as an EF concurrency token. Reuse the persisted stamp-write pattern from `UserTrackingHelper.TrackForWriteAsync` and the retry pattern from `UsersService.ReplaceProfileLinksAsync`.
+The role write orders registrations even when no user exists. Keep the transaction through membership, token persistence, and commit.
+Check all users without deletion, lockout, ban, or membership filters. Assign only Admin if none exist; otherwise assign only User.
+A failed role result raises `BusinessValidationException`. All failed registration writes roll back and leave the initial assignment available.
+Retry only pre-commit `DbUpdateConcurrencyException`; after three failed attempts return the existing account-changed conflict.
+Do not retry commit failures. Do not add raw SQL, process locks, coordination tables, or automatic promotion of existing accounts.
 Login issuance commits its related Identity and credential writes together.
 Change and reset commit password, stamp, lockout effects, and refresh revocation together.
 All Identity results require success checks.
@@ -260,23 +271,25 @@ Older one-token logout expectations are not a compatibility guarantee.
 
 TECH-13 requires one API instance, durable DataProtection keys, protected JWT signing keys, HTTPS, and trusted proxy handling.
 Do not claim that repository configuration proves these deployment prerequisites.
-Keep startup migrations and the existing Admin seed under TECH-14.
-Manually change the seeded Admin password once at each fresh production database's first launch.
-No separate bootstrap or deployment migration step is selected.
-The known seed remains a risk until its password changes. No live account was inspected or changed.
+Keep startup migrations. Seed only Admin, Moderator, and User roles, without an account, membership, or password.
+Update the unreleased seed migration under [SDD 0038](0038-numeric-entity-identifiers.md); no existing database conversion is required.
+Keep its migration identity. Do not delete existing accounts or add a data-delete migration.
+Initialized development databases need recreation to use the changed seed policy. No live database action is authorized.
+Register the intended initial Admin before public access. No separate bootstrap credential or configuration is required.
 TECH-12 refinement blocks final recovery-design approval and recovery release readiness.
 
 ## Requirements coverage and verification
 
-The deferred checks for `US-0001-AC-01` through `US-0001-AC-21` are in [SDD 0014](0014-integration-test-policy.md#account-access).
+The target checks for `US-0001-AC-01` through `US-0001-AC-23` are in [SDD 0014](0014-integration-test-policy.md#account-access).
 
 ### Current implementation evidence
 
-The following facts describe inspected source at the recorded revision, not the target design or passing integration results.
+The table retains historical source findings except for the current registration revision.
+The registration revision uses base `d368a37` and has focused PostgreSQL and HTTP tests.
 
 | Source | Observed implementation and target gap |
 |---|---|
-| [AuthService](../../src/Unrolld.Business/Services/AuthService.cs), `RegisterAsync`, lines 30–58. | Account creation, default-role assignment, and issuance lack one transaction. The role result is ignored. |
+| [AuthService](../../src/Unrolld.Business/Services/AuthService.cs), `RegisterAsync`. | Registration now uses one transaction, checked membership, and bounded Admin-role stamp retries. Focused PostgreSQL tests cover initial assignment and rollback. |
 | `AuthService.LoginAsync`, lines 60–94. | Uses Identity username sign-in. Locked-account disclosure follows a separate password check. Successful issuance lacks independent restriction checks. |
 | `AuthService.RefreshTokenAsync`, lines 96–134. | Reads before its transaction. Replay precedes expiry checks and revokes refresh only. Cleanup can throw after commit. |
 | `AuthService.RevokeRefreshTokenAsync`, lines 136–152; [AuthController](../../src/Unrolld.Api/Controllers/AuthController.cs), lines 55–61. | Requires an owned active refresh token and revokes only that record, without stamp change. |
@@ -303,7 +316,9 @@ These tests do not prove every target account-write guarantee.
 [AuthControllerTests](../../tests/Unrolld.Api.Tests/Controllers/AuthControllerTests.cs) directly calls actions with a substituted service.
 Its revoke test exercises the old required-body contract, not the target logout contract.
 
-These definitions do not prove PostgreSQL rollback, uniqueness races, real Identity persistence, authorization, automatic validation, middleware, or HTTP content types.
+[Bootstrap tests](../../tests/Unrolld.IntegrationTests/Auth/BootstrapTests.cs) cover sequential and concurrent initial registration, rollback, and existing ordinary accounts without an Admin.
+[Seed tests](../../tests/Unrolld.IntegrationTests/Auth/SeedTests.cs) cover role-only seeds and registered Admin credentials across restart.
+The unit definitions alone do not prove PostgreSQL rollback, uniqueness races, real Identity persistence, authorization, automatic validation, middleware, or HTTP content types.
 Real reset expiry/single use, lockout counters, normalization, security-stamp rejection, cookies, and inherited two-factor behavior need integration checks.
 No external-login or two-factor feature is added by those checks.
 The register records an earlier unit-test run. This documentation revision did not run tests.
@@ -319,7 +334,7 @@ Do not reopen settled policy choices or treat a deferral as approval.
 
 ### Known implementation gaps
 
-Stamp-based logout/replay, no-cap issuance, independent recovery eligibility, atomic registration/reset, and common password validation need implementation.
+Stamp-based logout/replay, no-cap issuance, independent recovery eligibility, atomic reset, and common password validation need implementation.
 Complete account concurrency participation and last-working-Admin coordination are not established by existing transaction code.
 Normalized-email duplicates and legacy password incompatibilities require rollout assessment.
 Production console masking does not prove DEC-04. Other environments, raw HTTP values, and exception text can still expose credentials.
@@ -327,9 +342,9 @@ Cancellation, explicit mapping, and safe structured operation logging remain sta
 
 ### Verification and operational limits
 
-Provider races, real Identity behavior, complete HTTP behavior, and deployment key persistence remain unverified.
+Other provider races, complete Identity and HTTP behavior, and deployment key persistence remain unverified.
 No exploit, successful SMTP delivery, production configuration, or live-account remediation is claimed.
-Seed-password exposure remains until the authorized first-launch manual change.
+Public registration before the intended initial Admin registers can give another registrant Admin access.
 REVIEW-01 has no final document approval.
 
 ## Implementation sequence
@@ -340,10 +355,10 @@ The sequence records required future work. It authorizes no implementation durin
 2. Integrate deletion's cross-account last-working-Admin coordination with account and role operations.
 3. Assess incompatible data, then add normalized-email uniqueness and required concurrency migrations.
 4. Align password, email, text, and startup lifetime validation. Remove every session-count setting and eviction path.
-5. Make registration, default-role assignment, issuance, password change, and reset atomic.
+5. Preserve atomic registration and selected membership. Make login issuance, password change, and reset atomic.
 6. Add committed stamp-based logout and bounded-window replay termination with response-safe cleanup.
 7. Enforce independent restrictions during login, refresh, authentication, recovery requests, and reset completion.
 8. Clear only failed-password lockout on reset and require new login after change or reset.
 9. Apply shared safe logging, uniform Problem Details, cancellation support, and explicit response mapping.
 10. Resume TECH-12 only when requested, then complete the SMTP and external-page handoff design without UI.
-11. Verify deployment prerequisites and first-launch seed-password handling before release review.
+11. Verify deployment prerequisites and initial Admin registration before public access.

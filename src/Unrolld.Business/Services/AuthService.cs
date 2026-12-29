@@ -35,32 +35,61 @@ public class AuthService(
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.UserName), nameof(request.UserName));
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeEmail(request.Email), nameof(request.Email));
-        var user = new User
+        for (var attempt = 0; attempt < 3; attempt++)
         {
-            UserName = request.UserName,
-            Email = request.Email,
-            CreatedAt = DateTime.UtcNow
-        };
+            dbContext.ChangeTracker.Clear();
+            await using var transaction = await dbContext.Database.BeginTransactionAsync();
+            AuthResponse response;
+            try
+            {
+                var adminRole = await dbContext.Roles.SingleAsync(role => role.Name == AppRoles.Admin);
+                adminRole.ConcurrencyStamp = Guid.NewGuid().ToString();
+                await dbContext.SaveChangesAsync();
+                var role = await dbContext.Users.AnyAsync() ? AppRoles.User : AppRoles.Admin;
+                var user = new User
+                {
+                    UserName = request.UserName,
+                    Email = request.Email,
+                    CreatedAt = DateTime.UtcNow
+                };
 
-        var result = await userManager.CreateAsync(user, request.Password);
-        if (!result.Succeeded)
-        {
-            if (result.Errors.Any(e => e.Code == "DuplicateUserName"))
-                throw new ConflictException(StringConstants.UsernameAlreadyInUse);
-            if (result.Errors.Any(e => e.Code == "DuplicateEmail"))
-                throw new ConflictException(StringConstants.EmailAlreadyInUse);
+                var result = await userManager.CreateAsync(user, request.Password);
+                if (!result.Succeeded)
+                {
+                    if (result.Errors.Any(e => e.Code == "DuplicateUserName"))
+                        throw new ConflictException(StringConstants.UsernameAlreadyInUse);
+                    if (result.Errors.Any(e => e.Code == "DuplicateEmail"))
+                        throw new ConflictException(StringConstants.EmailAlreadyInUse);
 
-            var hasPasswordErrors = result.Errors.Any(e =>
-                e.Code.StartsWith("Password", StringComparison.Ordinal));
-            if (hasPasswordErrors)
-                throw new PasswordValidationException(result.Errors.Select(e => e.Description));
+                    var hasPasswordErrors = result.Errors.Any(e =>
+                        e.Code.StartsWith("Password", StringComparison.Ordinal));
+                    if (hasPasswordErrors)
+                        throw new PasswordValidationException(result.Errors.Select(e => e.Description));
 
-            throw new BusinessValidationException(string.Join(" ", result.Errors.Select(e => e.Description)));
+                    throw new BusinessValidationException(string.Join(" ", result.Errors.Select(e => e.Description)));
+                }
+
+                var membership = await userManager.AddToRoleAsync(user, role);
+                if (!membership.Succeeded)
+                    throw new BusinessValidationException(string.Join(", ", membership.Errors.Select(e => e.Description)));
+
+                response = await GenerateAuthResponseAsync(user);
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < 2)
+            {
+                await transaction.RollbackAsync();
+                continue;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                throw new ConflictException(StringConstants.AccountChangedConcurrently);
+            }
+
+            await transaction.CommitAsync();
+            return response;
         }
 
-        await userManager.AddToRoleAsync(user, AppRoles.User);
-
-        return await GenerateAuthResponseAsync(user);
+        throw new ConflictException(StringConstants.AccountChangedConcurrently);
     }
 
     /// <inheritdoc />

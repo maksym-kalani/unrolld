@@ -100,7 +100,13 @@ No handwritten-SQL exception is approved.
 
 The participating paths include login, failed-password updates, renewal, logout, replay, password changes, recovery, role assignment, bans, lifts, and deletion.
 Related account, role, audit, and credential writes must commit atomically within their business operation.
-Registration must check default-role assignment and enforce normalized email uniqueness under concurrent requests.
+Registration must check its selected membership and enforce normalized email uniqueness under concurrent requests.
+The explicit user bootstrap decision of 2026-12-29 replaces only the TECH-14 seed-password policy.
+Seed roles only. The first successful registration receives Admin; later registrations receive User.
+Coordinate registration with a tracked Admin role concurrency-stamp write inside its transaction before checking all users.
+Any existing account, including deleted or disabled accounts without a current Admin, prevents automatic elevation.
+Use bounded pre-commit EF concurrency retries. Account, membership, and credentials must commit together.
+See [account access](0002-account-access.md#account-concurrency-and-atomic-writes).
 [User deletion](0007-user-deletion.md#deletion-inventory-and-invariants) keeps the original account ID and internal references in retained resources and histories.
 Remove all other account PII. Prevent replacement username collisions.
 Keep original account IDs in authorized responses, filters, and exports after deletion.
@@ -200,11 +206,11 @@ These requirements do not introduce a session table, `sid`, external session cac
 
 This documentation change adds no application code or database migration.
 The application continues to apply migrations during startup.
-Keep the existing privileged seed unchanged under TECH-14.
-At the first production launch, manually change the seeded Admin password once.
-Each fresh production database recreates the seed and needs its own first-launch password change.
-The known seed remains a risk until that change completes.
-No separate bootstrap, deployment migration step, or automatic password-change gate is selected.
+Seed only Admin, Moderator, and User roles. No account or password is seeded.
+Register the intended initial Admin before public access.
+The unreleased seed migration changes without an existing-database conversion or data-delete migration.
+Initialized development databases need recreation. No live database action is authorized.
+No separate bootstrap credential, deployment migration step, or automatic password-change gate is selected.
 Other seed changes remain in migrations rather than `HasData(...)` calls.
 
 Assess schema changes, duplicate normalized emails, credential incompatibilities, and existing restriction state before feature rollout.
@@ -222,7 +228,7 @@ Story SDDs own their business-criterion coverage.
 | Not applicable: mapping and validation. | Contracts and access control. | Check mapper and request tests. Compare length rules with storage. |
 | Not applicable: access and errors. | Contracts and access control. | Check policy, auth-context, and exception middleware tests. |
 | Not applicable: persistence behavior. | Account-write coordination. | Deferred. See [integration test policy](0014-integration-test-policy.md#account-access). |
-| Not applicable: key and deployment prerequisites. | Migration and rollout. | Verify persistent DataProtection keys, protected JWT keys, HTTPS, trusted proxies, and the first-launch password-change checklist. |
+| Not applicable: key and deployment prerequisites. | Migration and rollout. | Verify persistent DataProtection keys, protected JWT keys, HTTPS, trusted proxies, and initial Admin registration before public access. |
 
 ### Test conventions
 

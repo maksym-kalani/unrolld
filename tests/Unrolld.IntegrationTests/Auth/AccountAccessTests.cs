@@ -27,6 +27,8 @@ public sealed class AccountAccessTests : IntegrationTestBase
     {
         // Arrange
         using var client = Environment.CreateClient();
+        using var bootstrap = await client.PostAsJsonAsync("/api/auth/register", Registration());
+        Assert.Equal(HttpStatusCode.Created, bootstrap.StatusCode);
         var request = Registration();
         var before = DateTime.UtcNow;
 
@@ -108,8 +110,9 @@ public sealed class AccountAccessTests : IntegrationTestBase
         using var leftClient = Environment.CreateClient();
         using var rightClient = Environment.CreateClient();
         var gate = new AsyncGate(2);
-        _save.BeforeSave = db => db.ChangeTracker.Entries<User>().Any(x => x.State == EntityState.Added)
-            ? gate.EnterAsync() : Task.CompletedTask;
+        int roleWrites = 0;
+        _save.BeforeSave = db => db.ChangeTracker.Entries<IdentityRole<long>>().Any(entry => entry.State == EntityState.Modified)
+            && Interlocked.Increment(ref roleWrites) <= 2 ? gate.EnterAsync() : Task.CompletedTask;
 
         // Act
         var left = leftClient.PostAsJsonAsync("/api/auth/register", request);

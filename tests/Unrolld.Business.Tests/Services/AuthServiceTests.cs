@@ -34,7 +34,7 @@ public sealed class AuthServiceTests
     private readonly IPasswordResetTokenSender passwordResetTokenSender = Substitute.For<IPasswordResetTokenSender>();
     private readonly IAuthContext authContext = Substitute.For<IAuthContext>();
     private readonly SignInManager<User> signInManager;
-    private readonly AppDbContext context = Substitute.For<AppDbContext>(new DbContextOptions<AppDbContext>());
+    private readonly AppDbContext context = MockDbContext.Create();
     private readonly JwtSettings settings = new()
     {
         Key = new string('k', 64),
@@ -95,6 +95,7 @@ public sealed class AuthServiceTests
     public async Task RegisterAsync_OnIdentityConflict_ReturnsMatchingError(string code, bool isUserName)
     {
         // Arrange
+        PrepareRegistration();
         userManager.CreateAsync(Arg.Any<User>(), Password).Returns(Failure(code, "Already exists"));
         var request = new RegisterRequest { UserName = UserName, Email = Email, Password = Password };
 
@@ -109,6 +110,7 @@ public sealed class AuthServiceTests
     public async Task RegisterAsync_OnIdentityPasswordRejection_ReturnsPolicyErrors()
     {
         // Arrange
+        PrepareRegistration();
         userManager.CreateAsync(Arg.Any<User>(), Password).Returns(Failure("PasswordRequiresDigit", "Missing digit"));
         var request = new RegisterRequest { UserName = UserName, Email = Email, Password = Password };
 
@@ -123,6 +125,7 @@ public sealed class AuthServiceTests
     public async Task RegisterAsync_OnOtherIdentityRejection_ReturnsValidationError()
     {
         // Arrange
+        PrepareRegistration();
         userManager.CreateAsync(Arg.Any<User>(), Password).Returns(Failure("InvalidUserName", "Invalid name"));
         var request = new RegisterRequest { UserName = UserName, Email = Email, Password = Password };
 
@@ -694,10 +697,13 @@ public sealed class AuthServiceTests
         await transaction.Received(change ? 1 : 0).CommitAsync(Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task RegisterAsync_OnSuccess_CreatesDefaultMembershipAndIssuesCredentials()
+    [Theory]
+    [InlineData(false, AppRoles.Admin)]
+    [InlineData(true, AppRoles.User)]
+    public async Task RegisterAsync_OnSuccess_CreatesSelectedMembershipAndCommitsCredentials(bool hasUsers, string role)
     {
         // Arrange
+        var transaction = PrepareRegistration(hasUsers);
         User? created = null;
         RefreshToken? stored = null;
         var tokens = Substitute.For<DbSet<RefreshToken>>();
@@ -710,8 +716,8 @@ public sealed class AuthServiceTests
             created.SecurityStamp = "stamp";
             return IdentityResult.Success;
         });
-        userManager.AddToRoleAsync(Arg.Any<User>(), AppRoles.User).Returns(IdentityResult.Success);
-        userManager.GetRolesAsync(Arg.Any<User>()).Returns(new List<string> { AppRoles.User });
+        userManager.AddToRoleAsync(Arg.Any<User>(), role).Returns(IdentityResult.Success);
+        userManager.GetRolesAsync(Arg.Any<User>()).Returns(new List<string> { role });
         var request = new RegisterRequest { UserName = UserName, Email = Email, Password = Password };
         var before = DateTime.UtcNow;
 
@@ -723,7 +729,7 @@ public sealed class AuthServiceTests
         Assert.Equal(UserName, created.UserName);
         Assert.Equal(Email, created.Email);
         Assert.InRange(created.CreatedAt, before, DateTime.UtcNow);
-        await userManager.Received(1).AddToRoleAsync(created, AppRoles.User);
+        await userManager.Received(1).AddToRoleAsync(created, role);
         Assert.NotNull(stored);
         Assert.Equal(UserId, stored.UserId);
         Assert.Equal(0L, stored.Id);
@@ -731,9 +737,10 @@ public sealed class AuthServiceTests
         Assert.InRange(stored.ExpiresAt, before.AddDays(settings.RefreshTokenExpirationDays), DateTime.UtcNow.AddDays(settings.RefreshTokenExpirationDays));
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(response.AccessToken);
         Assert.Equal(UserId.ToString(CultureInfo.InvariantCulture), jwt.Subject);
-        Assert.Equal(AppRoles.User, Assert.Single(jwt.Claims, claim => claim.Type == ClaimTypes.Role).Value);
+        Assert.Equal(role, Assert.Single(jwt.Claims, claim => claim.Type == ClaimTypes.Role).Value);
         Assert.InRange(response.ExpiresAt, before.AddMinutes(settings.AccessTokenExpirationMinutes), DateTime.UtcNow.AddMinutes(settings.AccessTokenExpirationMinutes));
-        await context.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await context.Received(2).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -777,6 +784,7 @@ public sealed class AuthServiceTests
     public async Task RegisterAsync_OnMixedIdentityErrors_AppliesFailurePrecedence(string[] codes, Type expectedType, string? message)
     {
         // Arrange
+        PrepareRegistration();
         userManager.CreateAsync(Arg.Any<User>(), Password).Returns(IdentityResult.Failed(
             codes.Select(code => new IdentityError { Code = code, Description = "error:" + code }).ToArray()));
         var request = new RegisterRequest { UserName = UserName, Email = Email, Password = Password };
@@ -894,6 +902,109 @@ public sealed class AuthServiceTests
         Assert.Equal("rejected-after-proof", Assert.Single(error.Errors));
         await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
         await transaction.Received(1).DisposeAsync();
+    }
+
+    [Fact]
+    public async Task RegisterAsync_OnMembershipFailure_ReturnsValidationWithoutIssuanceOrCommit()
+    {
+        // Arrange
+        var transaction = PrepareRegistration(false);
+        userManager.CreateAsync(Arg.Any<User>(), Password).Returns(IdentityResult.Success);
+        userManager.AddToRoleAsync(Arg.Any<User>(), AppRoles.Admin).Returns(Failure("Rejected", "membership-rejected"));
+
+        // Act
+        var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.RegisterAsync(
+            new RegisterRequest { UserName = UserName, Email = Email, Password = Password }));
+
+        // Assert
+        Assert.Equal("membership-rejected", error.Message);
+        await userManager.DidNotReceive().GetRolesAsync(Arg.Any<User>());
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    public async Task RegisterAsync_OnPreCommitConcurrency_RetriesFreshStateOrReturnsConflict(int failures, bool afterCreation)
+    {
+        // Arrange
+        var transaction = PrepareRegistration(false);
+        var created = new List<User>();
+        userManager.CreateAsync(Arg.Any<User>(), Password).Returns(call =>
+        {
+            var user = call.Arg<User>();
+            user.Id = UserId;
+            created.Add(user);
+            return IdentityResult.Success;
+        });
+        userManager.AddToRoleAsync(Arg.Any<User>(), AppRoles.Admin).Returns(IdentityResult.Success);
+        userManager.GetRolesAsync(Arg.Any<User>()).Returns(new List<string> { AppRoles.Admin });
+        context.Set<RefreshToken>().Returns(Substitute.For<DbSet<RefreshToken>>());
+        int saves = 0;
+        context.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            int save = ++saves;
+            if (afterCreation ? save % 2 == 0 && save / 2 <= failures : save <= failures)
+                throw new DbUpdateConcurrencyException();
+            return Task.FromResult(1);
+        });
+
+        // Act
+        var error = await Record.ExceptionAsync(() => sut.RegisterAsync(
+            new RegisterRequest { UserName = UserName, Email = Email, Password = Password }));
+
+        // Assert
+        if (failures == 3)
+            Assert.Equal(StringConstants.AccountChangedConcurrently, Assert.IsType<ConflictException>(error).Message);
+        else
+            Assert.Null(error);
+        int expectedCount = failures == 3 ? 0 : 1;
+        Assert.Equal(afterCreation ? 3 : expectedCount, created.Count);
+        Assert.Equal(created.Count, created.Distinct().Count());
+        context.ChangeTracker.Received(3).Clear();
+        await transaction.Received(2).RollbackAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(failures == 3 ? 0 : 1).CommitAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(3).DisposeAsync();
+    }
+
+    [Fact]
+    public async Task RegisterAsync_OnCommitConcurrency_DoesNotRetryPossiblyCommittedRegistration()
+    {
+        // Arrange
+        var transaction = PrepareRegistration(false);
+        userManager.CreateAsync(Arg.Any<User>(), Password).Returns(call =>
+        {
+            call.Arg<User>().Id = UserId;
+            return IdentityResult.Success;
+        });
+        userManager.AddToRoleAsync(Arg.Any<User>(), AppRoles.Admin).Returns(IdentityResult.Success);
+        userManager.GetRolesAsync(Arg.Any<User>()).Returns(new List<string> { AppRoles.Admin });
+        context.Set<RefreshToken>().Returns(Substitute.For<DbSet<RefreshToken>>());
+        transaction.CommitAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(new DbUpdateConcurrencyException()));
+
+        // Act
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => sut.RegisterAsync(
+            new RegisterRequest { UserName = UserName, Email = Email, Password = Password }));
+
+        // Assert
+        await userManager.Received(1).CreateAsync(Arg.Any<User>(), Password);
+        context.ChangeTracker.Received(1).Clear();
+        await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    private IDbContextTransaction PrepareRegistration(bool hasUsers = true)
+    {
+        var roles = new MockQuery<IdentityRole<long>>();
+        context.Roles.Returns(roles.Rows);
+        roles.Provider.ExecuteAsync<Task<IdentityRole<long>>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(new IdentityRole<long>(AppRoles.Admin) { ConcurrencyStamp = "original" }));
+        var users = new MockQuery<User>();
+        context.Users.Returns(users.Rows);
+        users.Provider.ExecuteAsync<Task<bool>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(hasUsers));
+        return MockDbContext.Transaction(context);
     }
 
     private static IdentityResult Failure(string code, string description) =>

@@ -76,7 +76,10 @@ Report cleanup errors without losing the original test failure.
 ## Contracts and access control
 
 Keep production routing, binding, validation, authentication, authorization, middleware, rate limiting, and logging.
-Do not manufacture JWTs or use seeded Admin credentials for test actors.
+Do not manufacture JWTs. No Admin account or password is seeded.
+Use real HTTP registration for initial Admin and ordinary registration scenarios.
+Keep Identity-created actors with explicit roles for other fixture setup; they do not receive automatic Admin membership.
+The template contains roles only. Dedicated initial-registration tests start without users.
 Use only isolated test storage, credentials, and keys. Never send email to real recipients.
 Feature contracts remain in their linked PRDs and SDDs.
 
@@ -122,7 +125,7 @@ Source: [SDD 0002](0002-account-access.md#requirements-coverage-and-verification
 
 | PRD criterion | Design section | Target check |
 |---|---|---|
-| US-0001-AC-01 | Registration and login; account concurrency and atomic writes. | Verify that real Identity registration writes username, email, default User membership, and credentials in one PostgreSQL transaction. |
+| US-0001-AC-01 | Registration and login; account concurrency and atomic writes. | Verify that real Identity registration writes username, email, selected Admin or User membership, and credentials in one PostgreSQL transaction. |
 | US-0001-AC-02 | Settings and validation; registration and login. | Check distinct duplicate errors, normalized-name and email races, strength limits, and unique-index conflict mapping through HTTP. |
 | US-0001-AC-03 | Registration and login. | Check real username normalization, successful login claims, wrong passwords, and absence of a separate email-login option. |
 | US-0001-AC-04 | Registration and login; JWT validation. | Check failed-password lockout, permanent and temporary bans, deletion, and disclosure only after correct password proof through HTTP. |
@@ -143,6 +146,7 @@ Source: [SDD 0002](0002-account-access.md#requirements-coverage-and-verification
 | US-0001-AC-19 | Account concurrency and atomic writes; renewal and revocation. | Inject default-role, credential, password, commit, and cleanup failures. Check rollback or preservation of a committed rotation response. |
 | US-0001-AC-20 | Password change and recovery; error responses and secret protection. | After TECH-12, simulate SMTP failures without real email. Compare public results across existence and eligibility states. |
 | US-0001-AC-21 | Renewal and revocation. | Replay just before, at, and after original expiry. Check retained rows, cleanup, and preservation of later credentials after expired replay. |
+| US-0001-AC-22–23 | Registration and login; account concurrency and atomic writes. | Check role-only seeds, sequential and concurrent initial registration, failed first-registration rollback, deleted or disabled ordinary accounts without an Admin, and credentials and membership after restart. Source: explicit user bootstrap decision, 2026-12-29. |
 
 Shared account-write checks also include:
 
@@ -277,13 +281,13 @@ Source: [SDD 0010](0010-api-infrastructure.md#requirements-coverage-and-verifica
 - Check rejected credential lifetimes and signing keys, including byte and multibyte boundaries, missing keys, and the development marker. Length does not establish entropy.
 - Check empty-database API startup and completed migrations through the shared smoke test. Check unchanged seeds across restart in `Auth`.
 - Use the shared migrated template for current-schema feature checks. Do not maintain historical migration frontiers.
-- The first production password change remains an operational step.
+- Register the intended initial Admin before public access; no seeded password-change step applies.
 - Wait for TECH-12 and separate test authorization. Then check the SMTP adapter with a controlled transport or isolated test SMTP endpoint.
 - Distinguish source configuration from actual runtime enforcement. Report blocked cases, source observations, results, and unverified deployment requirements separately.
 
 ## Open questions and risks
 
-- Shared account-write coordination, atomic registration and reset, global logout, replay termination, and removal of the session cap remain product gaps.
+- Shared account-write coordination, atomic reset, global logout, replay termination, and removal of the session cap remain product gaps.
 - Role audit, directory privacy, self-deletion, removal of account PII other than the retained ID, and independent moderation restrictions remain incomplete.
 - Barriers, database failure injection, real expiry, migrations, and host restart have tests. They do not establish the missing product guarantees.
 - Exact `BannedUntil == now` validation at the private ban-write clock instant is unverified. Query-time equality and neighboring expiry cases have tests.

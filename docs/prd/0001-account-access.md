@@ -38,7 +38,12 @@ Restriction effects follow the linked deletion and moderation stories.
 - Registration requires an independent username, an email address, and a password.
 - Usernames and email addresses must be unique, including during simultaneous registration.
 - Duplicate usernames and duplicate email addresses have separate registration errors.
-- Registration creates the account, its default User role, and access credentials together, or creates none.
+- No account or password is seeded. Migrations seed only the Admin, Moderator, and User roles.
+- The first successfully registered account receives only Admin membership. Later registrations receive only User membership.
+- Any existing account prevents this initial Admin assignment, including deleted or disabled accounts and accounts without an Admin.
+- Existing accounts are never automatically promoted. Restart preserves credentials and memberships.
+- Registration creates the account, its selected membership, and access credentials together, or creates none.
+- Concurrent registrations produce exactly one initial Admin. Failed registration does not consume this assignment.
 - Login uses the username, without a separate email-login option.
 - Passwords contain 8–128 characters, with uppercase, lowercase, a digit, and a special character.
 - Apply this password policy consistently. Never truncate passwords.
@@ -70,7 +75,7 @@ Restriction effects follow the linked deletion and moderation stories.
 
 | ID | Given / when | Expected observable result |
 |---|---|---|
-| US-0001-AC-01 | A new user submits valid registration information. | The product creates the account, default User role, and credentials together. The username can differ from the email address. |
+| US-0001-AC-01 | A new user submits valid registration information. | The product creates the account, Admin membership if no account exists or User membership otherwise, and credentials together. The username can differ from the email address. |
 | US-0001-AC-02 | Registration has a duplicate username, duplicate email address, or invalid password. | Registration fails. Duplicate username and duplicate email have separate errors, including simultaneous registrations. |
 | US-0001-AC-03 | A user submits login information. | Correct username and password permit eligible-account login. Incorrect information produces a generic failure. |
 | US-0001-AC-04 | A locked, banned, or deleted account attempts login. | The product refuses login. Only a correct password permits lockout or ban details. |
@@ -91,11 +96,14 @@ Restriction effects follow the linked deletion and moderation stories.
 | US-0001-AC-19 | A required registration, password-change, reset, or credential write fails. | The operation leaves no partial successful change. Maintenance failure cannot hide an already completed successful renewal. |
 | US-0001-AC-20 | Synchronous recovery delivery fails. | The product returns a safe failure without disclosing account existence or eligibility. No secret enters the response or logs. |
 | US-0001-AC-21 | A replaced renewal credential is reused at or after its original expiry. | Renewal fails without ending later account access. Retained history does not extend the termination window. |
+| US-0001-AC-22 | A database has no accounts, including during concurrent registration or after a failed registration. | Exactly one successful first registration receives Admin membership. Later accounts receive User membership. No seeded account or password exists. |
+| US-0001-AC-23 | An account exists, including a deleted or disabled account with no current Admin, or the API restarts. | Later registration receives User membership. Existing accounts are not promoted. Restart preserves the first account's credentials and membership. |
 
 ## Confirmed decisions and precedents
 
 | Decision | User-confirmed answer or explicitly adopted source section |
 |---|---|
+| Replace the seeded account with first-registration Admin assignment. | Explicit user bootstrap decision, 2026-12-29. Supersedes only the TECH-14 seed-password policy. |
 | Define target behavior and retain Draft status. | [Review register](../specification-review.md), DEC-01 and REVIEW-01. |
 | Keep one account-access story and separate role administration. | Existing confirmed story grouping; [Role administration](0002-role-administration.md). |
 | Use account-wide logout, sliding lifetimes, and no count limit. | Register DEC-03–DEC-05a, DEC-13–DEC-15; AUTH-07–AUTH-09; TECH-01–TECH-03. |

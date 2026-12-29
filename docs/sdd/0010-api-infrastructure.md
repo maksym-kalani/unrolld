@@ -28,7 +28,7 @@ SMTP refinement remains deferred under TECH-12. No reset-page UI forms part of t
 | Mask named structured fields in Production console logs. | Framework logs stay available. The formatter does not mask values inside raw text. | Revised TECH-11; see [Request logging](#request-logging). |
 | Keep the fixed-window auth limiter. | Shared client IP addresses share ten requests per minute, with no queue. | TECH-13. |
 | Keep one API instance with persistent keys and trusted proxy handling. | Local rate-limit state does not provide a global multi-instance limit. | TECH-13. |
-| Keep startup migrations and the existing privileged seed. | Each fresh production database needs a manual first-launch Admin password change. | TECH-14. |
+| Keep startup migrations and seed roles only. | The first successful registration receives Admin; no account or password is seeded. | Explicit user bootstrap decision, 2026-12-29; [account access](0002-account-access.md). Supersedes only TECH-14 seed-password policy. |
 | Defer provider, real Identity, and full HTTP verification. | Existing tests do not establish the target contracts. | [SDD 0014](0014-integration-test-policy.md#api-infrastructure). |
 
 ## Components and data
@@ -171,11 +171,11 @@ Existing clients must not assume that logout preserves access on another device.
 No migration to logical-session bindings or `sid` is required.
 Other schema or credential incompatibilities still need assessment.
 
-Keep startup migrations and the existing Admin seed unchanged.
-At the first production launch, manually change the seeded Admin password once.
-Every fresh production database recreates that seed and needs its own first-launch password change.
-The known seed remains a security risk until the change completes.
-Do not replace this policy with an automatic gate, separate bootstrap, or separate migration deployment step.
+Keep startup migrations and seed only Admin, Moderator, and User roles.
+The first successful registration receives Admin; all later registrations receive User.
+Register the intended initial Admin before public access. No bootstrap account, password, or configuration exists.
+[Account access](0002-account-access.md) defines atomic assignment and concurrent registration.
+The unreleased seed baseline needs no existing-database conversion. Initialized development databases need recreation.
 
 Before release, verify single-instance operation, HTTPS, trusted proxy handling, protected JWT keys, and DataProtection key persistence.
 These are planned checks. This documentation change performs no production inspection, password change, migration, or deployment.
@@ -207,7 +207,7 @@ The previous audit recorded an OpenAPI dependency update. It was not a fresh dep
 - Raw HTTP data and exception text can still contain credentials. The Production formatter covers only named structured fields.
 - Existing error paths, proxy handling, and key persistence do not establish the target HTTP or deployment guarantees.
 - Character-count validation alone does not establish signing-key entropy or safe operational handling.
-- The fixed privileged seed remains a known risk before the required manual password change.
+- Public registration before the intended initial Admin registers can give another registrant Admin access.
 - Planned PostgreSQL, real Identity, complete HTTP, and deployment checks remain distinct from existing unit-test evidence.
 
 ## Implementation sequence
@@ -217,5 +217,5 @@ The previous audit recorded an OpenAPI dependency update. It was not a fresh dep
 3. Verify password and recovery credential secrecy separately from the Production formatter.
 4. Validate credential options at startup without restoring the removed count setting.
 5. Configure trusted proxy handling, HTTPS, protected signing material, and persistent DataProtection keys.
-6. Preserve startup migrations and record the manual first-production-launch Admin password change requirement.
+6. Preserve startup migrations, role-only seeds, and initial Admin registration before public access.
 7. Refine TECH-12 before implementing its remaining SMTP and token-handoff details.
