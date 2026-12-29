@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Unrolld.Business.Constants;
 using Unrolld.Business.Models.Auth;
 using Unrolld.Data.Entities;
 using Xunit;
@@ -53,19 +54,21 @@ public sealed class BootstrapTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Register_OnConcurrentFirstAccounts_CommitsExactlyOneAdminAndRetriesStaleRole()
+    public async Task Register_OnConcurrentFirstAccounts_ReturnsOneAdminAndConflictUntilSeparateResubmission()
     {
         // Arrange
         using var leftClient = Environment.CreateClient();
         using var rightClient = Environment.CreateClient();
+        var leftRequest = AccountAccessTests.Registration();
+        var rightRequest = AccountAccessTests.Registration();
         var gate = new AsyncGate(2);
         int roleWrites = 0;
         _save.BeforeSave = db => db.ChangeTracker.Entries<IdentityRole<long>>().Any(entry => entry.State == EntityState.Modified)
             && Interlocked.Increment(ref roleWrites) <= 2 ? gate.EnterAsync() : Task.CompletedTask;
 
         // Act
-        var left = leftClient.PostAsJsonAsync("/api/auth/register", AccountAccessTests.Registration());
-        var right = rightClient.PostAsJsonAsync("/api/auth/register", AccountAccessTests.Registration());
+        var left = leftClient.PostAsJsonAsync("/api/auth/register", leftRequest);
+        var right = rightClient.PostAsJsonAsync("/api/auth/register", rightRequest);
         try
         {
             await gate.Arrived;
@@ -80,18 +83,38 @@ public sealed class BootstrapTests : IntegrationTestBase
         using var second = await right;
 
         // Assert
-        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
-        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
-        var initial = await first.Content.ReadFromJsonAsync<AuthResponse>();
-        var other = await second.Content.ReadFromJsonAsync<AuthResponse>();
+        var success = first.StatusCode == HttpStatusCode.Created ? first : second;
+        var conflict = first.StatusCode == HttpStatusCode.Conflict ? first : second;
+        var loser = first.StatusCode == HttpStatusCode.Conflict ? leftRequest : rightRequest;
+        Assert.Equal(HttpStatusCode.Created, success.StatusCode);
+        await HttpAssert.ProblemAsync(conflict, HttpStatusCode.Conflict);
+        Assert.Contains(StringConstants.AccountChangedConcurrently, await conflict.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        var initial = await success.Content.ReadFromJsonAsync<AuthResponse>();
         Assert.NotNull(initial);
-        Assert.NotNull(other);
-        Assert.Equal(InitialRoles, new[] { Role(initial), Role(other) }.Order());
-        Assert.Equal(3, roleWrites);
-        await using var db = Environment.CreateDbContext();
-        Assert.Equal(2, await db.Users.CountAsync());
-        Assert.Equal(2, await db.RefreshTokens.CountAsync());
-        Assert.Equal(InitialRoles, await db.UserRoles.Join(db.Roles,
+        Assert.Equal("Admin", Role(initial));
+        Assert.Equal(2, roleWrites);
+        await using (var db = Environment.CreateDbContext())
+        {
+            var winner = Assert.Single(await db.Users.AsNoTracking().ToListAsync());
+            Assert.NotEqual(loser.UserName, winner.UserName);
+            Assert.Equal(winner.Id, (await db.UserRoles.AsNoTracking().SingleAsync()).UserId);
+            Assert.Equal(winner.Id, (await db.RefreshTokens.AsNoTracking().SingleAsync()).UserId);
+            Assert.Equal("Admin", await db.UserRoles.Join(db.Roles,
+                membership => membership.RoleId, role => role.Id, (_, role) => role.Name).SingleAsync());
+        }
+
+        // Act
+        using var resubmission = await leftClient.PostAsJsonAsync("/api/auth/register", loser);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Created, resubmission.StatusCode);
+        var ordinary = await resubmission.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.NotNull(ordinary);
+        Assert.Equal("User", Role(ordinary));
+        await using var after = Environment.CreateDbContext();
+        Assert.Equal(2, await after.Users.CountAsync());
+        Assert.Equal(2, await after.RefreshTokens.CountAsync());
+        Assert.Equal(InitialRoles, await after.UserRoles.Join(after.Roles,
             membership => membership.RoleId, role => role.Id, (_, role) => role.Name).OrderBy(name => name).ToArrayAsync());
     }
 

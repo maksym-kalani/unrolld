@@ -126,7 +126,7 @@ Source: [SDD 0002](0002-account-access.md#requirements-coverage-and-verification
 | PRD criterion | Design section | Target check |
 |---|---|---|
 | US-0001-AC-01 | Registration and login; account concurrency and atomic writes. | Verify that real Identity registration writes username, email, selected Admin or User membership, and credentials in one PostgreSQL transaction. |
-| US-0001-AC-02 | Settings and validation; registration and login. | Check distinct duplicate errors, normalized-name and email races, strength limits, and unique-index conflict mapping through HTTP. |
+| US-0001-AC-02 | Settings and validation; registration and login. | Check distinct sequential duplicate errors, normalized-name and email races, strength limits, and safe HTTP 409 on concurrent state conflicts before duplicate checks. |
 | US-0001-AC-03 | Registration and login. | Check real username normalization, successful login claims, wrong passwords, and absence of a separate email-login option. |
 | US-0001-AC-04 | Registration and login; JWT validation. | Check failed-password lockout, permanent and temporary bans, deletion, and disclosure only after correct password proof through HTTP. |
 | US-0001-AC-05 | Renewal and revocation. | Check rotation, invalid records, concurrent use, replay stamp persistence, and termination commit before replay failure. |
@@ -146,7 +146,7 @@ Source: [SDD 0002](0002-account-access.md#requirements-coverage-and-verification
 | US-0001-AC-19 | Account concurrency and atomic writes; renewal and revocation. | Inject default-role, credential, password, commit, and cleanup failures. Check rollback or preservation of a committed rotation response. |
 | US-0001-AC-20 | Password change and recovery; error responses and secret protection. | After TECH-12, simulate SMTP failures without real email. Compare public results across existence and eligibility states. |
 | US-0001-AC-21 | Renewal and revocation. | Replay just before, at, and after original expiry. Check retained rows, cleanup, and preservation of later credentials after expired replay. |
-| US-0001-AC-22–23 | Registration and login; account concurrency and atomic writes. | Check role-only seeds, sequential and concurrent initial registration, failed first-registration rollback, deleted or disabled ordinary accounts without an Admin, and credentials and membership after restart. Source: explicit user bootstrap decision, 2026-12-29. |
+| US-0001-AC-22–23 | Registration and login; account concurrency and atomic writes. | Check role-only seeds, sequential initial registration, and a concurrent initial Admin winner with a 409 loser and no partial writes. Check that a separate resubmission creates a User. Keep failed-registration rollback, deleted or disabled ordinary accounts without an Admin, and restart checks. Source: explicit user bootstrap and single-attempt registration decisions, 2026-12-29. |
 
 Shared account-write checks also include:
 

@@ -27,6 +27,7 @@ TECH-12 confirms SMTP direction only. Its deferred refinements prevent final rec
 | Decision | Rationale and trade-offs | User-confirmed answer or explicitly adopted source |
 |---|---|---|
 | Assign Admin only to the first successful registration; seed roles only. | No known account or password exists. Any existing account prevents automatic elevation. | Explicit user bootstrap decision, 2026-12-29; supersedes only TECH-14 seed-password policy. |
+| Make one registration attempt, without automatic retries. | A pre-commit EF concurrency failure returns the existing safe 409. The client can submit a new request. Other account retry policies remain unchanged. | Explicit user registration simplification decision, 2026-12-29. |
 | Keep PostgreSQL, EF Core, Identity, JWT, and account-wide security stamps. | Current account state supplies revocation. Separate logical sessions, `sid`, and an external session cache are excluded. | TECH-01. |
 | Log out the authenticated account everywhere. | Stamp rotation and all-active refresh revocation replace current-session-only logout. No refresh-token body is required. | TECH-02; DEC-03a. |
 | Remove count-based limits entirely. | Expiry and rate limiting remain. A sixth login causes neither rejection nor eviction. | AUTH-09; DEC-40. |
@@ -114,15 +115,17 @@ After budget exhaustion, return a safe 409 conflict without a partial write.
 Authentication failures remain 401 when fresh state establishes invalid credentials.
 
 Registration commits account creation, checked Admin or User assignment, and credential persistence together.
-After complete request and normalized-field validation, use up to three transaction attempts.
-Clear tracked state and create a fresh user for each attempt.
+After complete request and normalized-field validation, use one transaction and one registration attempt.
+Create a fresh user. Do not add a retry loop or clear tracking for retries.
 Load the tracked seeded Admin role, change its `ConcurrencyStamp`, and save before `Users.AnyAsync`.
-Identity maps this role stamp as an EF concurrency token. Reuse the persisted stamp-write pattern from `UserTrackingHelper.TrackForWriteAsync` and the retry pattern from `UsersService.ReplaceProfileLinksAsync`.
+Identity maps this role stamp as an EF concurrency token. Keep the persisted stamp-write pattern from `UserTrackingHelper.TrackForWriteAsync`.
+Use the existing single-attempt `DbUpdateConcurrencyException` to `ConflictException` mapping.
 The role write orders registrations even when no user exists. Keep the transaction through membership, token persistence, and commit.
 Check all users without deletion, lockout, ban, or membership filters. Assign only Admin if none exist; otherwise assign only User.
 A failed role result raises `BusinessValidationException`. All failed registration writes roll back and leave the initial assignment available.
-Retry only pre-commit `DbUpdateConcurrencyException`; after three failed attempts return the existing account-changed conflict.
-Do not retry commit failures. Do not add raw SQL, process locks, coordination tables, or automatic promotion of existing accounts.
+Map a pre-commit `DbUpdateConcurrencyException` directly to `ConflictException(AccountChangedConcurrently)`.
+Transaction disposal rolls back the failed attempt before the request finishes. Do not retry automatically.
+Keep commit outside this catch. Do not retry commit failures. Do not add raw SQL, process locks, coordination tables, or automatic promotion of existing accounts.
 Login issuance commits its related Identity and credential writes together.
 Change and reset commit password, stamp, lockout effects, and refresh revocation together.
 All Identity results require success checks.
@@ -160,6 +163,7 @@ Already-invalid bearer requests need not become successful anonymous logout requ
 
 Registration uses the independent username and email. It does not require separate email confirmation.
 Retain duplicate-username precedence when Identity reports both duplicate conditions.
+A concurrent role-stamp conflict returns the safe account-changed 409 before duplicate checks. The client can submit a separate request.
 Never return credentials after failed default-role assignment or an uncommitted account operation.
 
 Login uses username lookup, without an email fallback.
@@ -289,7 +293,7 @@ The registration revision uses base `d368a37` and has focused PostgreSQL and HTT
 
 | Source | Observed implementation and target gap |
 |---|---|
-| [AuthService](../../src/Unrolld.Business/Services/AuthService.cs), `RegisterAsync`. | Registration now uses one transaction, checked membership, and bounded Admin-role stamp retries. Focused PostgreSQL tests cover initial assignment and rollback. |
+| [AuthService](../../src/Unrolld.Business/Services/AuthService.cs), `RegisterAsync`. | Registration uses one transaction, checked membership, and an Admin-role stamp write without automatic retries. Focused PostgreSQL tests cover initial assignment and rollback. |
 | `AuthService.LoginAsync`, lines 60–94. | Uses Identity username sign-in. Locked-account disclosure follows a separate password check. Successful issuance lacks independent restriction checks. |
 | `AuthService.RefreshTokenAsync`, lines 96–134. | Reads before its transaction. Replay precedes expiry checks and revokes refresh only. Cleanup can throw after commit. |
 | `AuthService.RevokeRefreshTokenAsync`, lines 136–152; [AuthController](../../src/Unrolld.Api/Controllers/AuthController.cs), lines 55–61. | Requires an owned active refresh token and revokes only that record, without stamp change. |
@@ -351,7 +355,7 @@ REVIEW-01 has no final document approval.
 
 The sequence records required future work. It authorizes no implementation during this documentation revision.
 
-1. Add shared account concurrency handling and finite retries across all participant paths.
+1. Add shared account concurrency handling and finite retries across the other participant paths. Keep registration single-attempt.
 2. Integrate deletion's cross-account last-working-Admin coordination with account and role operations.
 3. Assess incompatible data, then add normalized-email uniqueness and required concurrency migrations.
 4. Align password, email, text, and startup lifetime validation. Remove every session-count setting and eviction path.

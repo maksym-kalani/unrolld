@@ -924,20 +924,15 @@ public sealed class AuthServiceTests
     }
 
     [Theory]
-    [InlineData(2, false)]
-    [InlineData(3, false)]
-    [InlineData(2, true)]
-    [InlineData(3, true)]
-    public async Task RegisterAsync_OnPreCommitConcurrency_RetriesFreshStateOrReturnsConflict(int failures, bool afterCreation)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RegisterAsync_OnPreCommitConcurrency_ReturnsConflictWithoutRetry(bool afterCreation)
     {
         // Arrange
         var transaction = PrepareRegistration(false);
-        var created = new List<User>();
         userManager.CreateAsync(Arg.Any<User>(), Password).Returns(call =>
         {
-            var user = call.Arg<User>();
-            user.Id = UserId;
-            created.Add(user);
+            call.Arg<User>().Id = UserId;
             return IdentityResult.Success;
         });
         userManager.AddToRoleAsync(Arg.Any<User>(), AppRoles.Admin).Returns(IdentityResult.Success);
@@ -947,27 +942,23 @@ public sealed class AuthServiceTests
         context.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
         {
             int save = ++saves;
-            if (afterCreation ? save % 2 == 0 && save / 2 <= failures : save <= failures)
+            if (save == (afterCreation ? 2 : 1))
                 throw new DbUpdateConcurrencyException();
             return Task.FromResult(1);
         });
 
         // Act
-        var error = await Record.ExceptionAsync(() => sut.RegisterAsync(
+        var error = await Assert.ThrowsAsync<ConflictException>(() => sut.RegisterAsync(
             new RegisterRequest { UserName = UserName, Email = Email, Password = Password }));
 
         // Assert
-        if (failures == 3)
-            Assert.Equal(StringConstants.AccountChangedConcurrently, Assert.IsType<ConflictException>(error).Message);
-        else
-            Assert.Null(error);
-        int expectedCount = failures == 3 ? 0 : 1;
-        Assert.Equal(afterCreation ? 3 : expectedCount, created.Count);
-        Assert.Equal(created.Count, created.Distinct().Count());
-        context.ChangeTracker.Received(3).Clear();
-        await transaction.Received(2).RollbackAsync(Arg.Any<CancellationToken>());
-        await transaction.Received(failures == 3 ? 0 : 1).CommitAsync(Arg.Any<CancellationToken>());
-        await transaction.Received(3).DisposeAsync();
+        Assert.Equal(StringConstants.AccountChangedConcurrently, error.Message);
+        await context.Database.Received(1).BeginTransactionAsync(Arg.Any<CancellationToken>());
+        await userManager.Received(afterCreation ? 1 : 0).CreateAsync(Arg.Any<User>(), Password);
+        await context.Received(afterCreation ? 2 : 1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        context.ChangeTracker.DidNotReceive().Clear();
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).DisposeAsync();
     }
 
     [Fact]
@@ -991,7 +982,8 @@ public sealed class AuthServiceTests
 
         // Assert
         await userManager.Received(1).CreateAsync(Arg.Any<User>(), Password);
-        context.ChangeTracker.Received(1).Clear();
+        await context.Database.Received(1).BeginTransactionAsync(Arg.Any<CancellationToken>());
+        context.ChangeTracker.DidNotReceive().Clear();
         await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
     }
 

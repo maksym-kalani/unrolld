@@ -105,7 +105,10 @@ The explicit user bootstrap decision of 2026-12-29 replaces only the TECH-14 see
 Seed roles only. The first successful registration receives Admin; later registrations receive User.
 Coordinate registration with a tracked Admin role concurrency-stamp write inside its transaction before checking all users.
 Any existing account, including deleted or disabled accounts without a current Admin, prevents automatic elevation.
-Use bounded pre-commit EF concurrency retries. Account, membership, and credentials must commit together.
+The explicit user registration simplification decision of 2026-12-29 selects one attempt without automatic retries.
+Map a pre-commit EF concurrency failure to the existing safe 409. The client can submit a new request.
+Keep commit outside that catch. Account, membership, and credentials must commit together.
+Other account retry policies remain unchanged.
 See [account access](0002-account-access.md#account-concurrency-and-atomic-writes).
 [User deletion](0007-user-deletion.md#deletion-inventory-and-invariants) keeps the original account ID and internal references in retained resources and histories.
 Remove all other account PII. Prevent replacement username collisions.

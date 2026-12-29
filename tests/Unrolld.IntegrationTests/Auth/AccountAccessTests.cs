@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Unrolld.Business.Constants;
 using Unrolld.Business.Models.Auth;
 using Unrolld.Data.Entities;
 using Xunit;
@@ -101,7 +102,7 @@ public sealed class AccountAccessTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Register_OnConcurrentNormalizedName_MapsUniqueIndexConflict()
+    public async Task Register_OnConcurrentNormalizedName_ReturnsStateConflictWithoutDuplicateAccount()
     {
         // Arrange
         var request = Registration();
@@ -135,6 +136,8 @@ public sealed class AccountAccessTests : IntegrationTestBase
         var conflict = first.StatusCode == HttpStatusCode.Conflict ? first : second;
         Assert.Equal(HttpStatusCode.Created, success.StatusCode);
         await HttpAssert.ProblemAsync(conflict, HttpStatusCode.Conflict);
+        Assert.Contains(StringConstants.AccountChangedConcurrently, await conflict.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(2, roleWrites);
         await using var db = Environment.CreateDbContext();
         string normalizedName = request.UserName.ToUpperInvariant();
         var user = await db.Users.AsNoTracking().SingleAsync(x => x.NormalizedUserName == normalizedName);
