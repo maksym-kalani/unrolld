@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.StoredFiles;
+using Unrolld.Business.Models.Users;
 
 namespace Unrolld.Business.Interfaces;
 
@@ -203,6 +204,12 @@ public interface ICampaignService
     /// <returns>The selected session page and the total number of matches.</returns>
     Task<PagedResponse<CampaignSessionResponse>> QuerySessionsAsync(long id, CampaignSessionQueryRequest request,
         CancellationToken ct = default);
+
+    /// <summary>Counts credited play after the caller checks profile visibility.</summary>
+    /// <param name="userId">The account whose credited sessions to count.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>Session counts by role and distinct game and campaign counts.</returns>
+    Task<UserProfileStatisticsResponse> GetUserPlayStatisticsAsync(long userId, CancellationToken ct = default);
 
     /// <summary>Lists current campaigns that match the filters.</summary>
     /// <param name="request">The filters, sort order, and page selection.</param>

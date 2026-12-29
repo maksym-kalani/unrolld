@@ -28,6 +28,14 @@ public class UsersController(IUsersService service) : ControllerBase
         return profile is null ? NotFound() : Ok(profile);
     }
 
+    [HttpGet("{id:long}/statistics")]
+    [ResponseCache(NoStore = true)]
+    public async Task<ActionResult<UserProfileStatisticsResponse>> GetProfileStatistics(long id, CancellationToken ct)
+    {
+        var statistics = await service.GetProfileStatisticsAsync(id, ct);
+        return statistics is null ? NotFound() : Ok(statistics);
+    }
+
     [HttpPut("{id:long}/links")]
     [ResponseCache(NoStore = true)]
     public async Task<ActionResult<IReadOnlyList<UserProfileLinkResponse>>> ReplaceProfileLinks(long id,
