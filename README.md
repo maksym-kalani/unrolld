@@ -20,9 +20,6 @@ devenv up
 
 This starts PostgreSQL. Run it in a separate terminal (or use `-d` for detached mode).
 
-The local database name is `unrolld`. An existing local `app` database is not renamed automatically.
-Back up data before you explicitly rename the database to `unrolld` or recreate it. Recreation deletes existing data.
-
 ### 2. Enter the dev shell
 
 In another terminal:
