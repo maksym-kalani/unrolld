@@ -47,7 +47,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         RequestValidationHelper.Validate(request);
         var creatorId = authContext.GetUserIdOrThrow();
         var stamp = authContext.SecurityStamp ?? throw new AuthenticationException(StringConstants.AuthenticationRequired);
-        var weekdays = request.Schedule is { } schedule ? NormalizeWeekdays(schedule) : null;
+        var weekdays = request.Schedule is { } schedule ? NormalizeWeekdays(schedule.Weekdays) : null;
 
         for (var attempt = 0; attempt < 3; attempt++)
         {
@@ -261,19 +261,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             }
             else
             {
-                context.CampaignLifecycleChanges.Add(new CampaignLifecycleChange
-                {
-                    CampaignId = id,
-                    ActorUserId = actorId,
-                    EffectiveOn = date,
-                    RecordedAt = instant.UtcDateTime,
-                    Kind = status switch
-                    {
-                        CampaignStatus.Paused => CampaignLifecycleChangeKind.Paused,
-                        _ when previousStatus == CampaignStatus.Paused => CampaignLifecycleChangeKind.Resumed,
-                        _ => CampaignLifecycleChangeKind.Reactivated,
-                    },
-                });
+                AddStatusChange(campaign, previousStatus, actorId, date, instant.UtcDateTime);
             }
 
             await context.SaveChangesAsync(ct);
@@ -285,6 +273,24 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         {
             throw new ConflictException(StringConstants.CampaignChangedConcurrently);
         }
+    }
+
+    private void AddStatusChange(Campaign campaign, CampaignStatus previousStatus, long actorId, DateOnly date,
+        DateTime recordedAt)
+    {
+        context.CampaignLifecycleChanges.Add(new CampaignLifecycleChange
+        {
+            CampaignId = campaign.Id,
+            ActorUserId = actorId,
+            EffectiveOn = date,
+            RecordedAt = recordedAt,
+            Kind = campaign.Status switch
+            {
+                CampaignStatus.Paused => CampaignLifecycleChangeKind.Paused,
+                _ when previousStatus == CampaignStatus.Paused => CampaignLifecycleChangeKind.Resumed,
+                _ => CampaignLifecycleChangeKind.Reactivated,
+            },
+        });
     }
 
     private Task<User> LoadActorAsync(long actorId, DateTime now, CancellationToken ct)
@@ -970,7 +976,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
-        var weekdays = NormalizeWeekdays(request);
+        var weekdays = NormalizeWeekdays(request.Weekdays);
         var actorId = authContext.GetUserIdOrThrow();
         var today = InstanceCalendarHelper.GetDate(timeProvider.GetUtcNow(), instanceZone);
         try
@@ -998,10 +1004,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             DateOnly[] reserve = [];
             (CampaignSession Session, DateOnly Date)[] moves = [];
             if (current is null && campaign.Status == CampaignStatus.Ongoing)
-            {
-                var (dates, upcoming) = await ReadOccurrenceDatesAsync(id, today, ct);
-                reserve = RequiredScheduleDates(start, today, weekdays, dates, ct, Math.Max(0, UpcomingSessionReserve - upcoming));
-            }
+                reserve = await PlanInitialReserveAsync(id, start, today, weekdays, ct);
             else if (current is not null && weekdaysChanged)
             {
                 moves = await PlanScheduleMovesAsync(id, start, today, weekdays, ct);
@@ -1026,6 +1029,66 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
 
             await NotifyAsync(transaction, recipients, NotificationKind.CampaignDaysChanged,
                 StringConstants.CampaignDaysChangedTitle, StringConstants.CampaignDaysChangedDescription,
+                new NotificationContext { ActorUserId = actorId, CampaignId = id }, ct);
+            await transaction.CommitAsync(ct);
+            return campaign.ToResponse(master.UserId, userIds, weekdays);
+        }
+        catch (Exception ex) when (ex.IsPostgresDeadlock())
+        {
+            throw new ConflictException(StringConstants.CampaignChangedConcurrently);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<CampaignResponse> ConvertToRecurringAsync(long id, ConvertCampaignToRecurringRequest request,
+        CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        var weekdays = NormalizeWeekdays(request.Weekdays);
+        var actorId = authContext.GetUserIdOrThrow();
+        try
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(ct);
+            var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
+            var master = RequireCampaignManager(campaign, actorId);
+            if (!campaign.IsOneshot)
+                throw new ConflictException(StringConstants.CampaignAlreadyRecurring);
+
+            var previousStatus = campaign.Status;
+            var instant = timeProvider.GetUtcNow();
+            var today = InstanceCalendarHelper.GetDate(instant, instanceZone);
+            var reserve = previousStatus == CampaignStatus.Paused
+                ? [] : await PlanInitialReserveAsync(id, today, today, weekdays, ct);
+            var userIds = campaign.Participants.OrderBy(participant => participant.Id)
+                .Select(participant => participant.UserId).ToArray();
+            var recipients = userIds.Where(userId => userId != actorId).ToArray();
+            await CoordinateAccountsAsync(recipients, actor, ct);
+            campaign.IsOneshot = false;
+            campaign.TrackingStartDate = today;
+            if (previousStatus == CampaignStatus.Ended)
+                campaign.Status = CampaignStatus.Ongoing;
+            await context.SaveChangesAsync(ct);
+
+            AddScheduleRevision(campaign, today, 1, weekdays);
+            context.CampaignLifecycleChanges.Add(new CampaignLifecycleChange
+            {
+                CampaignId = id,
+                ActorUserId = actorId,
+                EffectiveOn = today,
+                RecordedAt = instant.UtcDateTime,
+                Kind = CampaignLifecycleChangeKind.ModeChanged,
+                PreviousIsOneshot = true,
+                NewIsOneshot = false,
+            });
+            if (previousStatus == CampaignStatus.Ended)
+                AddStatusChange(campaign, previousStatus, actorId, today, instant.UtcDateTime);
+            if (reserve.Length != 0)
+                await RecordSessionsAsync(campaign, reserve, transaction, ct);
+            else
+                await context.SaveChangesAsync(ct);
+
+            await NotifyAsync(transaction, recipients, NotificationKind.CampaignModeChanged,
+                StringConstants.CampaignModeChangedTitle, StringConstants.CampaignModeChangedDescription,
                 new NotificationContext { ActorUserId = actorId, CampaignId = id }, ct);
             await transaction.CommitAsync(ct);
             return campaign.ToResponse(master.UserId, userIds, weekdays);
@@ -1276,8 +1339,14 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             Weekdays = weekdays,
         });
 
-    private static string[] NormalizeWeekdays(UpdateCampaignScheduleRequest request) =>
-        request.Weekdays.OrderBy(Enum.Parse<DayOfWeek>).ToArray();
+    private static string[] NormalizeWeekdays(string[] weekdays) => weekdays.OrderBy(Enum.Parse<DayOfWeek>).ToArray();
+
+    private async Task<DateOnly[]> PlanInitialReserveAsync(long id, DateOnly start, DateOnly today, string[] weekdays,
+        CancellationToken ct)
+    {
+        var (dates, upcoming) = await ReadOccurrenceDatesAsync(id, today, ct);
+        return RequiredScheduleDates(start, today, weekdays, dates, ct, Math.Max(0, UpcomingSessionReserve - upcoming));
+    }
 
     private static void RequireTrackingStartOnOrAfterCreation(DateOnly? start, DateOnly createdOn)
     {
