@@ -8,6 +8,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddHostedService<NotificationCleanupJob>();
         services.AddHostedService<CampaignSessionGenerationJob>();
+        services.AddHostedService<YearlyRecapJob>();
         services.AddHostedService<RecoveryEmailJob>();
         return services;
     }

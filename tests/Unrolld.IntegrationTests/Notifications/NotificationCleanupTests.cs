@@ -26,8 +26,9 @@ public sealed class NotificationCleanupTests : IntegrationTestBase
         Environment.ConfigureServices = services =>
         {
             services.AddSingleton<TimeProvider>(_clock);
-            services.Remove(services.Single(service => service.ServiceType == typeof(IHostedService)
-                && service.ImplementationType?.Name == "CampaignSessionGenerationJob"));
+            foreach (var job in services.Where(service => service.ServiceType == typeof(IHostedService)
+                && service.ImplementationType?.Name is "CampaignSessionGenerationJob" or "YearlyRecapJob").ToArray())
+                services.Remove(job);
         };
         Environment.Interceptors.Add(_probe);
     }

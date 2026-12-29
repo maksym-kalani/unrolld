@@ -18,6 +18,8 @@ public static class NotificationMapper
         CampaignId = request.Context.CampaignId,
         InvitationId = request.Context.InvitationId,
         SessionId = request.Context.SessionId,
+        RecapId = request.Context.RecapId,
+        Year = request.Context.Year,
         CreatedAt = createdAt,
     };
 
@@ -36,6 +38,8 @@ public static class NotificationMapper
             CampaignId = notification.CampaignId,
             InvitationId = notification.InvitationId,
             SessionId = notification.SessionId,
+            RecapId = notification.RecapId,
+            Year = notification.Year,
         },
         CreatedAt = notification.CreatedAt,
         IsSeen = notification.SeenAt.HasValue,

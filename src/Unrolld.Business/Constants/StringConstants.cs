@@ -139,6 +139,8 @@ public static class StringConstants
     public const string InvitationDeclinedDescription = "The recipient declined your invitation.";
 
     // Notifications
+    public const string YearlyRecapReadyTitle = "Your yearly play recap is ready";
+    public const string YearlyRecapReadyDescription = "View your recorded play for the year.";
     public const string InvalidNotificationContext = "The context fields must match the notification kind.";
     public const string NotificationSelectionNotFound = "One or more notifications are not available.";
 

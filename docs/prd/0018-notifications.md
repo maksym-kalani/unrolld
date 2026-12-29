@@ -74,13 +74,15 @@ Historical API and schema sketches do not define requirements for this story.
 | `CampaignParticipantLeft` | `actorUserId`, `campaignId` |
 | `CampaignParticipantRemoved` | `actorUserId`, `campaignId`, `participantUserId` |
 | `CampaignMasterChanged` | `actorUserId`, `campaignId`, `previousMasterUserId`, `newMasterUserId` |
+| `YearlyRecapReady` | `recapId`, `year` |
 
 [PRD 0028](0028-automatic-campaign-session-accounting.md#schedule-setup-and-changes) defines when to send `CampaignDaysChanged`.
 [PRD 0029](0029-oneshot-to-recurring-conversion.md#business-rules) defines when to send `CampaignModeChanged`.
+[PRD 0034](0034-personal-yearly-play-recap.md#delivery-retention-and-access) defines when to send `YearlyRecapReady`.
 
 `campaignId` identifies the future campaign record. It does not identify a game in the catalog.
 
-For `NewFollower`, `actorUserId` identifies the follower. For `InvitationReceived`, it identifies the sender. For `InvitationAccepted` and `InvitationDeclined`, it identifies the user who responded. For all other kinds, it identifies the user who did the action.
+For `NewFollower`, `actorUserId` identifies the follower. For `InvitationReceived`, it identifies the sender. For `InvitationAccepted` and `InvitationDeclined`, it identifies the user who responded. For all other kinds with an actor, it identifies the user who did the action. `YearlyRecapReady` has no actor.
 
 ## Acceptance criteria
 

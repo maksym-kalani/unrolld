@@ -6,7 +6,6 @@ namespace Unrolld.Business.Models.Notifications;
 
 public sealed class NotificationContext
 {
-    [Required]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [Range(1, long.MaxValue, ErrorMessage = StringConstants.InvalidIdentifier)]
     public long? ActorUserId { get; init; }
@@ -34,4 +33,12 @@ public sealed class NotificationContext
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [Range(1, long.MaxValue, ErrorMessage = StringConstants.InvalidIdentifier)]
     public long? SessionId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Range(1, long.MaxValue, ErrorMessage = StringConstants.InvalidIdentifier)]
+    public long? RecapId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Range(1, 9999)]
+    public int? Year { get; init; }
 }

@@ -28,6 +28,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IUsersService, UsersService>();
         services.AddScoped<INotificationsService, NotificationsService>();
         services.AddScoped<IFeedService, FeedService>();
+        services.AddScoped<IRecapService, RecapService>();
         services.AddOptions<BrevoEmailSettings>()
             .Configure(options =>
             {

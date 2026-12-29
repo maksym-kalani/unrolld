@@ -740,6 +740,9 @@ namespace Unrolld.Data.Migrations
                     b.Property<long?>("PreviousMasterUserId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("RecapId")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("RecipientId")
                         .HasColumnType("bigint");
 
@@ -753,6 +756,9 @@ namespace Unrolld.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("Year")
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -1125,6 +1131,41 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("UserProfileLinks");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.UserRecap", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("GeneratedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Metrics")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateOnly>("PeriodEndDateExclusive")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("PeriodStartDate")
+                        .HasColumnType("date");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Year")
+                        .IsUnique();
+
+                    b.ToTable("UserRecaps");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.UserWishlistGame", b =>
                 {
                     b.Property<long>("UserId")
@@ -1142,6 +1183,25 @@ namespace Unrolld.Data.Migrations
                     b.HasIndex("GameId");
 
                     b.ToTable("UserWishlistGames");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.YearlyRecapProgress", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("FirstIssueYear")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("NextIssueYear")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("YearlyRecapProgress");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<long>", b =>
@@ -1585,6 +1645,15 @@ namespace Unrolld.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.UserRecap", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.UserWishlistGame", b =>

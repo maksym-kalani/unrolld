@@ -11,7 +11,7 @@ Unrolld helps you keep track of the tabletop role-playing games you play. Record
 - **Play statistics:** see session totals, games played, campaigns, and session counts in player and master roles.
 - **Characters and groups:** keep character records and pictures, manage invitations and participants, and record session attendance.
 - **Player profiles:** share profile links, keep favorites and wishlists, follow other players, and browse their activity.
-- **Yearly recap (planned):** revisit your games, sessions, co-players, reviews, and play patterns in a personal annual summary.
+- **Yearly recap:** revisit your games, sessions, co-players, reviews, and play patterns in a personal annual summary.
 - **Account management:** password recovery, roles, and moderation tools.
 
 ## Self-hosting

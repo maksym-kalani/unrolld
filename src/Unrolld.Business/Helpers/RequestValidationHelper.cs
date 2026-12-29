@@ -101,14 +101,18 @@ internal static class RequestValidationHelper
     {
         Validate(context);
 
-        var needsCampaign = kind != NotificationKind.NewFollower;
+        var isRecap = kind == NotificationKind.YearlyRecapReady;
+        var needsCampaign = !isRecap && kind != NotificationKind.NewFollower;
         var needsInvitation = kind is NotificationKind.InvitationReceived or NotificationKind.InvitationAccepted
             or NotificationKind.InvitationDeclined;
         var needsSession = kind is NotificationKind.SessionDateChanged or NotificationKind.SessionCancelled;
         var needsParticipant = kind == NotificationKind.CampaignParticipantRemoved;
         var needsMasters = kind == NotificationKind.CampaignMasterChanged;
 
-        if (context.CampaignId.HasValue != needsCampaign
+        if (context.ActorUserId.HasValue == isRecap
+            || context.RecapId.HasValue != isRecap
+            || context.Year.HasValue != isRecap
+            || context.CampaignId.HasValue != needsCampaign
             || context.InvitationId.HasValue != needsInvitation
             || context.SessionId.HasValue != needsSession
             || (context.ParticipantUserId is not null) != needsParticipant
