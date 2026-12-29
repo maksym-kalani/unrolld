@@ -122,6 +122,7 @@ Missing product behavior is not represented by skipped tests or passing assertio
 ### Account access
 
 Source: [SDD 0002](0002-account-access.md#requirements-coverage-and-verification).
+The logout and renewal change verifies sequential behavior. The broader concurrency checks below remain deferred for that change.
 
 | PRD criterion | Design section | Target check |
 |---|---|---|
@@ -129,7 +130,7 @@ Source: [SDD 0002](0002-account-access.md#requirements-coverage-and-verification
 | US-0001-AC-02 | Settings and validation; registration and login. | Check distinct sequential duplicate errors, normalized-name and email races, strength limits, and safe HTTP 409 on concurrent state conflicts before duplicate checks. |
 | US-0001-AC-03 | Registration and login. | Check real username normalization, successful login claims, wrong passwords, and absence of a separate email-login option. |
 | US-0001-AC-04 | Registration and login; JWT validation. | Check failed-password lockout, permanent and temporary bans, deletion, and disclosure only after correct password proof through HTTP. |
-| US-0001-AC-05 | Renewal and revocation. | Check rotation, invalid records, concurrent use, replay stamp persistence, and termination commit before replay failure. |
+| US-0001-AC-05 | Renewal and revocation. | Check rotation, invalid records, replay stamp persistence, and termination commit before replay failure. Concurrent use remains deferred. |
 | US-0001-AC-06 | Settings and validation; renewal and revocation. | Issue more than five credentials. Check that no count rejection, eviction, or replacement cap applies. |
 | US-0001-AC-07 | Requests and responses; renewal and revocation. | Send authenticated logout without a body. Check old bearer and refresh credentials fail for that account only. |
 | US-0001-AC-08 | Password change and recovery. | Check current-password proof and atomic password, stamp, and refresh changes. Check that the caller must sign in again. |
@@ -143,7 +144,7 @@ Source: [SDD 0002](0002-account-access.md#requirements-coverage-and-verification
 | US-0001-AC-16 | Password change and recovery; registration and login. | Check no confirmation prerequisite, one-hour expiry, and single use with persistent DataProtection keys. |
 | US-0001-AC-17 | Account concurrency and atomic writes; JWT validation. | Race login and refresh against logout, replay, password change, and reset. Also race against ban, lift, deletion, role changes, and failed-password writes. Check access cutoff. |
 | US-0001-AC-18 | Error responses and secret protection. | Check captured logs and HTTP responses for recovery and SMTP secrets. Test the disabled-mode exception separately. |
-| US-0001-AC-19 | Account concurrency and atomic writes; renewal and revocation. | Inject default-role, credential, password, commit, and cleanup failures. Check rollback or preservation of a committed rotation response. |
+| US-0001-AC-19 | Account concurrency and atomic writes; renewal and revocation. | Inject default-role, credential, password, commit, and cleanup failures. Check termination and rotation rollback and preservation of a committed rotation response. |
 | US-0001-AC-20 | v0.1 recovery delivery. | Use the existing job clock and a controlled transport. Check that success removes a row and failure or cancellation leaves it pending. Check deletion removes only the account's rows. |
 | US-0001-AC-21 | Renewal and revocation. | Replay just before, at, and after original expiry. Check retained rows, cleanup, and preservation of later credentials after expired replay. |
 | US-0001-AC-22–23 | Registration and login; account concurrency and atomic writes. | Check role-only seeds, sequential initial registration, and a concurrent initial Admin winner with a 409 loser and no partial writes. Check that a separate resubmission creates a User. Keep failed-registration rollback, deleted or disabled ordinary accounts without an Admin, and restart checks. Source: explicit user bootstrap and single-attempt registration decisions, 2026-12-29. |
@@ -288,7 +289,7 @@ Source: [SDD 0010](0010-api-infrastructure.md#requirements-coverage-and-verifica
 
 ## Open questions and risks
 
-- Shared account-write coordination, atomic reset, global logout, replay termination, and removal of the session cap remain product gaps.
+- Cross-request account-write coordination and atomic reset remain product gaps. The logout and replay tests cover sequential cutoff.
 - Role audit, directory privacy, self-deletion, removal of account PII other than the retained ID, and independent moderation restrictions remain incomplete.
 - Barriers, database failure injection, real expiry, migrations, and host restart have tests. They do not establish the missing product guarantees.
 - Exact `BannedUntil == now` validation at the private ban-write clock instant is unverified. Query-time equality and neighboring expiry cases have tests.

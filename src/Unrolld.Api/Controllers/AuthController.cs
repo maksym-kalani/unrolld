@@ -24,17 +24,18 @@ public class AuthController(IAuthService authService) : ControllerBase
 
     [AllowAnonymous]
     [HttpPost("login")]
-    public async Task<ActionResult<AuthResponse>> Login([FromBody] LoginRequest request)
+    public async Task<ActionResult<AuthResponse>> Login([FromBody] LoginRequest request, CancellationToken ct = default)
     {
-        var response = await authService.LoginAsync(request);
+        var response = await authService.LoginAsync(request, ct);
         return Ok(response);
     }
 
     [AllowAnonymous]
     [HttpPost("refresh")]
-    public async Task<ActionResult<AuthResponse>> Refresh([FromBody] RefreshTokenRequest request)
+    public async Task<ActionResult<AuthResponse>> Refresh([FromBody] RefreshTokenRequest request,
+        CancellationToken ct = default)
     {
-        var response = await authService.RefreshTokenAsync(request);
+        var response = await authService.RefreshTokenAsync(request, ct);
         return Ok(response);
     }
 
@@ -57,9 +58,9 @@ public class AuthController(IAuthService authService) : ControllerBase
 
     [Authorize]
     [HttpPost("revoke")]
-    public async Task<IActionResult> Revoke([FromBody] RefreshTokenRequest request)
+    public async Task<IActionResult> Revoke(CancellationToken ct = default)
     {
-        await authService.RevokeRefreshTokenAsync(request);
+        await authService.LogoutAsync(ct);
         return NoContent();
     }
 

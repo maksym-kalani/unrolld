@@ -15,27 +15,29 @@ public interface IAuthService
     Task<AuthResponse> RegisterAsync(RegisterRequest request);
 
     /// <summary>
-    /// Checks account credentials and issues access and refresh tokens.
-    /// Ban details require a valid password when the account is locked.
+    /// Issues access and refresh tokens to an eligible account after password verification.
+    /// Ban details require a valid password.
     /// </summary>
     /// <param name="request">The account name and password.</param>
+    /// <param name="ct">The cancellation token.</param>
     /// <returns>The issued tokens and access-token expiry time.</returns>
-    Task<AuthResponse> LoginAsync(LoginRequest request);
+    Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken ct = default);
 
     /// <summary>
-    /// Replaces an active refresh token and issues new tokens.
-    /// Reuse of a rotated token revokes the account's active refresh tokens.
+    /// Replaces an active refresh token for an eligible account.
+    /// Reuse of a rotated token before its original expiry ends access on all devices.
     /// </summary>
     /// <param name="request">The refresh token to replace.</param>
+    /// <param name="ct">The cancellation token.</param>
     /// <returns>The issued tokens and access-token expiry time.</returns>
-    Task<AuthResponse> RefreshTokenAsync(RefreshTokenRequest request);
+    Task<AuthResponse> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken ct = default);
 
     /// <summary>
-    /// Revokes an active refresh token owned by the current account.
+    /// Ends access on all devices for the authenticated account.
     /// </summary>
-    /// <param name="request">The refresh token to revoke.</param>
-    /// <returns>A task that completes when the token is revoked.</returns>
-    Task RevokeRefreshTokenAsync(RefreshTokenRequest request);
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes when termination commits.</returns>
+    Task LogoutAsync(CancellationToken ct = default);
 
     /// <summary>
     /// Ensures that the account identified by ID has the recognized role.

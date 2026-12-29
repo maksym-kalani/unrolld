@@ -24,7 +24,7 @@ Deletion does not inspect retained content for PII or define log and backup rete
 It checks missing and already-deleted accounts before starting its transaction.
 It removes roles and password, then replaces username and email with values derived from the unchanged account ID.
 It clears phone fields, disables two-factor authentication, sets permanent Identity lockout, and sets `DeletedAt`.
-It revokes active refresh records through [RefreshTokenOps](../../src/Unrolld.Business/Helpers/RefreshTokenOps.cs).
+It revokes active refresh records through [RefreshTokenHelper](../../src/Unrolld.Business/Helpers/RefreshTokenHelper.cs).
 It keeps the account ID, linked bans, claims, external logins, stored Identity tokens, and old refresh rows.
 It does not explicitly clear stored authenticator keys or recovery material.
 No self-service endpoint, last-working-Admin safeguard, or complete privacy inventory exists in this flow.

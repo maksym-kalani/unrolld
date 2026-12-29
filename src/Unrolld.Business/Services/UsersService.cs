@@ -559,7 +559,7 @@ public class UsersService(
             .Where(favorite => favorite.UserId == user.Id).ExecuteDeleteAsync(ct);
         await dbContext.UserWishlistGames.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(selection => selection.UserId == user.Id).ExecuteDeleteAsync(ct);
-        await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id, ct);
+        await RefreshTokenHelper.RevokeAllActiveAsync(dbContext, user.Id, ct);
         var picture = await RetireProfilePictureAsync(user, ct);
         await dbContext.SaveChangesAsync(ct);
         await campaigns.EndParticipationForDeletedUserAsync(user.Id, actingUserId, deletionTime, transaction, ct);

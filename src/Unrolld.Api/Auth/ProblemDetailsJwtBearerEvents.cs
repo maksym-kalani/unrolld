@@ -3,13 +3,17 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Unrolld.Api.Helpers;
 using Unrolld.Business.Constants;
+using Unrolld.Business.Extensions;
+using Unrolld.Data;
 using Unrolld.Data.Entities;
 
 namespace Unrolld.Api.Auth;
 
-public class ProblemDetailsJwtBearerEvents(UserManager<User> userManager) : JwtBearerEvents
+public class ProblemDetailsJwtBearerEvents(UserManager<User> userManager, AppDbContext dbContext,
+    TimeProvider timeProvider) : JwtBearerEvents
 {
     /// <inheritdoc />
     public override async Task TokenValidated(TokenValidatedContext context)
@@ -29,7 +33,12 @@ public class ProblemDetailsJwtBearerEvents(UserManager<User> userManager) : JwtB
         if (user is null || user.SecurityStamp != stampInToken)
         {
             context.Fail("Security stamp mismatch.");
+            return;
         }
+
+        if (user.IsDeleted || await dbContext.UserBans.ActiveForUser(id, timeProvider.GetUtcNow().UtcDateTime)
+                .AnyAsync(context.HttpContext.RequestAborted))
+            context.Fail("Account is not eligible.");
     }
 
     /// <inheritdoc />

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
@@ -44,6 +45,7 @@ public sealed class CredentialTests : IntegrationTestBase
         var rotated = await response.Content.ReadFromJsonAsync<AuthResponse>();
         Assert.NotNull(rotated);
         Assert.False(original.RefreshToken == rotated.RefreshToken);
+        Assert.Equal(new JwtSecurityTokenHandler().ReadJwtToken(rotated.AccessToken).ValidTo, rotated.ExpiresAt);
         Assert.False(original.AccessToken == rotated.AccessToken);
         await using var db = Environment.CreateDbContext();
         var tokens = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync();
@@ -200,33 +202,181 @@ public sealed class CredentialTests : IntegrationTestBase
         Assert.Equal(RevokeReason.SecurityRevocation, tokens.Single(x => x.Token == AccountAccessTests.Hash(replacement.RefreshToken)).RevokeReason);
         using var later = await client.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = replacement.RefreshToken });
         await HttpAssert.ProblemAsync(later, HttpStatusCode.Unauthorized);
+        using var bearer = Environment.CreateBearerClient(replacement);
+        using var protectedResponse = await bearer.GetAsync("/api/games");
+        await HttpAssert.ProblemAsync(protectedResponse, HttpStatusCode.Unauthorized);
     }
 
-    [Fact]
-    public async Task Refresh_OnExpiredHistory_CleansStaleRowsAfterCommittedRotation()
+    [Theory]
+    [InlineData(RevokeReason.Rotated)]
+    [InlineData(RevokeReason.UserRevoked)]
+    public async Task Refresh_OnIneligibleRevokedHistory_LeavesCurrentCredentialsIntact(RevokeReason reason)
     {
-        // Arrange
         var actor = await Environment.CreateActorAsync("User");
-        var stale = await Environment.LoginAsync(actor);
+        var old = await Environment.LoginAsync(actor);
         var current = await Environment.LoginAsync(actor);
         await using (var arrange = Environment.CreateDbContext())
         {
-            var token = await arrange.RefreshTokens.SingleAsync(x => x.Token == AccountAccessTests.Hash(stale.RefreshToken));
-            token.ExpiresAt = DateTime.UtcNow.AddDays(-1);
+            var token = await arrange.RefreshTokens.SingleAsync(x => x.Token == AccountAccessTests.Hash(old.RefreshToken));
+            token.RevokedAt = DateTime.UtcNow.AddDays(-2);
+            token.RevokeReason = reason;
+            if (reason == RevokeReason.Rotated)
+                token.ExpiresAt = DateTime.UtcNow.AddDays(-1);
             await arrange.SaveChangesAsync();
         }
+        using var anonymous = Environment.CreateClient();
+        using var bearer = Environment.CreateBearerClient(current);
+
+        using var rejected = await anonymous.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = old.RefreshToken });
+
+        await HttpAssert.ProblemAsync(rejected, HttpStatusCode.Unauthorized);
+        using var protectedResponse = await bearer.GetAsync("/api/games");
+        Assert.Equal(HttpStatusCode.OK, protectedResponse.StatusCode);
+        using var renewed = await anonymous.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = current.RefreshToken });
+        Assert.Equal(HttpStatusCode.OK, renewed.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Refresh_OnStaleHistory_BoundsCleanupWithoutWithholdingCommittedCredentials(bool failCleanup)
+    {
+        var actor = await Environment.CreateActorAsync("User");
+        var current = await Environment.LoginAsync(actor);
+        var expiry = DateTime.UtcNow.AddDays(-1);
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            arrange.RefreshTokens.AddRange(Enumerable.Range(0, 11).Select(index => new RefreshToken
+            {
+                UserId = actor.Id,
+                Token = AccountAccessTests.Hash($"expired-{index}"),
+                CreatedAt = expiry.AddDays(-7),
+                ExpiresAt = expiry,
+                RevokedAt = expiry.AddDays(-1),
+                RevokeReason = RevokeReason.Rotated
+            }));
+            await arrange.SaveChangesAsync();
+        }
+        _save.BeforeSave = db => failCleanup && db.ChangeTracker.Entries<RefreshToken>().Any(x => x.State == EntityState.Deleted)
+            ? throw new DbUpdateException("injected-cleanup-failure") : Task.CompletedTask;
         using var client = Environment.CreateClient();
 
-        // Act
         using var response = await client.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = current.RefreshToken });
+        _save.BeforeSave = null;
 
-        // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var replacement = await response.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.NotNull(replacement);
         await using var db = Environment.CreateDbContext();
-        var tokens = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync();
-        Assert.Equal(2, tokens.Count);
-        Assert.DoesNotContain(tokens, x => x.Token == AccountAccessTests.Hash(stale.RefreshToken));
-        Assert.Contains(tokens, x => x.Token == AccountAccessTests.Hash(current.RefreshToken) && x.RevokeReason == RevokeReason.Rotated);
+        var tokens = db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id);
+        Assert.Equal(failCleanup ? 11 : 1, await tokens.CountAsync(x => x.ExpiresAt == expiry));
+        Assert.Equal(RevokeReason.Rotated, (await tokens.SingleAsync(x => x.Token == AccountAccessTests.Hash(current.RefreshToken))).RevokeReason);
+        Assert.Null((await tokens.SingleAsync(x => x.Token == AccountAccessTests.Hash(replacement.RefreshToken))).RevokedAt);
+        if (!failCleanup)
+            return;
+
+        var warning = Assert.Single(Environment.Logs.Entries,
+            entry => entry.Category == "Unrolld.Business.Services.AuthService" && entry.Exception is DbUpdateException);
+        Assert.Equal("injected-cleanup-failure", warning.Exception!.Message);
+        Assert.False(warning.Message.Contains(current.RefreshToken, StringComparison.Ordinal));
+        Assert.False(warning.Message.Contains(replacement.RefreshToken, StringComparison.Ordinal));
+        using var renewed = await client.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = replacement.RefreshToken });
+        Assert.Equal(HttpStatusCode.OK, renewed.StatusCode);
+        Assert.Equal(1, await tokens.CountAsync(x => x.ExpiresAt == expiry));
+    }
+
+    [Fact]
+    public async Task Revoke_OnAuthenticatedAccount_EndsAccessOnBothDevicesOnlyForThatAccount()
+    {
+        var actor = await Environment.CreateActorAsync("User");
+        var first = await Environment.LoginAsync(actor);
+        var second = await Environment.LoginAsync(actor);
+        var unrelated = await Environment.LoginAsync(await Environment.CreateActorAsync("User"));
+        using var firstClient = Environment.CreateBearerClient(first);
+        using var secondClient = Environment.CreateBearerClient(second);
+        using var unrelatedClient = Environment.CreateBearerClient(unrelated);
+        using var anonymous = Environment.CreateClient();
+
+        using var unauthenticated = await anonymous.PostAsync("/api/auth/revoke", null);
+        await HttpAssert.ProblemAsync(unauthenticated, HttpStatusCode.Unauthorized);
+        using var logout = await firstClient.PostAsync("/api/auth/revoke", null);
+
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        foreach (var (auth, device) in new[] { (first, firstClient), (second, secondClient) })
+        {
+            using var denied = await device.GetAsync("/api/games");
+            await HttpAssert.ProblemAsync(denied, HttpStatusCode.Unauthorized);
+            using var refresh = await anonymous.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = auth.RefreshToken });
+            await HttpAssert.ProblemAsync(refresh, HttpStatusCode.Unauthorized);
+        }
+        using var otherAccess = await unrelatedClient.GetAsync("/api/games");
+        Assert.Equal(HttpStatusCode.OK, otherAccess.StatusCode);
+        using var otherRefresh = await anonymous.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = unrelated.RefreshToken });
+        Assert.Equal(HttpStatusCode.OK, otherRefresh.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Termination_OnRevocationWriteFailure_RollsBackStampAndActiveRefreshToken(bool replay)
+    {
+        var actor = await Environment.CreateActorAsync("User");
+        var original = await Environment.LoginAsync(actor);
+        using var anonymous = Environment.CreateClient();
+        var current = original;
+        if (replay)
+        {
+            using var rotation = await anonymous.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = original.RefreshToken });
+            Assert.Equal(HttpStatusCode.OK, rotation.StatusCode);
+            current = await rotation.Content.ReadFromJsonAsync<AuthResponse>();
+            Assert.NotNull(current);
+        }
+        using var bearer = Environment.CreateBearerClient(current);
+        await using var db = Environment.CreateDbContext();
+        var stamp = await db.Users.Where(x => x.Id == actor.Id).Select(x => x.SecurityStamp).SingleAsync();
+        _save.BeforeSave = context => context.ChangeTracker.Entries<RefreshToken>().Any(x => x.State == EntityState.Modified)
+            ? throw new DbUpdateException("injected-termination-failure") : Task.CompletedTask;
+
+        using var response = replay
+            ? await anonymous.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = original.RefreshToken })
+            : await bearer.PostAsync("/api/auth/revoke", null);
+        _save.BeforeSave = null;
+
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.InternalServerError);
+        Assert.Equal(stamp, await db.Users.Where(x => x.Id == actor.Id).Select(x => x.SecurityStamp).SingleAsync());
+        var token = await db.RefreshTokens.SingleAsync(x => x.Token == AccountAccessTests.Hash(current.RefreshToken));
+        Assert.Null(token.RevokedAt);
+        Assert.Null(token.RevokeReason);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Credentials_OnCurrentRestrictionWithUnchangedStamp_RejectsLoginRefreshAndBearer(bool deleted)
+    {
+        var actor = await Environment.CreateActorAsync("User");
+        var original = await Environment.LoginAsync(actor);
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            if (deleted)
+                (await arrange.Users.SingleAsync(x => x.Id == actor.Id)).DeletedAt = DateTime.UtcNow;
+            else
+                arrange.UserBans.Add(new UserBan { UserId = actor.Id, BannedAt = DateTime.UtcNow, Reason = "test" });
+            await arrange.SaveChangesAsync();
+        }
+        using var anonymous = Environment.CreateClient();
+        using var bearer = Environment.CreateBearerClient(original);
+
+        using var login = await anonymous.PostAsJsonAsync("/api/auth/login", new LoginRequest { UserName = actor.UserName, Password = actor.Password });
+        using var refresh = await anonymous.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenRequest { RefreshToken = original.RefreshToken });
+        using var protectedResponse = await bearer.GetAsync("/api/games");
+
+        await HttpAssert.ProblemAsync(login, HttpStatusCode.Unauthorized);
+        Assert.False(login.Headers.Contains("Set-Cookie"));
+        await HttpAssert.ProblemAsync(refresh, HttpStatusCode.Unauthorized);
+        await HttpAssert.ProblemAsync(protectedResponse, HttpStatusCode.Unauthorized);
+        await using var db = Environment.CreateDbContext();
+        Assert.Null((await db.RefreshTokens.SingleAsync(x => x.UserId == actor.Id)).RevokedAt);
     }
 
     [Theory]
