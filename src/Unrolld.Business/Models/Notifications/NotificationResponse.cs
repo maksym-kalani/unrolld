@@ -2,7 +2,7 @@ namespace Unrolld.Business.Models.Notifications;
 
 public class NotificationResponse
 {
-    public Guid Id { get; init; }
+    public long Id { get; init; }
     public required string Title { get; init; }
     public required string Description { get; init; }
     public required string Kind { get; init; }

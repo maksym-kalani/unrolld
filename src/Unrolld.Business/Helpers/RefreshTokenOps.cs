@@ -6,7 +6,7 @@ namespace Unrolld.Business.Helpers;
 
 internal static class RefreshTokenOps
 {
-    public static async Task RevokeAllActiveAsync(AppDbContext dbContext, string userId, CancellationToken ct = default)
+    public static async Task RevokeAllActiveAsync(AppDbContext dbContext, long userId, CancellationToken ct = default)
     {
         var activeTokens = await dbContext.RefreshTokens
             .Where(r => r.UserId == userId && r.RevokedAt == null && r.ExpiresAt > DateTime.UtcNow)

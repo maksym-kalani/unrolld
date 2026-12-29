@@ -11,16 +11,16 @@ public sealed class CampaignMapperTests
     {
         var campaign = new Campaign
         {
-            Id = Guid.NewGuid(),
+            Id = 208L,
             Name = "Campaign",
-            GameId = Guid.NewGuid(),
-            CreatorUserId = "creator",
+            GameId = 209L,
+            CreatorUserId = 15L,
             IsOneshot = true,
             Status = CampaignStatus.Ongoing,
             CreatedAt = DateTime.UnixEpoch,
         };
 
-        var result = campaign.ToResponse("master", ["creator", "master"]);
+        var result = campaign.ToResponse(16L, [15L, 16L]);
 
         Assert.Equal(campaign.Id, result.Id);
         Assert.Equal(campaign.GameId, result.GameId);
@@ -29,8 +29,8 @@ public sealed class CampaignMapperTests
         Assert.Equal("Ongoing", result.Status);
         Assert.Equal(campaign.CreatedAt, result.CreatedAt);
         Assert.Equal(campaign.CreatorUserId, result.CreatorUserId);
-        Assert.Equal("master", result.MasterUserId);
-        Assert.Equal<string>(["creator", "master"], result.UserIds);
+        Assert.Equal(16L, result.MasterUserId);
+        Assert.Equal<long>([15L, 16L], result.UserIds);
     }
 
     [Theory]
@@ -39,7 +39,7 @@ public sealed class CampaignMapperTests
     [InlineData(CampaignLifecycleChangeKind.Reactivated, "Ended", "Ongoing")]
     public void ToResponse_OnLifecycleTransition_MapsStatusContext(CampaignLifecycleChangeKind kind, string previous, string next)
     {
-        var row = new CampaignHistoryRow { ActorUserId = "actor", LifecycleKind = kind.ToString() };
+        var row = new CampaignHistoryRow { ActorUserId = 11L, LifecycleKind = kind.ToString() };
 
         var result = row.ToResponse();
 

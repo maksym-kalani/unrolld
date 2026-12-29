@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -28,21 +29,21 @@ public sealed class BansServiceTests
         sut = new BansService(userManager, context, logger, authContext);
     }
 
-    public static TheoryData<string?, string?> InvalidBanText => new()
+    public static TheoryData<long, string?> InvalidBanText => new()
     {
-        { null, "reason" },
-        { "canary\0", "reason" },
-        { "target", "   " },
-        { "target", "canary\0" },
-        { "target", new string('r', 501) }
+        { 0, "reason" },
+        { -1, "reason" },
+        { 12L, "   " },
+        { 12L, "canary\0" },
+        { 12L, new string('r', 501) }
     };
 
     [Theory]
     [MemberData(nameof(InvalidBanText))]
-    public async Task BanUserAsync_OnInvalidText_RejectsBeforeIdentity(string? userId, string? reason)
+    public async Task BanUserAsync_OnInvalidText_RejectsBeforeIdentity(long userId, string? reason)
     {
         // Arrange
-        var request = new BanUserRequest { UserId = userId!, Reason = reason! };
+        var request = new BanUserRequest { UserId = userId, Reason = reason! };
 
         // Act
         var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.BanUserAsync(request));
@@ -56,10 +57,10 @@ public sealed class BansServiceTests
     public async Task BanUserAsync_OnUnknownTarget_ReturnsNotFound()
     {
         // Arrange
-        authContext.UserId.Returns("actor");
-        userManager.FindByIdAsync("actor").Returns(new User { Id = "actor" });
-        userManager.FindByIdAsync("target").Returns((User?)null);
-        var request = new BanUserRequest { UserId = "target", Reason = "reason" };
+        authContext.UserId.Returns(11L);
+        userManager.FindByIdAsync("11").Returns(new User { Id = 11L });
+        userManager.FindByIdAsync("12").Returns((User?)null);
+        var request = new BanUserRequest { UserId = 12L, Reason = "reason" };
 
         // Act & Assert
         await Assert.ThrowsAsync<NotFoundException>(() => sut.BanUserAsync(request));
@@ -69,8 +70,8 @@ public sealed class BansServiceTests
     public async Task BanUserAsync_OnSelfBan_RejectsBeforeLookup()
     {
         // Arrange
-        authContext.UserId.Returns("actor");
-        var request = new BanUserRequest { UserId = "actor", Reason = "reason" };
+        authContext.UserId.Returns(11L);
+        var request = new BanUserRequest { UserId = 11L, Reason = "reason" };
 
         // Act
         var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.BanUserAsync(request));
@@ -84,8 +85,8 @@ public sealed class BansServiceTests
     public async Task BanUserAsync_OnPastDeadline_RejectsBeforeLookup()
     {
         // Arrange
-        authContext.UserId.Returns("actor");
-        var request = new BanUserRequest { UserId = "target", Reason = "reason", BannedUntil = DateTime.UnixEpoch };
+        authContext.UserId.Returns(11L);
+        var request = new BanUserRequest { UserId = 12L, Reason = "reason", BannedUntil = DateTime.UnixEpoch };
 
         // Act
         var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.BanUserAsync(request));
@@ -99,11 +100,11 @@ public sealed class BansServiceTests
     public async Task BanUserAsync_OnEqualRoleRank_ReturnsForbidden()
     {
         // Arrange
-        var actor = new User { Id = "actor" };
-        var target = new User { Id = "target" };
+        var actor = new User { Id = 11L };
+        var target = new User { Id = 12L };
         authContext.UserId.Returns(actor.Id);
-        userManager.FindByIdAsync(actor.Id).Returns(actor);
-        userManager.FindByIdAsync(target.Id).Returns(target);
+        userManager.FindByIdAsync(actor.Id.ToString(CultureInfo.InvariantCulture)).Returns(actor);
+        userManager.FindByIdAsync(target.Id.ToString(CultureInfo.InvariantCulture)).Returns(target);
         userManager.GetRolesAsync(actor).Returns(new List<string> { AppRoles.Moderator });
         userManager.GetRolesAsync(target).Returns(new List<string> { AppRoles.Moderator });
         var request = new BanUserRequest { UserId = target.Id, Reason = "reason" };
@@ -115,20 +116,20 @@ public sealed class BansServiceTests
         Assert.Equal(StringConstants.InsufficientPrivilegeToBan, error.Message);
     }
 
-    public static TheoryData<string?, string?> InvalidUnbanText => new()
+    public static TheoryData<long, string?> InvalidUnbanText => new()
     {
-        { "", null },
-        { "canary\0", null },
-        { "target", "canary\0" },
-        { "target", new string('r', 501) }
+        { 0, null },
+        { -1, null },
+        { 12L, "canary\0" },
+        { 12L, new string('r', 501) }
     };
 
     [Theory]
     [MemberData(nameof(InvalidUnbanText))]
-    public async Task UnbanUserAsync_OnInvalidText_RejectsBeforeIdentity(string? userId, string? reason)
+    public async Task UnbanUserAsync_OnInvalidText_RejectsBeforeIdentity(long userId, string? reason)
     {
         // Arrange
-        var request = new UnbanUserRequest { UserId = userId!, UnbanReason = reason };
+        var request = new UnbanUserRequest { UserId = userId, UnbanReason = reason };
 
         // Act
         var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.UnbanUserAsync(request));
@@ -139,9 +140,9 @@ public sealed class BansServiceTests
     }
 
     [Theory]
-    [InlineData("target\0", null)]
-    [InlineData(null, "issuer\0")]
-    public async Task QueryAsync_OnInvalidHistoryFilter_RejectsBeforeStorage(string? userId, string? bannedByUserId)
+    [InlineData(-1L, null)]
+    [InlineData(null, -1L)]
+    public async Task QueryAsync_OnInvalidHistoryFilter_RejectsBeforeStorage(long? userId, long? bannedByUserId)
     {
         // Arrange
         var request = new BanQueryRequest { UserId = userId, BannedByUserId = bannedByUserId };
@@ -161,7 +162,7 @@ public sealed class BansServiceTests
         // Arrange
         var target = ConfigureAllowedTarget();
         logger.IsEnabled(LogLevel.Debug).Returns(true);
-        var previous = category == "replacement" ? new UserBan { Id = Guid.NewGuid(), UserId = target.Id, Reason = "original", BannedAt = DateTime.UnixEpoch } : null;
+        var previous = category == "replacement" ? new UserBan { Id = 153L, UserId = target.Id, Reason = "original", BannedAt = DateTime.UnixEpoch } : null;
         var bans = new MockQuery<UserBan>();
         context.Set<UserBan>().Returns(bans.Rows);
         bans.Provider.ExecuteAsync<Task<UserBan?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(previous));
@@ -183,15 +184,15 @@ public sealed class BansServiceTests
 
         // Assert
         Assert.NotNull(added);
-        Assert.NotEqual(Guid.Empty, added.Id);
-        Assert.Equal((target.Id, "actor", "new reason", expected), (added.UserId, added.BannedByUserId, added.Reason, added.BannedUntil));
+        Assert.Equal(0L, added.Id);
+        Assert.Equal((target.Id, 11L, "new reason", expected), (added.UserId, added.BannedByUserId, added.Reason, added.BannedUntil));
         await userManager.Received(1).SetLockoutEnabledAsync(target, true);
         await userManager.Received(1).SetLockoutEndDateAsync(target, expected is null ? DateTimeOffset.MaxValue : new DateTimeOffset(expected.Value));
         await userManager.Received(1).UpdateSecurityStampAsync(target);
         if (previous is not null)
         {
             Assert.Equal(added.BannedAt, previous.UnbannedAt);
-            Assert.Equal("actor", previous.UnbannedByUserId);
+            Assert.Equal(11L, previous.UnbannedByUserId);
             Assert.Equal(StringConstants.SupersededByNewBan, previous.UnbanReason);
             Assert.Equal("original", previous.Reason);
         }
@@ -207,7 +208,7 @@ public sealed class BansServiceTests
         // Arrange
         logger.IsEnabled(LogLevel.Debug).Returns(debug);
         var target = ConfigureAllowedTarget();
-        var selected = active ? new UserBan { Id = Guid.NewGuid(), UserId = target.Id, Reason = "reason" } : null;
+        var selected = active ? new UserBan { Id = 154L, UserId = target.Id, Reason = "reason" } : null;
         var bans = new MockQuery<UserBan>();
         context.Set<UserBan>().Returns(bans.Rows);
         bans.Provider.ExecuteAsync<Task<UserBan?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(selected));
@@ -223,7 +224,7 @@ public sealed class BansServiceTests
         {
             Assert.Null(error);
             Assert.NotNull(selected!.UnbannedAt);
-            Assert.Equal(("actor", "lift"), (selected.UnbannedByUserId, selected.UnbanReason));
+            Assert.Equal((11L, "lift"), (selected.UnbannedByUserId, selected.UnbanReason));
             await userManager.Received(1).SetLockoutEndDateAsync(target, null);
             await userManager.Received(1).ResetAccessFailedCountAsync(target);
         }
@@ -288,11 +289,11 @@ public sealed class BansServiceTests
     {
         // Arrange
         logger.IsEnabled(LogLevel.Debug).Returns(filtered);
-        var ban = new UserBan { Id = Guid.NewGuid(), UserId = "target", User = new User { Email = "target@example.test" }, BannedByUserId = "actor", Reason = "reason" };
+        var ban = new UserBan { Id = 155L, UserId = 12L, User = new User { Email = "target@example.test" }, BannedByUserId = 11L, Reason = "reason" };
         var bans = new MockQuery<UserBan>(ban);
         context.Set<UserBan>().Returns(bans.Rows);
         bans.Provider.ExecuteAsync<Task<int>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(4));
-        var request = new BanQueryRequest { Page = 2, PageSize = 3, UserId = filtered ? "target" : null, BannedByUserId = filtered ? "actor" : null, ActiveOnly = filtered };
+        var request = new BanQueryRequest { Page = 2, PageSize = 3, UserId = filtered ? 12L : null, BannedByUserId = filtered ? 11L : null, ActiveOnly = filtered };
 
         // Act
         var result = await sut.QueryAsync(request);
@@ -300,7 +301,7 @@ public sealed class BansServiceTests
         // Assert
         Assert.Equal((2, 3, 4), (result.Page, result.PageSize, result.TotalCount));
         var item = Assert.Single(result.Items);
-        Assert.Equal((ban.Id, "target", "target@example.test", "reason"), (item.Id, item.UserId, item.UserEmail, item.Reason));
+        Assert.Equal((ban.Id, 12L, "target@example.test", "reason"), (item.Id, item.UserId, item.UserEmail, item.Reason));
         var logs = logger.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log)).ToArray();
         Assert.Equal(filtered ? 2 : 1, logs.Length);
         Assert.All(logs, call => Assert.Equal(LogLevel.Debug, call.GetArguments()[0]));
@@ -316,11 +317,11 @@ public sealed class BansServiceTests
 
     private User ConfigureAllowedTarget()
     {
-        var actor = new User { Id = "actor" };
-        var target = new User { Id = "target" };
+        var actor = new User { Id = 11L };
+        var target = new User { Id = 12L };
         authContext.UserId.Returns(actor.Id);
-        userManager.FindByIdAsync(actor.Id).Returns(actor);
-        userManager.FindByIdAsync(target.Id).Returns(target);
+        userManager.FindByIdAsync(actor.Id.ToString(CultureInfo.InvariantCulture)).Returns(actor);
+        userManager.FindByIdAsync(target.Id.ToString(CultureInfo.InvariantCulture)).Returns(target);
         userManager.GetRolesAsync(actor).Returns(new List<string> { AppRoles.Admin });
         userManager.GetRolesAsync(target).Returns(new List<string> { AppRoles.User });
         userManager.SetLockoutEnabledAsync(target, true).Returns(IdentityResult.Success);
@@ -338,31 +339,31 @@ public sealed class BansServiceTests
     public async Task BanOrLift_OnMissingActor_RejectsBeforeTargetLookup(bool lift, bool missingClaim)
     {
         // Arrange
-        authContext.UserId.Returns(missingClaim ? null : "actor");
-        userManager.FindByIdAsync("actor").Returns((User?)null);
+        authContext.UserId.Returns(missingClaim ? null : 11L);
+        userManager.FindByIdAsync("11").Returns((User?)null);
         Func<Task> action = lift
-            ? () => sut.UnbanUserAsync(new UnbanUserRequest { UserId = "target" })
-            : () => sut.BanUserAsync(new BanUserRequest { UserId = "target", Reason = "reason" });
+            ? () => sut.UnbanUserAsync(new UnbanUserRequest { UserId = 12L })
+            : () => sut.BanUserAsync(new BanUserRequest { UserId = 12L, Reason = "reason" });
 
         // Act & Assert
         await Assert.ThrowsAsync<AuthenticationException>(action);
-        await userManager.DidNotReceive().FindByIdAsync("target");
+        await userManager.DidNotReceive().FindByIdAsync("12");
         if (missingClaim)
             Assert.Empty(userManager.ReceivedCalls());
         else
-            await userManager.Received(1).FindByIdAsync("actor");
+            await userManager.Received(1).FindByIdAsync("11");
     }
 
     [Fact]
     public async Task UnbanUserAsync_OnUnknownTarget_ReturnsNotFound()
     {
         // Arrange
-        authContext.UserId.Returns("actor");
-        userManager.FindByIdAsync("actor").Returns(new User { Id = "actor" });
-        userManager.FindByIdAsync("target").Returns((User?)null);
+        authContext.UserId.Returns(11L);
+        userManager.FindByIdAsync("11").Returns(new User { Id = 11L });
+        userManager.FindByIdAsync("12").Returns((User?)null);
 
         // Act & Assert
-        await Assert.ThrowsAsync<NotFoundException>(() => sut.UnbanUserAsync(new UnbanUserRequest { UserId = "target" }));
+        await Assert.ThrowsAsync<NotFoundException>(() => sut.UnbanUserAsync(new UnbanUserRequest { UserId = 12L }));
     }
 
     [Theory]
@@ -372,11 +373,11 @@ public sealed class BansServiceTests
     public async Task BanOrLift_OnHigherOrUnprivilegedTarget_DeniesByRoleRank(bool lift, string actorRole, string targetRole)
     {
         // Arrange
-        var actor = new User { Id = "actor" };
-        var target = new User { Id = "target" };
+        var actor = new User { Id = 11L };
+        var target = new User { Id = 12L };
         authContext.UserId.Returns(actor.Id);
-        userManager.FindByIdAsync(actor.Id).Returns(actor);
-        userManager.FindByIdAsync(target.Id).Returns(target);
+        userManager.FindByIdAsync(actor.Id.ToString(CultureInfo.InvariantCulture)).Returns(actor);
+        userManager.FindByIdAsync(target.Id.ToString(CultureInfo.InvariantCulture)).Returns(target);
         userManager.GetRolesAsync(actor).Returns(actorRole.Length == 0 ? new List<string>() : [actorRole]);
         userManager.GetRolesAsync(target).Returns(targetRole.Length == 0 ? new List<string>() : [targetRole]);
         Func<Task> action = lift

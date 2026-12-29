@@ -18,8 +18,8 @@ public sealed class CampaignInvitationsController(ICampaignService service) : Co
         [FromQuery] CampaignInvitationQueryRequest request, CancellationToken ct) =>
         await service.QueryInvitationsAsync(request, ct);
 
-    [HttpPut("campaign-invitations/{id:guid}/response")]
-    public async Task<IActionResult> Respond(Guid id, RespondToCampaignInvitationRequest request, CancellationToken ct)
+    [HttpPut("campaign-invitations/{id:long}/response")]
+    public async Task<IActionResult> Respond(long id, RespondToCampaignInvitationRequest request, CancellationToken ct)
     {
         await service.RespondToInvitationAsync(id, request, ct);
         return NoContent();

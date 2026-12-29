@@ -35,7 +35,7 @@ public sealed class ReviewServiceTests
     public async Task CreateAsync_OnInvalidFields_RejectsBeforeStorage(int rating, string? text)
     {
         // Arrange
-        var request = new CreateReviewRequest { GameId = Guid.NewGuid(), Rating = rating, Text = text! };
+        var request = new CreateReviewRequest { GameId = 110L, Rating = rating, Text = text! };
 
         // Act & Assert
         await Assert.ThrowsAsync<BusinessValidationException>(() => sut.CreateAsync(request));
@@ -49,7 +49,7 @@ public sealed class ReviewServiceTests
         var request = new UpdateReviewRequest { Rating = rating, Text = text! };
 
         // Act & Assert
-        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.UpdateAsync(Guid.Empty, request));
+        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.UpdateAsync(0L, request));
     }
 
     [Theory]
@@ -58,8 +58,8 @@ public sealed class ReviewServiceTests
     public async Task CreateAsync_OnParentLookup_MapsNotFoundOrAddsGeneratedReview(bool found)
     {
         // Arrange
-        authContext.UserId.Returns("author");
-        var parent = new Game { Id = Guid.NewGuid(), Name = "Game" };
+        authContext.UserId.Returns(14L);
+        var parent = new Game { Id = 111L, Name = "Game" };
         var games = new MockQuery<Game>();
         context.Set<Game>().Returns(games.Rows);
         games.Provider.ExecuteAsync<Task<Game?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(found ? parent : null));
@@ -80,8 +80,8 @@ public sealed class ReviewServiceTests
         }
         var result = await sut.CreateAsync(request);
         Assert.NotNull(added);
-        Assert.NotEqual(Guid.Empty, added.Id);
-        Assert.Equal((parent.Id, "author", request.Rating, request.Text), (added.GameId, added.AuthorId, added.Rating, added.Text));
+        Assert.Equal(0L, added.Id);
+        Assert.Equal((parent.Id, 14L, request.Rating, request.Text), (added.GameId, added.AuthorId, added.Rating, added.Text));
         Assert.Equal(0, added.CreatedAt.Ticks % TimeSpan.TicksPerMicrosecond);
         Assert.Equal((added.Id, added.AuthorId, added.CreatedAt), (result.Id, result.AuthorId, result.CreatedAt));
         await context.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
@@ -93,14 +93,14 @@ public sealed class ReviewServiceTests
     public async Task UpdateAsync_OnMissingOrForeignReview_MapsDependencyResultToDenial(bool found)
     {
         // Arrange
-        authContext.UserId.Returns("author");
+        authContext.UserId.Returns(14L);
         var reviews = new MockQuery<Review>();
         context.Set<Review>().Returns(reviews.Rows);
-        var review = found ? new Review { Id = Guid.NewGuid(), AuthorId = "other" } : null;
+        var review = found ? new Review { Id = 112L, AuthorId = 13L } : null;
         reviews.Provider.ExecuteAsync<Task<Review?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(review));
 
         // Act
-        var error = await Record.ExceptionAsync(() => sut.UpdateAsync(Guid.NewGuid(), new UpdateReviewRequest { Rating = 3, Text = "Updated" }));
+        var error = await Record.ExceptionAsync(() => sut.UpdateAsync(113L, new UpdateReviewRequest { Rating = 3, Text = "Updated" }));
 
         // Assert
         Assert.IsType(found ? typeof(AuthorizationException) : typeof(NotFoundException), error);
@@ -113,8 +113,8 @@ public sealed class ReviewServiceTests
     public async Task UpdateAsync_OnOwnedReview_ChangesOnlyEditableFieldsAfterParentCheck(bool parentFound)
     {
         // Arrange
-        authContext.UserId.Returns("author");
-        var review = new Review { Id = Guid.NewGuid(), AuthorId = "author", GameId = Guid.NewGuid(), Rating = 1, Text = "Original", CreatedAt = DateTime.UnixEpoch };
+        authContext.UserId.Returns(14L);
+        var review = new Review { Id = 114L, AuthorId = 14L, GameId = 115L, Rating = 1, Text = "Original", CreatedAt = DateTime.UnixEpoch };
         var reviews = new MockQuery<Review>();
         context.Set<Review>().Returns(reviews.Rows);
         reviews.Provider.ExecuteAsync<Task<Review?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<Review?>(review));
@@ -136,7 +136,7 @@ public sealed class ReviewServiceTests
         }
         var result = await sut.UpdateAsync(review.Id, request);
         Assert.Equal((request.Rating, request.Text), (review.Rating, review.Text));
-        Assert.Equal((review.Id, "author", DateTime.UnixEpoch), (result.Id, result.AuthorId, result.CreatedAt));
+        Assert.Equal((review.Id, 14L, DateTime.UnixEpoch), (result.Id, result.AuthorId, result.CreatedAt));
         await context.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
@@ -147,9 +147,9 @@ public sealed class ReviewServiceTests
     public async Task DeleteAsync_OnAuthorOrStaff_RemovesOnlyWhenPermitted(bool owner, bool staff)
     {
         // Arrange
-        authContext.UserId.Returns("actor");
+        authContext.UserId.Returns(11L);
         authContext.IsAuthorizedAsync("RequireModerator").Returns(staff);
-        var review = new Review { Id = Guid.NewGuid(), AuthorId = owner ? "actor" : "other", GameId = Guid.NewGuid() };
+        var review = new Review { Id = 116L, AuthorId = owner ? 11L : 13L, GameId = 117L };
         var reviews = new MockQuery<Review>();
         context.Set<Review>().Returns(reviews.Rows);
         reviews.Provider.ExecuteAsync<Task<Review?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<Review?>(review));
@@ -175,11 +175,11 @@ public sealed class ReviewServiceTests
     public async Task QueryAsync_OnSelectedDependencyRows_MapsCountAndEveryReview(bool populated)
     {
         // Arrange
-        Review[] items = populated ? [new() { Id = Guid.NewGuid(), AuthorId = "author", Rating = 2, Text = "First" }, new() { Id = Guid.NewGuid(), AuthorId = "author", Rating = 5, Text = "Second" }] : [];
+        Review[] items = populated ? [new() { Id = 118L, AuthorId = 14L, Rating = 2, Text = "First" }, new() { Id = 119L, AuthorId = 14L, Rating = 5, Text = "Second" }] : [];
         var reviews = new MockQuery<Review>(items);
         context.Set<Review>().Returns(reviews.Rows);
         reviews.Provider.ExecuteAsync<Task<int>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(populated ? 7 : 0));
-        var request = new ReviewQueryRequest { Page = 2, PageSize = 3, GameId = populated ? Guid.NewGuid() : null, AuthorId = populated ? "author" : null };
+        var request = new ReviewQueryRequest { Page = 2, PageSize = 3, GameId = populated ? 120L : null, AuthorId = populated ? 14L : null };
 
         // Act
         var result = await sut.QueryAsync(request);
@@ -209,12 +209,12 @@ public sealed class ReviewServiceTests
     public async Task Write_OnMissingAuthor_RejectsBeforeLookup(string operation)
     {
         // Arrange
-        authContext.UserId.Returns((string?)null);
+        authContext.UserId.Returns((long?)null);
         Func<Task> action = operation switch
         {
-            "create" => () => sut.CreateAsync(new CreateReviewRequest { GameId = Guid.NewGuid(), Rating = 3, Text = "Review" }),
-            "update" => () => sut.UpdateAsync(Guid.NewGuid(), new UpdateReviewRequest { Rating = 3, Text = "Review" }),
-            _ => () => sut.DeleteAsync(Guid.NewGuid()),
+            "create" => () => sut.CreateAsync(new CreateReviewRequest { GameId = 121L, Rating = 3, Text = "Review" }),
+            "update" => () => sut.UpdateAsync(122L, new UpdateReviewRequest { Rating = 3, Text = "Review" }),
+            _ => () => sut.DeleteAsync(123L),
         };
 
         // Act & Assert
@@ -226,8 +226,8 @@ public sealed class ReviewServiceTests
     [InlineData(0, 20, SortDirection.Asc, null)]
     [InlineData(1, 101, SortDirection.Asc, null)]
     [InlineData(1, 20, (SortDirection)99, null)]
-    [InlineData(1, 20, SortDirection.Asc, "author\0")]
-    public async Task QueryAsync_OnInvalidInput_RejectsBeforeStorage(int page, int size, SortDirection direction, string? authorId)
+    [InlineData(1, 20, SortDirection.Asc, -1L)]
+    public async Task QueryAsync_OnInvalidInput_RejectsBeforeStorage(int page, int size, SortDirection direction, long? authorId)
     {
         // Arrange
         var request = new ReviewQueryRequest { Page = page, PageSize = size, SortDirection = direction, AuthorId = authorId };

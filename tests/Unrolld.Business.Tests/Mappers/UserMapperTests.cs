@@ -15,9 +15,9 @@ public sealed class UserMapperTests
         // Arrange
         var projection = new UserDirectoryProjection
         {
-            Id = "member",
+            Id = 27L,
             UserName = "Member",
-            ProfilePictureId = hasPicture ? Guid.NewGuid() : null,
+            ProfilePictureId = hasPicture ? 203L : null,
         };
 
         // Act
@@ -35,15 +35,15 @@ public sealed class UserMapperTests
         // Arrange
         var first = new UserProfileLink { Label = "First", Url = "https://first.test", Position = 10 };
         var second = new UserProfileLink { Label = "Second", Url = "https://second.test", Position = 20 };
-        var game = new Game { Id = Guid.NewGuid(), Name = "Game", LogoId = Guid.NewGuid() };
-        var withoutLogo = new Game { Id = Guid.NewGuid(), Name = "Without logo" };
+        var game = new Game { Id = 204L, Name = "Game", LogoId = 205L };
+        var withoutLogo = new Game { Id = 206L, Name = "Without logo" };
         var user = new User
         {
-            Id = "member",
+            Id = 27L,
             UserName = "Member",
             CreatedAt = DateTime.UnixEpoch,
-            ProfilePictureId = Guid.NewGuid(),
-            UserRoles = [new() { Role = new IdentityRole("User") }, new() { Role = new IdentityRole("Moderator") }],
+            ProfilePictureId = 207L,
+            UserRoles = [new() { Role = new IdentityRole<long>("User") }, new() { Role = new IdentityRole<long>("Moderator") }],
             ProfileLinks = [second, first],
             FavoriteGames = [new() { GameId = game.Id, Game = game }, new() { GameId = withoutLogo.Id, Game = withoutLogo }],
         };
@@ -90,12 +90,12 @@ public sealed class UserMapperTests
         // Arrange
         var user = new User
         {
-            Id = "member",
+            Id = 27L,
             UserName = "Member",
             Email = "member@example.test",
             CreatedAt = DateTime.UnixEpoch,
             DeletedAt = deleted ? DateTime.UnixEpoch.AddDays(1) : null,
-            UserRoles = [new() { Role = new IdentityRole("User") }],
+            UserRoles = [new() { Role = new IdentityRole<long>("User") }],
             ProfileLinks =
             [
                 new() { Label = "Second", Url = "https://second.test", Position = 2 },

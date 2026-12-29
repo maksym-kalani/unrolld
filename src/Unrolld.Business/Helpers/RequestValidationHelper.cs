@@ -12,9 +12,9 @@ namespace Unrolld.Business.Helpers;
 
 internal static class RequestValidationHelper
 {
-    public static void ValidateId(string? id)
+    public static void ValidateId(long? id)
     {
-        if (string.IsNullOrWhiteSpace(id) || id.Contains('\0'))
+        if (id is null or <= 0)
             throw new BusinessValidationException(StringConstants.InvalidIdentifier);
     }
 
@@ -56,6 +56,9 @@ internal static class RequestValidationHelper
                 Validate((object?)link);
         else if (request is CreateNotificationRequest notificationRequest)
             ValidateNotificationContext(notificationRequest.Kind, notificationRequest.Context);
+        else if (request is MarkNotificationsAsSeenRequest selection)
+            foreach (var id in selection.NotificationIds)
+                ValidateId(id);
         else if (request is CreateCampaignRequest { IsOneshot: false, OneshotSessionDate: not null })
             throw new BusinessValidationException(StringConstants.CampaignSessionDateRequiresOneshot);
     }
@@ -88,15 +91,5 @@ internal static class RequestValidationHelper
             || (context.NewMasterUserId is not null) != needsMasters)
             throw new BusinessValidationException(StringConstants.InvalidNotificationContext);
 
-        if (context.CampaignId == Guid.Empty || context.InvitationId == Guid.Empty || context.SessionId == Guid.Empty)
-            throw new BusinessValidationException(StringConstants.InvalidIdentifier);
-
-        if (needsParticipant)
-            ValidateId(context.ParticipantUserId);
-        if (needsMasters)
-        {
-            ValidateId(context.PreviousMasterUserId);
-            ValidateId(context.NewMasterUserId);
-        }
     }
 }

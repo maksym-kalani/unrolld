@@ -20,7 +20,7 @@ public class UserRolesControllerTests
     public async Task AssignRole_OnNewMembership_ReturnsCreatedAtMembership()
     {
         // Arrange
-        var request = new AssignRoleRequest { UserId = "user-1", Role = AppRoles.Admin };
+        var request = new AssignRoleRequest { UserId = 21L, Role = AppRoles.Admin };
         authService.AssignRoleAsync(request).Returns(true);
 
         // Act
@@ -39,7 +39,7 @@ public class UserRolesControllerTests
     public async Task AssignRole_OnExistingMembership_ReturnsNoContent()
     {
         // Arrange
-        var request = new AssignRoleRequest { UserId = "user-1", Role = AppRoles.Admin };
+        var request = new AssignRoleRequest { UserId = 21L, Role = AppRoles.Admin };
         authService.AssignRoleAsync(request).Returns(false);
 
         // Act

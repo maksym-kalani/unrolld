@@ -10,6 +10,7 @@ public class ReviewConfiguration : IEntityTypeConfiguration<Review>
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<Review> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.HasKey(review => review.Id);
         builder.HasQueryFilter(QueryFilterNames.SoftDelete, review => review.Game.DeletedAt == null);
         builder.Property(review => review.Text).HasMaxLength(2000).IsRequired();

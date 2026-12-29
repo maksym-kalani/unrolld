@@ -9,6 +9,8 @@
 - Codebase inspected at: `7d0303ec6762f4b779ca01d8c3a40c9cebafc1f7`, with the earlier general GET changes in the working tree.
 - Related PRDs/SDDs: [Ratings and reviews](0016-game-system-ratings-and-reviews.md); [shared list queries](0009-shared-list-queries.md#sorting-and-page-validation); [account deletion](0007-user-deletion.md#attribution-across-retained-histories); [API errors](0010-api-infrastructure.md#errors-and-validation).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 Move all review actions from the nested game system route to `/api/reviews`. The GET can list reviews across systems or select one system.
@@ -55,8 +57,8 @@ If the parent or review is missing or hidden at lookup, return 404. If an overla
 |---|---|---|
 | `GET /api/reviews` | Any recognized role. | 200 with `PagedResponse<ReviewResponse>`. |
 | `POST /api/reviews` | Any recognized role without a review on the selected active game system. | 201 with `ReviewResponse` and `Location: /api/reviews/{reviewId}`. |
-| `PUT /api/reviews/{reviewId:guid}` | Author only. | 200 with `ReviewResponse`. |
-| `DELETE /api/reviews/{reviewId:guid}` | Author or a caller who meets `AppPolicies.RequireModerator`. | 204 without a body. |
+| `PUT /api/reviews/{reviewId:long}` | Author only. | 200 with `ReviewResponse`. |
+| `DELETE /api/reviews/{reviewId:long}` | Author or a caller who meets `AppPolicies.RequireModerator`. | 204 without a body. |
 
 The controller uses `AppPolicies.RequireUser` for every action. Staff cannot bypass game system visibility. There is no item GET and there are no nested aliases.
 
@@ -64,8 +66,8 @@ The controller uses `AppPolicies.RequireUser` for every action. Staff cannot byp
 
 | Input | Behavior |
 |---|---|
-| `gameId` | Optional `Guid?` with standard query binding. A valid GUID selects reviews with that foreign key. |
-| `authorId` | Optional string with `NoNullByte`. Omitted, empty, or whitespace-only input adds no filter. Match nonblank input without trimming, case conversion, or UUID parsing. |
+| `gameId` | Optional `long?` with standard query binding and a positive-ID range. A valid ID selects reviews with that foreign key. |
+| `authorId` | Optional `long?` with a positive-ID range. Omission adds no filter. Match the numeric foreign key. |
 | `page`, `pageSize` | Keep the existing page rules. The defaults are 1 and 20. The maximum page size is 100. |
 | `sortBy`, `sortDirection` | Keep the `CreatedAt` and `Rating` sort fields and both directions. With no selected field, use `CreatedAt Desc`. Break ties by ascending review ID. |
 
@@ -75,7 +77,7 @@ Keep the existing page envelope and review fields: `id`, `rating`, `text`, `auth
 
 ### Write requests and failures
 
-POST requires `gameId`, `rating`, and `text`. Use `[Required]` on a nullable `Guid` in `CreateReviewRequest`, as in [the favorite game request](../../src/Unrolld.Business/Models/Users/AddUserFavoriteGameRequest.cs). An omitted, null, or malformed game system ID returns 400. A valid GUID that does not identify an active game system returns 404.
+POST requires `gameId`, `rating`, and `text`. Use `[Required]` and a positive-ID range on a nullable `long` in `CreateReviewRequest`, as in [the favorite game request](../../src/Unrolld.Business/Models/Users/AddUserFavoriteGameRequest.cs). An omitted, null, or malformed game system ID returns 400. A positive numeric ID that does not identify an active game system returns 404.
 
 PUT still accepts only rating and text as editable fields. DELETE has no request body. An unknown review ID in either item route returns 404. Account and game system visibility rules are unchanged.
 
@@ -87,7 +89,7 @@ This is an incompatible HTTP and database change. Add one EF Core migration with
 
 ### Database object names
 
-This table records the original review migration. [RenameGameSystemsToGames](../../src/Unrolld.Data/Migrations/20261225153907_RenameGameSystemsToGames.cs) later renames the game reference.
+This table records the original review migration. The [numeric baseline](0038-numeric-entity-identifiers.md#migration-and-rollout) uses the current names and numeric keys.
 
 | Name before the review rename | Name after the review rename |
 |---|---|

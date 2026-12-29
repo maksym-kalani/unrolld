@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -163,7 +164,7 @@ public class AuthService(
     {
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.Role), nameof(request.Role));
-        var user = await userManager.FindByIdAsync(request.UserId)
+        var user = await userManager.FindByIdAsync(request.UserId.ToString(CultureInfo.InvariantCulture))
             ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
 
         if (await userManager.IsInRoleAsync(user, request.Role))
@@ -256,7 +257,7 @@ public class AuthService(
     }
 
     private async Task<User> GetCurrentUserAsync() =>
-        await userManager.FindByIdAsync(authContext.GetUserIdOrThrow())
+        await userManager.FindByIdAsync(authContext.GetUserIdOrThrow().ToString(CultureInfo.InvariantCulture))
         ?? throw new AuthenticationException(StringConstants.UserIdNotFoundInToken);
 
     private async Task<AuthResponse> GenerateAuthResponseAsync(User user)
@@ -278,7 +279,7 @@ public class AuthService(
 
         var claims = new List<Claim>
         {
-            new(JwtRegisteredClaimNames.Sub, user.Id),
+            new(JwtRegisteredClaimNames.Sub, user.Id.ToString(CultureInfo.InvariantCulture)),
             new(JwtRegisteredClaimNames.Email, user.Email!),
             new(StringConstants.UserNameClaim, user.UserName!),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
@@ -309,7 +310,6 @@ public class AuthService(
         var rawToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
         var refreshToken = new RefreshToken
         {
-            Id = Guid.NewGuid(),
             Token = HashToken(rawToken),
             ExpiresAt = DateTime.UtcNow.AddDays(_jwtSettings.RefreshTokenExpirationDays),
             CreatedAt = DateTime.UtcNow,

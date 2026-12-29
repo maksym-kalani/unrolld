@@ -50,11 +50,11 @@ public sealed class UserFollowsTests : IntegrationTestBase
         Assert.False(notification.GetProperty("isSeen").GetBoolean());
         var context = Assert.Single(notification.GetProperty("context").EnumerateObject());
         Assert.Equal("actorUserId", context.Name);
-        Assert.Equal(follower.Id, context.Value.GetString());
+        Assert.Equal(follower.Id, context.Value.GetInt64());
         Assert.Equal(follower.Id, (await ProfileAsync(targetClient, follower.Id)).Id);
         Assert.Empty((await staff.GetFromJsonAsync<PagedResponse<NotificationResponse>>("/api/notifications"))!.Items);
 
-        var id = notification.GetProperty("id").GetGuid();
+        var id = notification.GetProperty("id").GetInt64();
         using var seen = await targetClient.PostAsJsonAsync("/api/notifications/seen",
             new MarkNotificationsAsSeenRequest { NotificationIds = [id] });
         Assert.Equal(HttpStatusCode.NoContent, seen.StatusCode);
@@ -103,13 +103,13 @@ public sealed class UserFollowsTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.NoContent, ban.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, deletion.StatusCode);
 
-        foreach (var invalid in new[] { " ", "target\0", actor.Id })
+        foreach (var invalid in new[] { 0L, -1L, actor.Id })
         {
             using var response = await FollowAsync(client, invalid);
             await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
         }
         var details = new List<string?>();
-        foreach (var unavailable in new[] { "missing", banned.Id, deleted.Id })
+        foreach (var unavailable in new[] { long.MaxValue, banned.Id, deleted.Id })
         {
             using var response = await FollowAsync(client, unavailable);
             await HttpAssert.ProblemAsync(response, HttpStatusCode.NotFound);
@@ -192,7 +192,7 @@ public sealed class UserFollowsTests : IntegrationTestBase
         using var pageJson = JsonDocument.Parse(await firstPage.Content.ReadAsStringAsync());
         Assert.Equal(2, pageJson.RootElement.GetProperty("totalCount").GetInt32());
         var item = Assert.Single(pageJson.RootElement.GetProperty("items").EnumerateArray());
-        Assert.Equal(orderedIds[0], item.GetProperty("id").GetString());
+        Assert.Equal(orderedIds[0], item.GetProperty("id").GetInt64());
         Assert.Equal(["id", "profilePictureId", "userName"], item.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal(orderedIds[1], Assert.Single((await ListAsync(client, $"{Following}&page=2&pageSize=1")).Items).Id);
         var descending = await ListAsync(client, $"{Following}&sortBy=UserName&sortDirection=Desc&pageSize=1");
@@ -295,10 +295,10 @@ public sealed class UserFollowsTests : IntegrationTestBase
         Assert.Empty(await after.Notifications.ToListAsync());
     }
 
-    private static Task<HttpResponseMessage> FollowAsync(HttpClient client, string userId) =>
+    private static Task<HttpResponseMessage> FollowAsync(HttpClient client, long userId) =>
         client.PostAsJsonAsync(FollowWrites, new FollowUserRequest { UserId = userId });
 
-    private static async Task<UserProfileResponse> ProfileAsync(HttpClient client, string id) =>
+    private static async Task<UserProfileResponse> ProfileAsync(HttpClient client, long id) =>
         (await client.GetFromJsonAsync<UserProfileResponse>($"/api/users/{id}"))!;
 
     private static async Task<PagedResponse<UserResponse>> ListAsync(HttpClient client, string path) =>

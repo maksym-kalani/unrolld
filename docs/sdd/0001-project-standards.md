@@ -85,7 +85,8 @@ Unrolld.Data <- Unrolld.Business <- Unrolld.Api
 - `ApplyConfigurationsFromAssembly(...)` loads those classes. `OnModelCreating` does not hold inline entity configuration or seed data.
 - Seed rows belong in EF migrations. `Up` inserts them; `Down` removes them.
 - Enums use strings with a maximum length. `RevokeReason` is an existing example.
-- Domain entities use service-generated `Guid` keys. Identity accounts and roles use string keys.
+- Entity keys use database-generated PostgreSQL `bigint` identity columns and C# `long`, including Identity users, roles, and claims.
+- [Numeric entity identifiers](0038-numeric-entity-identifiers.md) defines the shared key contract and new-database baseline.
 - Atomic multi-step writes use database transactions. The risks section identifies current exceptions.
 - Account and credential writes follow the coordination requirements below. Catalog writes retain their separate overwrite contract.
 

@@ -2,7 +2,7 @@ namespace Unrolld.Business.Models.Users;
 
 public sealed class UserFavoriteGameResponse
 {
-    public Guid GameId { get; set; }
+    public long GameId { get; set; }
     public string Name { get; set; } = string.Empty;
-    public Guid? LogoId { get; set; }
+    public long? LogoId { get; set; }
 }

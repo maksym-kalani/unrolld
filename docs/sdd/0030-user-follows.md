@@ -10,6 +10,8 @@
 - Codebase inspected at: `217ab35d217e8090b42dcde6a5390e787fb77ba0`.
 - Related SDDs: [Project standards](0001-project-standards.md), [user discovery](0006-user-discovery.md), [account deletion](0007-user-deletion.md), [profile favorites](0022-profile-favorite-games.md), [HTTP response caching](0023-http-response-caching.md), and [notifications](0027-notifications.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 A follow connects two accounts in one direction. A new follow and its notification must commit in one transaction. A repeat follow does not send another notification.
@@ -22,7 +24,7 @@ This feature stores the relationships that #66 uses. It does not add a feed quer
 | Decision | Rationale and trade-offs | User-confirmed answer or explicitly adopted source |
 |---|---|---|
 | Use `POST` on the following collection and `DELETE` on a following item. | This matches the owner route pattern and write results for favorites. | The user selected the `POST` contract and then directed repeat requests to match [profile favorites](0022-profile-favorite-games.md#contracts-and-access-control). |
-| Use the directed account pair as the primary key. | The pair prevents duplicate rows without a separate ID. A reverse index supports incoming reads and deletion. | The user selected the pair, as in [SDD 0022](0022-profile-favorite-games.md#storage-and-profile-reads). This is a feature-specific exception to the GUID key in SDD 0001. |
+| Use the directed account pair as the primary key. | The pair prevents duplicate rows without a separate ID. A reverse index supports incoming reads and deletion. | The user selected the pair, as in [SDD 0022](0022-profile-favorite-games.md#storage-and-profile-reads). This is a feature-specific composite-key choice under SDD 0001. |
 | Use the existing notifications service with an explicit transaction overload. | The service keeps validation and mapping. The caller controls the commit, and the overload does not acquire the recipient lock again. | The user selected the overload and fixed text without a stored username. [SDD 0027](0027-notifications.md#storage-and-internal-creation) remains the standalone creation baseline. |
 | Extend the ordinary directory with `following` and `followers` filters. | Both filters reuse directory visibility, item fields, search, sorting, and pagination. They do not add routes or change staff discovery. | The user selected two optional filters. Both true select mutual follows. False excludes accounts with the relationship. |
 | Coordinate each account that a follow creation depends on. | A follow cannot survive completed deletion of either participant. A fixed write order prevents competing follow requests from acquiring the same account locks in opposite orders. | Reuse the tracked Identity stamp, atomic write, and bounded retry rules from [SDD 0001](0001-project-standards.md#account-write-coordination) and [SDD 0022](0022-profile-favorite-games.md#validation-and-writes). |
@@ -31,7 +33,7 @@ This feature stores the relationships that #66 uses. It does not add a feed quer
 
 ### Storage and reads
 
-Add `UserFollow`, its EF configuration, and `AppDbContext.UserFollows`. Store required opaque string IDs `FollowerId` and `FollowedId`.
+Add `UserFollow`, its EF configuration, and `AppDbContext.UserFollows`. Store required `long` IDs `FollowerId` and `FollowedId`.
 Use `PK_UserFollows` on `(FollowerId, FollowedId)`. Add a reverse index on `(FollowedId, FollowerId)`.
 Use two foreign keys to `User` with `Restrict` on physical deletion. Do not add a follow ID, timestamp, soft-delete flag, or global visibility filter.
 
@@ -47,7 +49,7 @@ The saved pair is the handoff to #66. The feed must also enforce the visibility 
 ### Follow and unfollow writes
 
 Resolve the actor from `IAuthContext`. Use the fresh actor eligibility checks from `ChangeFavoriteGameAsync`: account state, security stamp, recognized role, and current moderation ban.
-Validate the caller's input at the service boundary. Use the same opaque ID rules as `GetProfileAsync`. Do not trim or parse either ID as a GUID.
+Validate the caller's input at the service boundary. Use the same positive numeric ID rules as `GetProfileAsync`.
 
 1. Begin an EF transaction. Load and check the actor before looking up the target. Use one UTC ban-evaluation time for the attempt.
 2. For follow, load the target with ordinary profile visibility. Advance the two tracked account concurrency stamps in ordinal account ID order. Save one stamp at a time. Do not change security stamps.
@@ -79,12 +81,12 @@ All actions require `RequireUser`. The directory filters use the authenticated c
 
 | Method and route | Request and result |
 |---|---|
-| `POST /api/users/me/following` | Accept `{ "userId": "<account-id>" }`. Return `201 Created` with no body for a new follow. Return `409 Conflict` for an existing follow of a visible target. |
+| `POST /api/users/me/following` | Accept `{ "userId": 42 }`. Return `201 Created` with no body for a new follow. Return `409 Conflict` for an existing follow of a visible target. |
 | `DELETE /api/users/me/following/{userId}` | Return `204 No Content` after removal. Return `404 Not Found` if no follow exists. Do not check target visibility. |
 | `GET /api/users` | Accept optional boolean `following` and `followers` in addition to the current query parameters. True selects accounts with the relationship. False selects accounts without it. Omission leaves the direction unrestricted. Both true select mutual follows. |
 | `GET /api/users/{id}` | On `200`, add the boolean `isFollowing`. Keep the existing `404` for a missing, deleted, or currently banned profile. |
 
-Use `[Required]` and `[NoNullByte]` for the POST body ID. Validate the DELETE route ID with `RequestValidationHelper.ValidateId`.
+Use `[Range(1, long.MaxValue)]` for the numeric POST body ID. Validate the DELETE route ID with `RequestValidationHelper.ValidateId`.
 Retain the existing directory response fields, page format, and `no-store` policy. Keep the staff query unchanged.
 After the protected-input check, use `OrdinaryUserQueryFilter` to check all supplied follow filter values before model binding. Reject invalid, blank, and conflicting values with `400`. Accept repeated values that agree.
 Invalid input and a self-follow return `400`. Missing or invalid authentication returns `401`. The existing policy rejects callers without permission with `403`.

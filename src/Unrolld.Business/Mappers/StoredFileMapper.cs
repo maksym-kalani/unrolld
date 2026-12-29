@@ -5,12 +5,11 @@ namespace Unrolld.Business.Mappers;
 
 internal static class StoredFileMapper
 {
-    public static StoredFile ToEntity(this StoredFileContent content, StoredFileKind kind, string uploaderId,
-        Guid? gameId = null)
+    public static StoredFile ToEntity(this StoredFileContent content, StoredFileKind kind, long uploaderId,
+        long? gameId = null)
     {
         var file = new StoredFile
         {
-            Id = Guid.NewGuid(),
             Kind = kind,
             GameId = gameId,
             CreatedAt = DateTime.UtcNow,
@@ -19,7 +18,7 @@ internal static class StoredFileMapper
         return file;
     }
 
-    public static void ApplyContent(this StoredFile file, StoredFileContent content, string uploaderId)
+    public static void ApplyContent(this StoredFile file, StoredFileContent content, long uploaderId)
     {
         file.BlobKey = content.BlobKey;
         file.FileName = content.FileName;
@@ -31,7 +30,7 @@ internal static class StoredFileMapper
     public static StoredFileAttachmentResponse ToAttachmentResponse(this StoredFile file) =>
         ToAttachmentResponse(file.Id, file.FileName, file.Size, file.UploaderId);
 
-    public static StoredFileAttachmentResponse ToAttachmentResponse(Guid id, string fileName, long size, string? uploaderId) => new()
+    public static StoredFileAttachmentResponse ToAttachmentResponse(long id, string fileName, long size, long? uploaderId) => new()
     {
         Id = id,
         FileName = fileName,

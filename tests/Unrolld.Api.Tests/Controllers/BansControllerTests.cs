@@ -21,7 +21,7 @@ public class BansControllerTests
     public async Task Ban_OnSuccess_ReturnsNoContentAndForwardsRequest()
     {
         // Arrange
-        var request = new BanUserRequest { UserId = "user-1", Reason = "bad" };
+        var request = new BanUserRequest { UserId = 21L, Reason = "bad" };
 
         // Act
         var result = await sut.Ban(request, CancellationToken.None);
@@ -35,7 +35,7 @@ public class BansControllerTests
     public async Task Unban_OnSuccess_ReturnsNoContentAndForwardsRequest()
     {
         // Arrange
-        var request = new UnbanUserRequest { UserId = "user-1", UnbanReason = "appeal" };
+        var request = new UnbanUserRequest { UserId = 21L, UnbanReason = "appeal" };
 
         // Act
         var result = await sut.Unban(request, CancellationToken.None);
@@ -49,10 +49,10 @@ public class BansControllerTests
     public async Task Query_OnSuccess_ReturnsServiceEnvelope()
     {
         // Arrange
-        var request = new BanQueryRequest { UserId = "user-1", ActiveOnly = true };
+        var request = new BanQueryRequest { UserId = 21L, ActiveOnly = true };
         var expected = new PagedResponse<UserBanResponse>
         {
-            Items = [new() { Id = Guid.NewGuid(), UserId = "user-1", UserEmail = "user@example.com", Reason = "bad" }],
+            Items = [new() { Id = 235L, UserId = 21L, UserEmail = "user@example.com", Reason = "bad" }],
             Page = 1,
             PageSize = 20,
             TotalCount = 1,

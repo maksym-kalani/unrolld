@@ -107,7 +107,7 @@ public sealed class StoredFileServiceTests
             NullLogger<StoredFileService>.Instance);
 
         // Act
-        sut.CleanUpBlob(key, Guid.NewGuid());
+        sut.CleanUpBlob(key, 156L);
 
         // Assert
         fileSystem.Received(1).Delete(path);
@@ -198,7 +198,7 @@ public sealed class StoredFileServiceTests
     {
         // Arrange
         var key = Guid.NewGuid();
-        var fileId = Guid.NewGuid();
+        var fileId = 157L;
         var fileSystem = Substitute.For<IFileSystem>();
         var logger = Substitute.For<ILogger<StoredFileService>>();
         Exception error = unauthorized ? new UnauthorizedAccessException("private-path") : new IOException("private-path");

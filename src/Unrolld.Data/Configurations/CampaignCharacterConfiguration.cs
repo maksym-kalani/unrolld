@@ -9,6 +9,7 @@ public sealed class CampaignCharacterConfiguration : IEntityTypeConfiguration<Ca
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<CampaignCharacter> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.Property(character => character.Name).HasMaxLength(200);
         builder.HasOne(character => character.Participant).WithMany()
             .HasForeignKey(character => character.CampaignParticipantId).OnDelete(DeleteBehavior.Restrict);

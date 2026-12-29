@@ -10,6 +10,8 @@
 - Codebase inspected at: `84fd0b8cc810ba5adf003ab52dfff9e5c706c3a9`.
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md), [user deletion](0007-user-deletion.md), [notifications](0027-notifications.md), [instance time zone](0029-instance-time-zone.md), [follows](0030-user-follows.md), [campaign creation](0031-campaign-creation-and-discovery.md), and [campaign history](0032-campaign-history.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 `CampaignService.CreateAsync` is the precedent for campaign writes. Reuse its actor eligibility checks, EF context, clock, and instance time zone. Group operations use an existing campaign and do not check catalog game availability.
@@ -87,11 +89,11 @@ For succession, use the authenticated deletion actor. Send no departure or remov
 
 | Method and route | Request | Success |
 |---|---|---|
-| `DELETE /api/campaigns/{id:guid}/participation` | No body. Use the current user as the participant. | `204 No Content` |
-| `DELETE /api/campaigns/{id:guid}/participants/{userId}` | No body. Use the target account ID from the route. | `204 No Content` |
-| `PUT /api/campaigns/{id:guid}/master` | `{ "userId": "<account-id>" }` | `204 No Content` |
+| `DELETE /api/campaigns/{id:long}/participation` | No body. Use the current user as the participant. | `204 No Content` |
+| `DELETE /api/campaigns/{id:long}/participants/{userId}` | No body. Use the target account ID from the route. | `204 No Content` |
+| `PUT /api/campaigns/{id:long}/master` | `{ "userId": 42 }` | `204 No Content` |
 
-Use `RequireUser` and `no-store` on the existing campaign controller. Do not accept actor or effective date inputs. Validate the transfer DTO with `[Required]`, `[NoNullByte]`, and `RequestValidationHelper.Validate`. Use `RequestValidationHelper.ValidateId` for the removal account ID. Keep account IDs opaque. Do not trim them or parse them as GUIDs.
+Use `RequireUser` and `no-store` on the existing campaign controller. Do not accept actor or effective date inputs. Validate the numeric transfer ID with `[Range(1, long.MaxValue)]` and `RequestValidationHelper.Validate`. Use `RequestValidationHelper.ValidateId` for the removal account ID. Bind account IDs as positive numeric values.
 
 Use shared Problem Details. Invalid input, including removal of oneself through the removal route, returns `400`. Missing or invalid authentication returns `401`. A caller without the required active campaign role returns `403`. A missing campaign or target without an active period returns `404` for an otherwise authorized request.
 

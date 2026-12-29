@@ -21,14 +21,14 @@ public interface IUsersService
     /// <param name="id">The target account ID.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>The visible profile or null when it is unavailable.</returns>
-    Task<UserProfileResponse?> GetProfileAsync(string id, CancellationToken ct = default);
+    Task<UserProfileResponse?> GetProfileAsync(long id, CancellationToken ct = default);
 
     /// <summary>Replaces all profile links for the target account.</summary>
     /// <param name="id">The target account ID.</param>
     /// <param name="request">The complete replacement link list.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>The ordered saved links.</returns>
-    Task<IReadOnlyList<UserProfileLinkResponse>> ReplaceProfileLinksAsync(string id,
+    Task<IReadOnlyList<UserProfileLinkResponse>> ReplaceProfileLinksAsync(long id,
         ReplaceUserProfileLinksRequest request, CancellationToken ct = default);
 
     /// <summary>Adds one active game to the authenticated account's favorites.</summary>
@@ -39,7 +39,7 @@ public interface IUsersService
     /// <summary>Removes one active game from the authenticated account's favorites.</summary>
     /// <param name="gameId">The game to remove.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
-    Task RemoveFavoriteGameAsync(Guid gameId, CancellationToken ct = default);
+    Task RemoveFavoriteGameAsync(long gameId, CancellationToken ct = default);
 
     /// <summary>Creates a directed follow and notifies the followed account.</summary>
     /// <param name="request">The account to follow.</param>
@@ -49,7 +49,7 @@ public interface IUsersService
     /// <summary>Removes an existing follow made by the authenticated account.</summary>
     /// <param name="userId">The followed account ID.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
-    Task UnfollowAsync(string userId, CancellationToken ct = default);
+    Task UnfollowAsync(long userId, CancellationToken ct = default);
 
     /// <summary>
     /// Lists account details for staff using staff filters and paging controls.
@@ -80,5 +80,5 @@ public interface IUsersService
     /// <param name="id">The target account ID.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>A task that completes when account deletion is committed.</returns>
-    Task DeleteAsync(string id, CancellationToken ct = default);
+    Task DeleteAsync(long id, CancellationToken ct = default);
 }

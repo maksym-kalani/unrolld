@@ -6,7 +6,7 @@ using Unrolld.Business.Models.Auth;
 namespace Unrolld.Controllers;
 
 [ApiController]
-[Route("api/users/{userId}/roles")]
+[Route("api/users/{userId:long}/roles")]
 [Authorize(Policy = AppPolicies.RequireAdmin)]
 public class UserRolesController(IAuthService authService) : ControllerBase
 {

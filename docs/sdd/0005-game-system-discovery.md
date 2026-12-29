@@ -8,6 +8,8 @@
 - Codebase inspected at: `4e76979` for the baseline; `86f946dce58c48c3dc178699db2cd85854334f17` and the unreleased upload changes for this revision.
 - Related SDDs: [Project standards](0001-project-standards.md), [Management](0004-game-system-management.md), [Shared list queries](0009-shared-list-queries.md), [API infrastructure](0010-api-infrastructure.md), and [File uploads](0018-file-uploads.md#discovery-responses).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 This document defines target discovery behavior for `US-GSD` and records current implementation evidence.
@@ -33,7 +35,7 @@ It identifies required validation and shared-infrastructure changes without auth
 | Reuse the shared query components. | The service already uses `PagedRequest`, `SortMap`, and `ToPagedResponseAsync`. No parallel query design is needed. | The user requested a shared technical SDD and a retrospective catalog SDD. |
 | Preserve sorting and empty-page behavior. | Explicit sort keys, the complete default, ascending ID ties, and count-derived metadata remain. | Existing behavior; DEC-45–DEC-46 and TECH-07–TECH-08. |
 | Permit non-snapshot lists. | Count and item reads can observe different data. Later pages can change during writes. | [Historical review register](https://github.com/maksym-kalani/unrolld/blob/a519e738141c3e5d922e8f981dc59732ce3d173d/docs/specification-review.md#confirmed-answers), DEC-45 and TECH-07 option A. |
-| Keep PostgreSQL authoritative. | Lowercase substring and no-trim rules remain; Unicode, null, and UUID behavior is provider-specific. | DEC-46 and TECH-08 option A. |
+| Keep PostgreSQL authoritative. | Lowercase substring and no-trim rules remain; Unicode, null, and numeric ID behavior is provider-specific. | DEC-46 and TECH-08 option A. |
 | Reject unsafe invalid input. | NUL text and invalid enums fail validation; mapped write limits remain storage-aligned. | DEC-47 and TECH-09 option A. |
 | Keep discovery API-only. | Observable acceptance criteria measure success. Interface terminology, empty-state presentation, and analytics remain excluded. | CAT-04–CAT-06. |
 | Return picture IDs in both reads. Return PDF metadata in detail only. | List reads need no PDF query. Detail shows the current files without a separate list endpoint. | Approved discovery PRD and [SDD 0018](0018-file-uploads.md#discovery-responses). |
@@ -47,7 +49,7 @@ It identifies required validation and shared-infrastructure changes without auth
 | `GamesController.GetAll` | Bind query fields and return the service envelope. | [Controller](../../src/Unrolld.Api/Controllers/GamesController.cs) |
 | `GamesController.GetById` | Return a resource or `NotFound()`. | [Controller](../../src/Unrolld.Api/Controllers/GamesController.cs) |
 | `GameService.GetAllAsync` | Apply the name filter and catalog sort map. Call the shared query helper. | [Service](../../src/Unrolld.Business/Services/GameService.cs) |
-| `GameService.GetByIdAsync` | Find the entity by GUID and map it. Return null when missing. | [Service](../../src/Unrolld.Business/Services/GameService.cs) |
+| `GameService.GetByIdAsync` | Find the entity by numeric ID and map it. Return null when missing. | [Service](../../src/Unrolld.Business/Services/GameService.cs) |
 | `GameQueryRequest` | Add `Name` to `PagedRequest`. | [Query model](../../src/Unrolld.Business/Models/Game/GameQueryRequest.cs) |
 | `GameMapper.ToResponse` | Copy all catalog response fields. | [Mapper](../../src/Unrolld.Business/Mappers/GameMapper.cs) |
 
@@ -61,14 +63,14 @@ The file changes do not alter the rating summary fields from [SDD 0016](0016-gam
 
 | Property | Response type | Stored constraint |
 |---|---|---|
-| `Id` | `Guid` | Non-null UUID primary key. |
+| `Id` | `long` | Database-generated `bigint` identity primary key. |
 | `Name` | `string` | Non-null; maximum 200 characters; not unique. |
 | `Description` | `string?` | Nullable; maximum 2000 characters. |
 | `CreatedAt` | `DateTime` | Non-null timestamp with time zone; creation uses UTC. |
 
 ### File fields
 
-Both reads return nullable UUID properties `logoId` and `artworkId` from the game system's current slots. Return explicit `null` for an empty slot.
+Both reads return nullable numeric properties `logoId` and `artworkId` from the game system's current slots. Return explicit `null` for an empty slot.
 Catalog detail also returns `attachments`. Return `[]` if the system has no PDFs. Do not include `attachments` in list items.
 Use a detail response shape that adds the array. Do not add it to the shared list item shape.
 Each PDF entry returns `id`, `fileName`, `size`, and `extension`. Only Moderators and Admins receive `uploaderId`.
@@ -82,10 +84,10 @@ Project the picture IDs with the catalog data. Read the bounded PDF list for the
 | Method and route | Request | Success | Missing resource |
 |---|---|---|---|
 | `GET /api/games` | `[FromQuery] GameQueryRequest`. | 200; `PagedResponse<GameResponse>`. | An empty result is 200, not 404. |
-| `GET /api/games/{id:guid}` | GUID path value. | 200; detail response with `attachments`. | 404 from `NotFound()`. |
+| `GET /api/games/{id:long}` | Numeric path value. | 200; detail response with `attachments`. | 404 from `NotFound()`. |
 
 Both actions pass the supplied `CancellationToken` to the service.
-The detail read requires an active system. Malformed path values cannot match `{id:guid}`.
+The detail read requires an active system. Malformed path values cannot match `{id:long}`.
 
 ### Catalog query fields
 
@@ -111,7 +113,7 @@ The target rejects undefined numeric or textual `SortDirection` values with HTTP
 Defined directions still leave the complete default unchanged when the sort field is blank.
 The [shared list query SDD](0009-shared-list-queries.md) owns direction handling and offset validation details.
 
-PostgreSQL and its configured collation define Unicode lowercasing, substring matching, null ordering, and UUID ordering.
+PostgreSQL and its configured collation define Unicode lowercasing, substring matching, null ordering, and numeric ID ordering.
 EF InMemory comparisons do not establish universal equivalence.
 No locale-independent normalization, explicit null-order override, or search-library change is selected.
 
@@ -219,14 +221,14 @@ Service and query-helper tests use EF InMemory.
 Controller tests directly call controllers with mocked services.
 They do not verify live HTTP authorization, query binding, model validation, routing, or serialization.
 The equal-key test checks coverage without duplicate entries across two pages.
-It does not establish PostgreSQL UUID ordering equivalence.
+It does not establish PostgreSQL numeric ID ordering equivalence.
 No test result in this document represents a new execution.
 
 ## Open questions and risks
 
 - CAT-04–CAT-06 resolve success measures and interface scope. The user approved this question-free document under REVIEW-01.
 - Current catalog search lacks NUL validation; shared `SortDirection` lacks explicit enum validation.
-- PostgreSQL is authoritative. SQL translation, Unicode case folding, null ordering, and UUID ordering need provider tests.
+- PostgreSQL is authoritative. SQL translation, Unicode case folding, null ordering, and numeric ID ordering need provider tests.
 - Count and page reads intentionally remain separate. Concurrent writes can change their relationship.
 - The identifier tie-breaker stabilizes unchanged data, not traversal during writes.
 - Shared uniform errors remain an implementation dependency.

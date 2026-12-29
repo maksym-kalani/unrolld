@@ -8,6 +8,8 @@
 - Codebase inspected at: `ec1ac02d90f082afabe9d25ea9c7a1ddce63dac2`.
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [account access](0002-account-access.md#account-concurrency-and-atomic-writes); [user discovery](0006-user-discovery.md); [user deletion](0007-user-deletion.md); [API infrastructure](0010-api-infrastructure.md); [file uploads](0018-file-uploads.md); [game system links](0019-game-system-links.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 Profiles show the current account details and saved links to signed-in callers. The ordinary profile applies the same visibility rules to every caller.
@@ -30,11 +32,11 @@ The staff directory adds links for accounts that are not deleted, including acco
 
 ### Persistence and reads
 
-Add `UserProfileLink` as a required dependent of `User`. Reuse the catalog link entity and EF configuration pattern. Store a service-generated `Guid Id`, the string `UserId`, `Label`, `Url`, and an internal `long Position`. Require both text fields in the database and set their maximum lengths to 200 and 2000. Index `(UserId, Position)` and make it unique. Physical row deletion may cascade; account deletion retains `User` and must remove the link rows explicitly.
+Add `UserProfileLink` as a required dependent of `User`. Reuse the catalog link entity and EF configuration pattern. Store a database-generated `long Id`, the numeric `UserId`, `Label`, `Url`, and an internal `long Position`. Require both text fields in the database and set their maximum lengths to 200 and 2000. Index `(UserId, Position)` and make it unique. Physical row deletion may cascade; account deletion retains `User` and must remove the link rows explicitly.
 
 Keep profile and link operations in `UsersService` and `IUsersService`. Do not add a repository or another service. For replacement, take the target account ID only from the route. Take the actor ID only from the authenticated context.
 
-For profile reads, apply `RequireUser` and validate the string ID with `RequestValidationHelper.ValidateId`. Capture one UTC ban-evaluation time. Start with `VisibleDirectoryUsers` and match the exact ID. Use a no-tracking projection for the profile fields, role names, and links ordered by `Position`. Do not load avatar file metadata or download the file. Do not expose the row ID, position, or owner ID.
+For profile reads, apply `RequireUser` and validate the numeric ID with `RequestValidationHelper.ValidateId`. Capture one UTC ban-evaluation time. Start with `VisibleDirectoryUsers` and match the exact ID. Use a no-tracking projection for the profile fields, role names, and links ordered by `Position`. Do not load avatar file metadata or download the file. Do not expose the row ID, position, or owner ID.
 
 Remove `CreatedAt` and `Roles` from the ordinary response and projection. Keep `CreatedAt` in the query sort map. Do not change ordinary filters, protected inputs, result membership, or paging.
 
@@ -46,7 +48,7 @@ Use an optional `links` collection in the replacement DTO, with at most ten item
 
 Use `[Required]`, `[MaxLength]`, and `[NoNullByte]` on both fields, and standard `[Url]` on `url`. Measure length in UTF-16 code units, as for catalog links. `[Url]` accepts HTTP, HTTPS, and FTP prefixes without checking the host or full URI syntax. Do not add stricter checks. Do not trim, normalize, or make requests to submitted addresses.
 
-Validate the route ID with `RequestValidationHelper.ValidateId` and match the exact string ID. Call `RequestValidationHelper.Validate` at the service boundary. Validate the parent and all children before database access or mutation. Do not include submitted link text or URLs in errors or logs.
+Validate the route ID with `RequestValidationHelper.ValidateId` and match the exact numeric ID. Call `RequestValidationHelper.Validate` at the service boundary. Validate the parent and all children before database access or mutation. Do not include submitted link text or URLs in errors or logs.
 
 ### Replacement and deletion
 

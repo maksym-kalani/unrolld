@@ -8,6 +8,8 @@
 - Codebase inspected at: `a5ae1785907a15242db491b56bcaf7efb0b5de0e`.
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md#components-and-data), [account deletion](../prd/0006-user-deletion.md#business-rules), [shared list queries](0009-shared-list-queries.md#sorting-and-page-validation), [API errors](0010-api-infrastructure.md#errors-and-validation), [soft delete](0015-shared-soft-delete.md#writes).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 [SDD 0024](0024-game-system-review-filters.md) updates the routes, request contracts, and code and database names. This document records the original design.
@@ -48,9 +50,9 @@ Pass cancellation to each database operation. Do not log review text in service 
 
 | Property | Mapping and invariant |
 |---|---|
-| `Id` | Service-generated `Guid` primary key. Each new post gets a new ID. |
-| `GameSystemId` | Required `Guid` foreign key to `GameSystem.Id`. |
-| `AuthorId` | Required string foreign key to `User.Id`. Get the ID from the authenticated account. |
+| `Id` | Database-generated `bigint` identity primary key. Each new post gets a new ID. |
+| `GameSystemId` | Required `long` foreign key to `GameSystem.Id`. |
+| `AuthorId` | Required `long` foreign key to `User.Id`. Get the ID from the authenticated account. |
 | `Rating` | Required integer. Validate the range 1–5 before saving. |
 | `Text` | Required string with maximum length 2,000. Preserve valid input, including spaces. |
 | `CreatedAt` | Required UTC `DateTime`. Set once at creation. |
@@ -93,7 +95,7 @@ A review already absent at lookup returns 404. Never retry a failed POST as an e
 
 ### Routes and permissions
 
-Use `/api/game-systems/{gameSystemId:guid}/reviews` as the collection route. Append `/{reviewId:guid}` for an item.
+Use `/api/game-systems/{gameSystemId:long}/reviews` as the collection route. Append `/{reviewId:long}` for an item.
 Apply `AppPolicies.RequireUser` to the controller. This policy accepts authenticated User, Moderator, and Admin accounts.
 
 | Method | Route | Permission | Success |
@@ -124,10 +126,10 @@ Each list item and each successful POST or PUT response has this shape:
 
 ```json
 {
-  "id": "b8a7af8d-4096-411e-9853-3e31f58f0cfd",
+  "id": 3325,
   "rating": 4,
   "text": "The rules are easy to teach.",
-  "authorId": "9ed02436-b2a1-4f58-acbd-d852b3566a15",
+  "authorId": 2581,
   "createdAt": "2026-12-22T10:00:00Z"
 }
 ```

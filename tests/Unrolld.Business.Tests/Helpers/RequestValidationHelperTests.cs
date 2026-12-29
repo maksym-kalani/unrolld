@@ -13,9 +13,9 @@ public sealed class RequestValidationHelperTests
 {
     [Theory]
     [InlineData(null)]
-    [InlineData("   ")]
-    [InlineData("id\0")]
-    public void ValidateId_OnInvalidIdentifier_ReturnsSafeError(string? id)
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    public void ValidateId_OnInvalidIdentifier_ReturnsSafeError(long? id)
     {
         // Act
         var error = Assert.Throws<BusinessValidationException>(() => RequestValidationHelper.ValidateId(id));
@@ -25,10 +25,10 @@ public sealed class RequestValidationHelperTests
     }
 
     [Fact]
-    public void ValidateId_OnUnboundedNonGuidIdentifier_AcceptsValue()
+    public void ValidateId_OnMaximumIdentifier_AcceptsValue()
     {
         // Arrange
-        var id = "non-guid-" + new string('x', 1024);
+        var id = long.MaxValue;
 
         // Act & Assert
         RequestValidationHelper.ValidateId(id);
@@ -250,16 +250,16 @@ public sealed class RequestValidationHelperTests
 
     public static TheoryData<NotificationKind, NotificationContext> ValidNotificationContexts => new()
     {
-        { NotificationKind.NewFollower, new() { ActorUserId = "actor" } },
-        { NotificationKind.InvitationReceived, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), InvitationId = Guid.NewGuid() } },
-        { NotificationKind.InvitationAccepted, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), InvitationId = Guid.NewGuid() } },
-        { NotificationKind.InvitationDeclined, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), InvitationId = Guid.NewGuid() } },
-        { NotificationKind.SessionDateChanged, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), SessionId = Guid.NewGuid() } },
-        { NotificationKind.SessionCancelled, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), SessionId = Guid.NewGuid() } },
-        { NotificationKind.CampaignCompleted, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid() } },
-        { NotificationKind.CampaignParticipantLeft, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid() } },
-        { NotificationKind.CampaignParticipantRemoved, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), ParticipantUserId = "participant" } },
-        { NotificationKind.CampaignMasterChanged, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), PreviousMasterUserId = "previous", NewMasterUserId = "new" } },
+        { NotificationKind.NewFollower, new() { ActorUserId = 11L } },
+        { NotificationKind.InvitationReceived, new() { ActorUserId = 11L, CampaignId = 170L, InvitationId = 171L } },
+        { NotificationKind.InvitationAccepted, new() { ActorUserId = 11L, CampaignId = 172L, InvitationId = 173L } },
+        { NotificationKind.InvitationDeclined, new() { ActorUserId = 11L, CampaignId = 174L, InvitationId = 175L } },
+        { NotificationKind.SessionDateChanged, new() { ActorUserId = 11L, CampaignId = 176L, SessionId = 177L } },
+        { NotificationKind.SessionCancelled, new() { ActorUserId = 11L, CampaignId = 178L, SessionId = 179L } },
+        { NotificationKind.CampaignCompleted, new() { ActorUserId = 11L, CampaignId = 180L } },
+        { NotificationKind.CampaignParticipantLeft, new() { ActorUserId = 11L, CampaignId = 181L } },
+        { NotificationKind.CampaignParticipantRemoved, new() { ActorUserId = 11L, CampaignId = 182L, ParticipantUserId = 20L } },
+        { NotificationKind.CampaignMasterChanged, new() { ActorUserId = 11L, CampaignId = 183L, PreviousMasterUserId = 18L, NewMasterUserId = 19L } },
     };
 
     [Theory]
@@ -275,18 +275,18 @@ public sealed class RequestValidationHelperTests
 
     public static TheoryData<NotificationKind, NotificationContext> MismatchedNotificationContexts => new()
     {
-        { NotificationKind.CampaignCompleted, new() { ActorUserId = "actor" } },
-        { NotificationKind.NewFollower, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid() } },
-        { NotificationKind.InvitationReceived, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid() } },
-        { NotificationKind.CampaignCompleted, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), InvitationId = Guid.NewGuid() } },
-        { NotificationKind.SessionDateChanged, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid() } },
-        { NotificationKind.CampaignCompleted, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), SessionId = Guid.NewGuid() } },
-        { NotificationKind.CampaignParticipantRemoved, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid() } },
-        { NotificationKind.CampaignCompleted, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), ParticipantUserId = "participant" } },
-        { NotificationKind.CampaignMasterChanged, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), NewMasterUserId = "new" } },
-        { NotificationKind.CampaignCompleted, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), PreviousMasterUserId = "previous" } },
-        { NotificationKind.CampaignMasterChanged, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), PreviousMasterUserId = "previous" } },
-        { NotificationKind.CampaignCompleted, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), NewMasterUserId = "new" } },
+        { NotificationKind.CampaignCompleted, new() { ActorUserId = 11L } },
+        { NotificationKind.NewFollower, new() { ActorUserId = 11L, CampaignId = 184L } },
+        { NotificationKind.InvitationReceived, new() { ActorUserId = 11L, CampaignId = 185L } },
+        { NotificationKind.CampaignCompleted, new() { ActorUserId = 11L, CampaignId = 186L, InvitationId = 187L } },
+        { NotificationKind.SessionDateChanged, new() { ActorUserId = 11L, CampaignId = 188L } },
+        { NotificationKind.CampaignCompleted, new() { ActorUserId = 11L, CampaignId = 189L, SessionId = 190L } },
+        { NotificationKind.CampaignParticipantRemoved, new() { ActorUserId = 11L, CampaignId = 191L } },
+        { NotificationKind.CampaignCompleted, new() { ActorUserId = 11L, CampaignId = 192L, ParticipantUserId = 20L } },
+        { NotificationKind.CampaignMasterChanged, new() { ActorUserId = 11L, CampaignId = 193L, NewMasterUserId = 19L } },
+        { NotificationKind.CampaignCompleted, new() { ActorUserId = 11L, CampaignId = 194L, PreviousMasterUserId = 18L } },
+        { NotificationKind.CampaignMasterChanged, new() { ActorUserId = 11L, CampaignId = 195L, PreviousMasterUserId = 18L } },
+        { NotificationKind.CampaignCompleted, new() { ActorUserId = 11L, CampaignId = 196L, NewMasterUserId = 19L } },
     };
 
     [Theory]
@@ -305,9 +305,9 @@ public sealed class RequestValidationHelperTests
 
     public static TheoryData<NotificationKind, NotificationContext> EmptyNotificationIds => new()
     {
-        { NotificationKind.CampaignCompleted, new() { ActorUserId = "actor", CampaignId = Guid.Empty } },
-        { NotificationKind.InvitationReceived, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), InvitationId = Guid.Empty } },
-        { NotificationKind.SessionCancelled, new() { ActorUserId = "actor", CampaignId = Guid.NewGuid(), SessionId = Guid.Empty } },
+        { NotificationKind.CampaignCompleted, new() { ActorUserId = 11L, CampaignId = 0L } },
+        { NotificationKind.InvitationReceived, new() { ActorUserId = 11L, CampaignId = 197L, InvitationId = 0L } },
+        { NotificationKind.SessionCancelled, new() { ActorUserId = 11L, CampaignId = 198L, SessionId = 0L } },
     };
 
     [Theory]
@@ -325,23 +325,23 @@ public sealed class RequestValidationHelperTests
     }
 
     [Theory]
-    [InlineData("participant", " ")]
-    [InlineData("participant", "id\0")]
-    [InlineData("previous", " ")]
-    [InlineData("previous", "id\0")]
-    [InlineData("new", " ")]
-    [InlineData("new", "id\0")]
-    public void Validate_OnInvalidNotificationParticipant_ValidatesEachRequiredAccount(string field, string value)
+    [InlineData("participant", 0L)]
+    [InlineData("participant", -1L)]
+    [InlineData("previous", 0L)]
+    [InlineData("previous", -1L)]
+    [InlineData("new", 0L)]
+    [InlineData("new", -1L)]
+    public void Validate_OnInvalidNotificationParticipant_ValidatesEachRequiredAccount(string field, long value)
     {
         // Arrange
         var participant = field == "participant";
         var context = new NotificationContext
         {
-            ActorUserId = "actor",
-            CampaignId = Guid.NewGuid(),
+            ActorUserId = 11L,
+            CampaignId = 199L,
             ParticipantUserId = participant ? value : null,
-            PreviousMasterUserId = field switch { "participant" => null, "previous" => value, _ => "previous" },
-            NewMasterUserId = field switch { "participant" => null, "new" => value, _ => "new" },
+            PreviousMasterUserId = field switch { "participant" => null, "previous" => value, _ => 18L },
+            NewMasterUserId = field switch { "participant" => null, "new" => value, _ => 19L },
         };
         var request = NotificationRequest(participant ? NotificationKind.CampaignParticipantRemoved : NotificationKind.CampaignMasterChanged, context);
 
@@ -354,8 +354,8 @@ public sealed class RequestValidationHelperTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("actor\0")]
-    public void Validate_OnInvalidNotificationActor_RejectsContext(string? actorId)
+    [InlineData(-1L)]
+    public void Validate_OnInvalidNotificationActor_RejectsContext(long? actorId)
     {
         // Arrange
         var request = NotificationRequest(NotificationKind.NewFollower, new NotificationContext { ActorUserId = actorId });
@@ -364,9 +364,24 @@ public sealed class RequestValidationHelperTests
         Assert.Throws<BusinessValidationException>(() => RequestValidationHelper.Validate(request));
     }
 
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    public void Validate_OnInvalidLaterNotificationId_RejectsCompleteSelection(long id)
+    {
+        // Arrange
+        var request = new MarkNotificationsAsSeenRequest { NotificationIds = [1L, id] };
+
+        // Act
+        var error = Assert.Throws<BusinessValidationException>(() => RequestValidationHelper.Validate(request));
+
+        // Assert
+        Assert.Equal(StringConstants.InvalidIdentifier, error.Message);
+    }
+
     private static CreateNotificationRequest NotificationRequest(NotificationKind kind, NotificationContext context) => new()
     {
-        RecipientId = "recipient",
+        RecipientId = 17L,
         Title = "Title",
         Description = "Description",
         Kind = kind,

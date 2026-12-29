@@ -9,6 +9,7 @@ public sealed class UserProfileLinkConfiguration : IEntityTypeConfiguration<User
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<UserProfileLink> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.HasKey(link => link.Id);
         builder.Property(link => link.Label).HasMaxLength(200).IsRequired();
         builder.Property(link => link.Url).HasMaxLength(2000).IsRequired();

@@ -11,8 +11,8 @@ public sealed class UserBanMapperTests
         // Arrange
         var ban = new UserBan
         {
-            Id = Guid.NewGuid(),
-            UserId = "member",
+            Id = 216L,
+            UserId = 27L,
             User = new User { Email = "member@example.test" },
             BannedAt = DateTime.UnixEpoch,
             BannedUntil = DateTime.UnixEpoch.AddDays(2),

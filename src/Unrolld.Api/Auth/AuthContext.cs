@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
@@ -9,8 +10,9 @@ namespace Unrolld.Api.Auth;
 public class AuthContext(IHttpContextAccessor httpContextAccessor, IAuthorizationService authorization) : IAuthContext
 {
     /// <inheritdoc />
-    public string? UserId =>
-        httpContextAccessor.HttpContext?.User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+    public long? UserId =>
+        long.TryParse(httpContextAccessor.HttpContext?.User.FindFirstValue(JwtRegisteredClaimNames.Sub),
+            NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0 ? id : null;
 
     /// <inheritdoc />
     public string? SecurityStamp =>

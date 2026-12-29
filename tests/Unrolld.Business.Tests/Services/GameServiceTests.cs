@@ -63,7 +63,7 @@ public sealed class GameServiceTests
         var request = new UpdateGameRequest { Name = name!, Description = description };
 
         // Act & Assert
-        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.UpdateAsync(Guid.Empty, request));
+        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.UpdateAsync(0L, request));
         Assert.Empty(context.ReceivedCalls());
     }
 
@@ -95,7 +95,7 @@ public sealed class GameServiceTests
     {
         var request = new UpdateGameRequest { Name = "Changed", Links = links };
 
-        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.UpdateAsync(Guid.NewGuid(), request));
+        await Assert.ThrowsAsync<BusinessValidationException>(() => sut.UpdateAsync(124L, request));
         Assert.Empty(context.ReceivedCalls());
     }
 
@@ -144,8 +144,8 @@ public sealed class GameServiceTests
         // Arrange
         authContext.IsAuthorizedAsync(AppPolicies.RequireModerator).Returns(true);
         logger.IsEnabled(LogLevel.Debug).Returns(true);
-        var active = new GameRatingProjection { Entity = new Game { Id = Guid.NewGuid(), Name = "Active" }, RatingCount = 2, AverageRating = 3.5m };
-        var deleted = new GameRatingProjection { Entity = new Game { Id = Guid.NewGuid(), Name = "Deleted", DeletedAt = DateTime.UnixEpoch } };
+        var active = new GameRatingProjection { Entity = new Game { Id = 125L, Name = "Active" }, RatingCount = 2, AverageRating = 3.5m };
+        var deleted = new GameRatingProjection { Entity = new Game { Id = 126L, Name = "Deleted", DeletedAt = DateTime.UnixEpoch } };
         GameRatingProjection[] selected = state switch { GameState.Active => [active], GameState.Deleted => [deleted], _ => [active, deleted] };
         var games = new MockQuery<Game>();
         context.Set<Game>().Returns(games.Rows);
@@ -183,7 +183,7 @@ public sealed class GameServiceTests
     public async Task QueryAsync_OnRatingSort_MapsSelectedSummaryAndCount(string field, SortDirection direction)
     {
         // Arrange
-        var selected = new GameRatingProjection { Entity = new Game { Id = Guid.NewGuid(), Name = "Rated" }, RatingCount = 3, AverageRating = 4m };
+        var selected = new GameRatingProjection { Entity = new Game { Id = 127L, Name = "Rated" }, RatingCount = 3, AverageRating = 4m };
         var games = new MockQuery<Game>();
         context.Set<Game>().Returns(games.Rows);
         games.Provider.ExecuteAsync<Task<int>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(8));
@@ -236,7 +236,7 @@ public sealed class GameServiceTests
         // Arrange
         logger.IsEnabled(LogLevel.Debug).Returns(true);
         authContext.IsAuthorizedAsync(AppPolicies.RequireModerator).Returns(category == "staff");
-        var selected = category == "missing" ? null : new GameRatingProjection { Entity = new Game { Id = Guid.NewGuid(), Name = "Game" }, AverageRating = 4m, RatingCount = 2 };
+        var selected = category == "missing" ? null : new GameRatingProjection { Entity = new Game { Id = 128L, Name = "Game" }, AverageRating = 4m, RatingCount = 2 };
         var games = new MockQuery<Game>();
         context.Set<Game>().Returns(games.Rows);
         var projected = new AsyncRows<GameRatingProjection>();
@@ -244,11 +244,11 @@ public sealed class GameServiceTests
         projected.Provider.ExecuteAsync<Task<GameRatingProjection?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(selected));
         var storedFiles = new MockQuery<StoredFile>();
         context.Set<StoredFile>().Returns(storedFiles.Rows);
-        var attachments = new MockQuery<StoredFileAttachmentResponse>(new StoredFileAttachmentResponse { Id = Guid.NewGuid(), FileName = "rules.pdf", Size = 42 });
+        var attachments = new MockQuery<StoredFileAttachmentResponse>(new StoredFileAttachmentResponse { Id = 129L, FileName = "rules.pdf", Size = 42 });
         storedFiles.Provider.CreateQuery<StoredFileAttachmentResponse>(Arg.Any<Expression>()).Returns(attachments.Rows);
 
         // Act
-        var result = await sut.GetByIdAsync(selected?.Entity.Id ?? Guid.NewGuid());
+        var result = await sut.GetByIdAsync(selected?.Entity.Id ?? 130L);
 
         // Assert
         if (selected is null)
@@ -275,7 +275,7 @@ public sealed class GameServiceTests
     {
         // Arrange
         logger.IsEnabled(LogLevel.Debug).Returns(true);
-        var game = new Game { Id = Guid.NewGuid(), Name = "Original", CreatedAt = DateTime.UnixEpoch, Links = [new() { Name = "Old", Url = "https://old.test" }] };
+        var game = new Game { Id = 131L, Name = "Original", CreatedAt = DateTime.UnixEpoch, Links = [new() { Name = "Old", Url = "https://old.test" }] };
         var games = new MockQuery<Game>();
         context.Set<Game>().Returns(games.Rows);
         games.Provider.ExecuteAsync<Task<Game?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(category == "missing" ? null : game));
@@ -314,7 +314,7 @@ public sealed class GameServiceTests
     public async Task TagWrite_OnParentAndTagLookup_MapsMissingOrChangesSelectedTag(string category)
     {
         // Arrange
-        var game = new Game { Id = Guid.NewGuid(), Tags = category == "remove-present" ? [new() { Value = "tag" }] : [] };
+        var game = new Game { Id = 132L, Tags = category == "remove-present" ? [new() { Value = "tag" }] : [] };
         var games = new MockQuery<Game>();
         context.Set<Game>().Returns(games.Rows);
         games.Provider.ExecuteAsync<Task<Game?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(category.EndsWith("missing", StringComparison.Ordinal) ? null : game));
@@ -347,7 +347,7 @@ public sealed class GameServiceTests
     {
         // Arrange
         logger.IsEnabled(LogLevel.Debug).Returns(true);
-        var game = new Game { Id = Guid.NewGuid(), Name = "Game", CreatedAt = DateTime.UnixEpoch, DeletedAt = restore ? DateTime.UnixEpoch : null };
+        var game = new Game { Id = 133L, Name = "Game", CreatedAt = DateTime.UnixEpoch, DeletedAt = restore ? DateTime.UnixEpoch : null };
         var games = new MockQuery<Game>();
         context.Set<Game>().Returns(games.Rows);
         games.Provider.ExecuteAsync<Task<Game?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(found ? game : null));
@@ -427,7 +427,7 @@ public sealed class GameServiceTests
     {
         // Arrange
         var setup = ConfigureFiles();
-        var file = new StoredFile { Id = Guid.NewGuid(), GameId = setup.Game.Id, Kind = StoredFileKind.Attachment, BlobKey = Guid.NewGuid(), CreatedAt = DateTime.UnixEpoch };
+        var file = new StoredFile { Id = 134L, GameId = setup.Game.Id, Kind = StoredFileKind.Attachment, BlobKey = Guid.NewGuid(), CreatedAt = DateTime.UnixEpoch };
         var priorBlob = file.BlobKey;
         setup.Stored.Provider.ExecuteAsync<Task<StoredFile?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(found ? file : null));
         using var content = new MemoryStream();
@@ -439,7 +439,7 @@ public sealed class GameServiceTests
         if (found)
         {
             Assert.Null(error);
-            Assert.Equal((setup.Staged.BlobKey, "uploader", DateTime.UnixEpoch), (file.BlobKey, file.UploaderId, file.CreatedAt));
+            Assert.Equal((setup.Staged.BlobKey, 25L, DateTime.UnixEpoch), (file.BlobKey, file.UploaderId, file.CreatedAt));
             files.Received(1).CleanUpBlob(priorBlob, file.Id);
         }
         else
@@ -457,7 +457,7 @@ public sealed class GameServiceTests
     {
         // Arrange
         var setup = ConfigureFiles();
-        var file = new StoredFile { Id = Guid.NewGuid(), BlobKey = Guid.NewGuid() };
+        var file = new StoredFile { Id = 135L, BlobKey = Guid.NewGuid() };
         setup.Stored.Provider.ExecuteAsync<Task<StoredFile?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(outcome == "attachment-missing" ? null : file));
         Func<Task> action = () => sut.RemoveAttachmentAsync(setup.Game.Id, file.Id);
 
@@ -486,11 +486,11 @@ public sealed class GameServiceTests
         setup.Transaction.CommitAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(error));
 
         // Act
-        var result = await Assert.ThrowsAsync<IOException>(() => sut.RemoveAttachmentAsync(setup.Game.Id, Guid.NewGuid()));
+        var result = await Assert.ThrowsAsync<IOException>(() => sut.RemoveAttachmentAsync(setup.Game.Id, 136L));
 
         // Assert
         Assert.Same(error, result);
-        files.DidNotReceive().CleanUpBlob(Arg.Any<Guid>(), Arg.Any<Guid?>());
+        files.DidNotReceive().CleanUpBlob(Arg.Any<Guid>(), Arg.Any<long?>());
         await setup.Transaction.Received(1).DisposeAsync();
     }
 
@@ -524,7 +524,7 @@ public sealed class GameServiceTests
         using var content = new MemoryStream();
         Func<Task> action = operation == "picture"
             ? () => sut.SetCatalogPictureAsync(setup.Game.Id, StoredFileCatalogPictureSlot.Logo, "picture.png", "image/png", content)
-            : () => sut.WriteAttachmentAsync(setup.Game.Id, operation == "replace" ? Guid.NewGuid() : null, "rules.pdf", "application/pdf", content);
+            : () => sut.WriteAttachmentAsync(setup.Game.Id, operation == "replace" ? 137L : null, "rules.pdf", "application/pdf", content);
 
         // Act
         var error = await Record.ExceptionAsync(action);
@@ -540,8 +540,8 @@ public sealed class GameServiceTests
 
     private (Game Game, MockQuery<StoredFile> Stored, IDbContextTransaction Transaction, StoredFileContent Staged) ConfigureFiles()
     {
-        authContext.UserId.Returns("uploader");
-        var game = new Game { Id = Guid.NewGuid() };
+        authContext.UserId.Returns(25L);
+        var game = new Game { Id = 138L };
         var games = new MockQuery<Game>();
         context.Set<Game>().Returns(games.Rows);
         games.Provider.ExecuteAsync<Task<Game?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<Game?>(game));
@@ -550,7 +550,7 @@ public sealed class GameServiceTests
         var stored = new MockQuery<StoredFile>();
         context.Set<StoredFile>().Returns(stored.Rows);
         stored.Provider.ExecuteAsync<Task<int>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(9));
-        stored.Provider.ExecuteAsync<Task<StoredFile?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<StoredFile?>(new StoredFile { Id = Guid.NewGuid(), BlobKey = Guid.NewGuid(), Kind = StoredFileKind.Attachment }));
+        stored.Provider.ExecuteAsync<Task<StoredFile?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<StoredFile?>(new StoredFile { Id = 139L, BlobKey = Guid.NewGuid(), Kind = StoredFileKind.Attachment }));
         var staged = new StoredFileContent { BlobKey = Guid.NewGuid(), FileName = "rules.pdf", MediaType = "application/pdf", Size = 42 };
         files.StageAsync(Arg.Any<StoredFileKind>(), Arg.Any<long>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<CancellationToken>()).Returns(staged);
         return (game, stored, MockDbContext.Transaction(context), staged);
@@ -587,7 +587,7 @@ public sealed class GameServiceTests
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
-    public async Task CreateAsync_OnValidGraph_AddsEveryLinkAndReturnsGeneratedIdentity(int linkCount)
+    public async Task CreateAsync_OnValidGraph_StagesEveryLinkAndMapsResponse(int linkCount)
     {
         // Arrange
         var debug = linkCount == 2;
@@ -606,7 +606,7 @@ public sealed class GameServiceTests
 
         // Assert
         Assert.NotNull(added);
-        Assert.NotEqual(Guid.Empty, added.Id);
+        Assert.Equal(0L, added.Id);
         Assert.Equal(added.Id, result.Id);
         Assert.Equal(request.Name, added.Name);
         Assert.Equal(request.Description, added.Description);
@@ -615,8 +615,8 @@ public sealed class GameServiceTests
         Assert.Equal(Math.Max(0, linkCount), added.Links.Count);
         Assert.Equal((request.Links ?? []).Select(link => (link!.Name, link.Url)), added.Links.Select(link => (link.Name, link.Url)));
         Assert.Equal(added.Links.Select(link => (link.Name, link.Url)), result.Links.Select(link => (link.Name, link.Url)));
-        Assert.All(added.Links, link => Assert.NotEqual(Guid.Empty, link.Id));
-        Assert.Equal(added.Links.Count, added.Links.Select(link => link.Id).Distinct().Count());
+        Assert.All(added.Links, link => Assert.Equal(0L, link.Id));
+        Assert.Equal(added.Links.Count, added.Links.Distinct(ReferenceEqualityComparer.Instance).Count());
         await context.Received(1).SaveChangesAsync(cancellation.Token);
         var logs = logger.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log)).ToArray();
         if (debug)
@@ -639,11 +639,11 @@ public sealed class GameServiceTests
     public async Task FileWrite_OnMissingIdentity_RejectsBeforeStaging(string operation)
     {
         // Arrange
-        authContext.UserId.Returns((string?)null);
+        authContext.UserId.Returns((long?)null);
         using var content = new MemoryStream();
         Func<Task> action = operation == "picture"
-            ? () => sut.SetCatalogPictureAsync(Guid.NewGuid(), StoredFileCatalogPictureSlot.Logo, "file.png", "image/png", content)
-            : () => sut.WriteAttachmentAsync(Guid.NewGuid(), operation == "replace" ? Guid.NewGuid() : null, "file.pdf", "application/pdf", content);
+            ? () => sut.SetCatalogPictureAsync(140L, StoredFileCatalogPictureSlot.Logo, "file.png", "image/png", content)
+            : () => sut.WriteAttachmentAsync(141L, operation == "replace" ? 142L : null, "file.pdf", "application/pdf", content);
 
         // Act & Assert
         await Assert.ThrowsAsync<AuthenticationException>(action);
@@ -658,15 +658,15 @@ public sealed class GameServiceTests
     public async Task FileWrite_OnStagingFailure_DoesNotStartDatabaseWrite(string operation)
     {
         // Arrange
-        authContext.UserId.Returns("uploader");
+        authContext.UserId.Returns(25L);
         using var content = new MemoryStream();
         var error = new IOException("staging-failure");
         files.StageAsync(Arg.Any<StoredFileKind>(), Arg.Any<long>(), Arg.Any<string>(), Arg.Any<string>(), content, Arg.Any<CancellationToken>())
             .Returns(Task.FromException<StoredFileContent>(error));
         var picture = operation == "picture";
         Func<Task> action = picture
-            ? () => sut.SetCatalogPictureAsync(Guid.NewGuid(), StoredFileCatalogPictureSlot.Logo, "file.png", "image/png", content)
-            : () => sut.WriteAttachmentAsync(Guid.NewGuid(), operation == "replace" ? Guid.NewGuid() : null, "file.pdf", "application/pdf", content);
+            ? () => sut.SetCatalogPictureAsync(143L, StoredFileCatalogPictureSlot.Logo, "file.png", "image/png", content)
+            : () => sut.WriteAttachmentAsync(144L, operation == "replace" ? 145L : null, "file.pdf", "application/pdf", content);
 
         // Act
         var result = await Record.ExceptionAsync(action);
@@ -676,7 +676,7 @@ public sealed class GameServiceTests
         await files.Received(1).StageAsync(picture ? StoredFileKind.Picture : StoredFileKind.Attachment,
             picture ? StoredFileLimits.CatalogPictureBytes : StoredFileLimits.AttachmentBytes,
             picture ? "file.png" : "file.pdf", picture ? "image/png" : "application/pdf", content, CancellationToken.None);
-        files.DidNotReceive().CleanUpBlob(Arg.Any<Guid>(), Arg.Any<Guid?>());
+        files.DidNotReceive().CleanUpBlob(Arg.Any<Guid>(), Arg.Any<long?>());
         Assert.Empty(context.ReceivedCalls());
     }
 }

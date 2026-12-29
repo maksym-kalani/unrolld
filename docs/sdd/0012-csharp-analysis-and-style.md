@@ -148,7 +148,7 @@ The table describes verification methods, not a new execution report.
 | Compiler and quality findings fail builds. | Quality checks. | Check Debug and Release builds with temporary CS8602, S2190, and S1764 violations. Remove the fixtures. |
 | Exceptions preserve their documented limits. | Quality checks. | Compare the logging and test-name exceptions with their scopes. |
 | Search patterns escape characters that have a special meaning in `ILike`. | Quality checks. | Run [PostgresLikePatternTests](../../tests/Unrolld.Business.Tests/Helpers/PostgresLikePatternTests.cs). |
-| The empty migration rejects invalid builders without adding operations. | Quality checks. | Inspect `Up` and `Down` in [AddAppUserRoleNavigation](../../src/Unrolld.Data/Migrations/20260713164247_AddAppUserRoleNavigation.cs). |
+| The empty migration rejects invalid builders without adding operations. | Quality checks. | Inspect `Up` and `Down` in [AddAppUserRoleNavigation](https://github.com/maksym-kalani/unrolld/blob/4a8b1528b2451d31e7623ad7da1e3df2e80f6592/src/Unrolld.Data/Migrations/20260713164247_AddAppUserRoleNavigation.cs). |
 | Body masking keeps a finite timeout. | Quality checks. | Inspect `SensitiveBodyFieldsPattern` in [RequestLoggingMiddleware](../../src/Unrolld.Api/Middleware/RequestLoggingMiddleware.cs). |
 | Direct logs retain structured exceptions. | Quality checks. | Run [InvokeAsync_OnException_WritesSafeProblemAndLogsOriginalException](../../tests/Unrolld.Api.Tests/Middleware/ExceptionHandlingMiddlewareTests.cs). |
 

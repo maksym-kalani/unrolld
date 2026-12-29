@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
@@ -312,7 +313,7 @@ public sealed class CredentialTests : IntegrationTestBase
         string replacement = AccountAccessTests.Password(newCategory);
         await Environment.WithIdentityAsync(async manager =>
         {
-            var user = await manager.FindByIdAsync(actor.Id);
+            var user = await manager.FindByIdAsync(actor.Id.ToString(CultureInfo.InvariantCulture));
             Assert.NotNull(user);
             Assert.True((await manager.ChangePasswordAsync(user, actor.Password, current)).Succeeded);
         });

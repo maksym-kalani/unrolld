@@ -10,6 +10,8 @@
 - Codebase inspected at: `999950b32accfd2d7cdfadc0a13eae2799cbb59c`.
 - Related SDDs: [Project standards](0001-project-standards.md), [user deletion](0007-user-deletion.md), [shared list queries](0009-shared-list-queries.md), [API infrastructure](0010-api-infrastructure.md), [soft delete](0015-shared-soft-delete.md), [profile favorites](0022-profile-favorite-games.md), [HTTP caching](0023-http-response-caching.md), and [instance time zone](0029-instance-time-zone.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 `Campaign` is the participation entity. `Game` is the catalog entity. Keep one campaign ID for both modes. This design does not add status transitions, membership changes, sessions, or a `CampaignHistory` journal.
@@ -31,7 +33,7 @@ The closest implementations are `GameService.QueryAsync` for directory reads and
 
 ### Storage and invariants
 
-Add these entities, separate EF configurations, and sets in `AppDbContext`. Use service-generated GUID primary keys. Use `Restrict` on account and game references, as for reviews. Do not add a campaign soft-delete filter.
+Add these entities, separate EF configurations, and sets in `AppDbContext`. Use database-generated `bigint` identity primary keys. Use `Restrict` on account and game references, as for reviews. Do not add a campaign soft-delete filter.
 
 | Entity | Stored fields and rules |
 |---|---|
@@ -83,7 +85,7 @@ Only #84 can introduce another participant. It must extend this cleanup and main
 |---|---|
 | `POST /api/campaigns` | Accept `CreateCampaignRequest` with `name`, `gameId`, and `isOneshot`. Return `201 Created`, a `CampaignResponse` body, and `Location` for detail. |
 | `GET /api/campaigns` | Bind `CampaignQueryRequest` from query parameters. Return `200 OK` with `PagedResponse<CampaignResponse>`. |
-| `GET /api/campaigns/{id:guid}` | Return `200 OK` with `CampaignDetailResponse`, or `404` for a missing campaign. |
+| `GET /api/campaigns/{id:long}` | Return `200 OK` with `CampaignDetailResponse`, or `404` for a missing campaign. |
 
 Use `RequireUser` for all three actions and `[ResponseCache(NoStore = true)]` as on the catalog actions. No owner or staff condition applies to reads. Do not add staff actions or accept an actor or creator ID from the client.
 

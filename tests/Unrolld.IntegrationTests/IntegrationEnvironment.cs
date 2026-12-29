@@ -159,9 +159,9 @@ internal sealed class IntegrationEnvironment : IAsyncDisposable
         RequireIdentitySuccess(await manager.CreateAsync(user, password), "create actor");
         foreach (string role in roles)
         {
-            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<long>>>();
             if (!await roleManager.RoleExistsAsync(role))
-                RequireIdentitySuccess(await roleManager.CreateAsync(new IdentityRole(role)), "create actor role");
+                RequireIdentitySuccess(await roleManager.CreateAsync(new IdentityRole<long>(role)), "create actor role");
             RequireIdentitySuccess(await manager.AddToRoleAsync(user, role), "assign actor role");
         }
         return new TestActor(user.Id, userName, user.Email, password);

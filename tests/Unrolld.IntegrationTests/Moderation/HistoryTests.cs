@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
@@ -33,7 +34,7 @@ public sealed class HistoryTests : IntegrationTestBase
             "issuer" => "BannedByUserId=" + data.Staff.Id,
             "active" => "ActiveOnly=true",
             "combined" => $"UserId={data.Target.Id}&BannedByUserId={data.Staff.Id}&ActiveOnly=true",
-            "absent" => "UserId=" + Guid.NewGuid(),
+            "absent" => "UserId=" + 272L,
             _ => "UserId=%20%20&BannedByUserId=%20%20"
         };
 
@@ -62,7 +63,6 @@ public sealed class HistoryTests : IntegrationTestBase
         {
             arrange.UserBans.Add(new UserBan
             {
-                Id = Guid.NewGuid(),
                 UserId = data.Target.Id,
                 BannedByUserId = data.Rows[3].BannedByUserId,
                 BannedAt = DateTime.UnixEpoch,
@@ -149,7 +149,7 @@ public sealed class HistoryTests : IntegrationTestBase
         string newEmail = "ж-current-" + Guid.NewGuid().ToString("N") + "@example.test";
         await Environment.WithIdentityAsync(async manager =>
         {
-            var target = await manager.FindByIdAsync(data.Target.Id);
+            var target = await manager.FindByIdAsync(data.Target.Id.ToString(CultureInfo.InvariantCulture));
             Assert.NotNull(target);
             Assert.True((await manager.SetEmailAsync(target, newEmail)).Succeeded);
         });
@@ -242,7 +242,7 @@ public sealed class HistoryTests : IntegrationTestBase
         var future = DateTime.UtcNow.AddDays(10);
         var rows = Enumerable.Range(1, 4).Select(i => new UserBan
         {
-            Id = Guid.Parse($"00000000-0000-0000-0000-{i:D12}"),
+
             UserId = i <= 2 ? target.Id : other.Id,
             BannedByUserId = i <= 2 ? staff.Id : otherStaff.Id,
             BannedAt = time.AddDays(i % 2),

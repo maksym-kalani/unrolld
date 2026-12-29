@@ -5,6 +5,7 @@ namespace Unrolld.Business.Models.Campaign;
 
 public sealed class SendCampaignInvitationRequest
 {
-    [Required, NoNullByte]
-    public string UserId { get; init; } = default!;
+    [Required]
+    [Range(1, long.MaxValue)]
+    public long UserId { get; init; }
 }

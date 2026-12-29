@@ -24,7 +24,7 @@ public interface IGameService
     /// <param name="id">The game ID.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>The active game, or null when it is deleted or missing.</returns>
-    Task<GameDetailResponse?> GetByIdAsync(Guid id, CancellationToken ct = default);
+    Task<GameDetailResponse?> GetByIdAsync(long id, CancellationToken ct = default);
 
     /// <summary>
     /// Creates a game with a new ID and creation time.
@@ -41,21 +41,21 @@ public interface IGameService
     /// <param name="request">The replacement game details.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>The updated game, or null when it is deleted or missing.</returns>
-    Task<GameResponse?> UpdateAsync(Guid id, UpdateGameRequest request, CancellationToken ct = default);
+    Task<GameResponse?> UpdateAsync(long id, UpdateGameRequest request, CancellationToken ct = default);
 
     /// <summary>Adds one exact tag value to an active game.</summary>
     /// <param name="id">The game ID.</param>
     /// <param name="request">The tag to add.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <exception cref="Exceptions.NotFoundException">The game is not active.</exception>
-    Task AddTagAsync(Guid id, GameTagRequest request, CancellationToken ct = default);
+    Task AddTagAsync(long id, GameTagRequest request, CancellationToken ct = default);
 
     /// <summary>Removes a tag by exact value. Does nothing if the game has no such tag.</summary>
     /// <param name="id">The game ID.</param>
     /// <param name="request">The tag to remove.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <exception cref="Exceptions.NotFoundException">The game is not active.</exception>
-    Task RemoveTagAsync(Guid id, GameTagRequest request, CancellationToken ct = default);
+    Task RemoveTagAsync(long id, GameTagRequest request, CancellationToken ct = default);
 
     /// <summary>
     /// Marks an active game as deleted without removing its row.
@@ -63,7 +63,7 @@ public interface IGameService
     /// <param name="id">The game ID.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>True when marked as deleted; false when already deleted or missing.</returns>
-    Task<bool> DeleteAsync(Guid id, CancellationToken ct = default);
+    Task<bool> DeleteAsync(long id, CancellationToken ct = default);
 
     /// <summary>
     /// Restores a deleted game. The caller must authorize recovery.
@@ -71,7 +71,7 @@ public interface IGameService
     /// <param name="id">The game ID.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>True when restored; false when already active or missing.</returns>
-    Task<bool> RestoreAsync(Guid id, CancellationToken ct = default);
+    Task<bool> RestoreAsync(long id, CancellationToken ct = default);
 
     /// <summary>Sets a catalog picture with a new ID.</summary>
     /// <param name="gameId">The active game ID.</param>
@@ -81,7 +81,7 @@ public interface IGameService
     /// <param name="content">The picture content.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The new picture ID and whether the slot was empty.</returns>
-    Task<(StoredFilePictureResponse Picture, bool Created)> SetCatalogPictureAsync(Guid gameId,
+    Task<(StoredFilePictureResponse Picture, bool Created)> SetCatalogPictureAsync(long gameId,
         StoredFileCatalogPictureSlot slot, string fileName, string mediaType, Stream content,
         CancellationToken ct = default);
 
@@ -89,7 +89,7 @@ public interface IGameService
     /// <param name="gameId">The active game ID.</param>
     /// <param name="slot">The catalog picture slot.</param>
     /// <param name="ct">The cancellation token.</param>
-    Task RemoveCatalogPictureAsync(Guid gameId, StoredFileCatalogPictureSlot slot,
+    Task RemoveCatalogPictureAsync(long gameId, StoredFileCatalogPictureSlot slot,
         CancellationToken ct = default);
 
     /// <summary>Adds a PDF up to the catalog limit or replaces it at the same ID.</summary>
@@ -100,12 +100,12 @@ public interface IGameService
     /// <param name="content">The PDF content.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The PDF metadata with the current uploader ID.</returns>
-    Task<StoredFileAttachmentResponse> WriteAttachmentAsync(Guid gameId, Guid? fileId,
+    Task<StoredFileAttachmentResponse> WriteAttachmentAsync(long gameId, long? fileId,
         string fileName, string mediaType, Stream content, CancellationToken ct = default);
 
     /// <summary>Removes a PDF from its active game.</summary>
     /// <param name="gameId">The active game ID.</param>
     /// <param name="fileId">The PDF ID.</param>
     /// <param name="ct">The cancellation token.</param>
-    Task RemoveAttachmentAsync(Guid gameId, Guid fileId, CancellationToken ct = default);
+    Task RemoveAttachmentAsync(long gameId, long fileId, CancellationToken ct = default);
 }

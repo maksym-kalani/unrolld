@@ -9,7 +9,8 @@ public sealed class CampaignSessionConfiguration : IEntityTypeConfiguration<Camp
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<CampaignSession> builder)
     {
-        builder.HasOne<Campaign>().WithMany().HasForeignKey(session => session.CampaignId);
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
+        builder.HasOne(session => session.Campaign).WithMany().HasForeignKey(session => session.CampaignId);
         builder.HasIndex(session => new { session.CampaignId, session.Date });
     }
 }

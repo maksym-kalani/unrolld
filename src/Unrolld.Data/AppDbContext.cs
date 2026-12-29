@@ -5,8 +5,8 @@ using Unrolld.Data.Entities;
 
 namespace Unrolld.Data;
 
-public class AppDbContext : IdentityDbContext<User, IdentityRole, string, IdentityUserClaim<string>, AppUserRole,
-    IdentityUserLogin<string>, IdentityRoleClaim<string>, IdentityUserToken<string>>
+public class AppDbContext : IdentityDbContext<User, IdentityRole<long>, long, AppUserClaim, AppUserRole,
+    IdentityUserLogin<long>, AppRoleClaim, IdentityUserToken<long>>
 {
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 

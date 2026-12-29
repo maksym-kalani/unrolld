@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -17,13 +18,14 @@ public class ProblemDetailsJwtBearerEvents(UserManager<User> userManager) : JwtB
         var userId = principal?.FindFirstValue(JwtRegisteredClaimNames.Sub);
         var stampInToken = principal?.FindFirstValue(StringConstants.SecurityStampClaim);
 
-        if (string.IsNullOrEmpty(userId) || stampInToken is null)
+        if (!long.TryParse(userId, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+            || id <= 0 || stampInToken is null)
         {
             context.Fail("Missing required claims.");
             return;
         }
 
-        var user = await userManager.FindByIdAsync(userId);
+        var user = await userManager.FindByIdAsync(id.ToString(CultureInfo.InvariantCulture));
         if (user is null || user.SecurityStamp != stampInToken)
         {
             context.Fail("Security stamp mismatch.");

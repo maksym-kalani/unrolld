@@ -8,6 +8,8 @@
 - Codebase inspected at: `22e0814edbc41bc20e60f40686d3c462c2fe640b`
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md), all sections; [Discovery](0005-game-system-discovery.md), Components and data; [API infrastructure](0010-api-infrastructure.md), shared authentication and errors.
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 This document defines catalog management behavior for `US-GSM`.
@@ -72,7 +74,7 @@ No trimming, URL validation, or uniqueness check is added.
 
 | Property | Persistence | Response |
 |---|---|---|
-| `Id` | Non-null `uuid` primary key. `CreateAsync` calls `Guid.NewGuid()`. | `Guid Id` |
+| `Id` | Database-generated `bigint` identity primary key. | `long Id` |
 | `Name` | Non-null `character varying(200)`. No unique index. | `string Name` |
 | `Description` | Nullable `character varying(2000)`. | `string? Description` |
 | `CoverImageUrl` | Nullable `character varying(500)`. | `string? CoverImageUrl` |
@@ -116,8 +118,8 @@ TECH-04 account-security coordination does not extend to catalog writes.
 | Method and route | Request | Success | Missing resource |
 |---|---|---|---|
 | `POST /api/games` | `CreateGameRequest` body. | 201; `GameResponse`; `CreatedAtAction(nameof(GetById), new { id = created.Id }, created)`. | Not applicable. |
-| `PUT /api/games/{id:guid}` | GUID path value and `UpdateGameRequest` body. | 200; `GameResponse`. | 404 from `NotFound()`. |
-| `DELETE /api/games/{id:guid}` | GUID path value; no request body contract. | 204; no response body. | 404 from `NotFound()`. |
+| `PUT /api/games/{id:long}` | Numeric path value and `UpdateGameRequest` body. | 200; `GameResponse`. | 404 from `NotFound()`. |
+| `DELETE /api/games/{id:long}` | Numeric path value; no request body contract. | 204; no response body. | 404 from `NotFound()`. |
 
 The controller retains `[ApiController]` and `[Authorize(Policy = AppPolicies.RequireUser)]`.
 `Create` and `Update` require `[Authorize(Policy = AppPolicies.RequireModerator)]`.
@@ -164,9 +166,8 @@ Startup migrations and the existing privileged seed remain under TECH-14; no sep
 
 Existing migration history:
 
-- [InitialCreate](../../src/Unrolld.Data/Migrations/20260417130828_InitialCreate.cs) creates `Games`.
-- [AddNameMaxLength](../../src/Unrolld.Data/Migrations/20260417145019_AddNameMaxLength.cs) limits `Name` to 200 characters.
-- [AddStringMaxLengths](../../src/Unrolld.Data/Migrations/20260417150003_AddStringMaxLengths.cs) limits `Description` and `CoverImageUrl`.
+- [InitialCreate](../../src/Unrolld.Data/Migrations/20261229041045_InitialCreate.cs) creates the current schema with numeric identity keys.
+- `Name` permits 200 characters. `Description` permits 5,000 characters. The current schema has no `CoverImageUrl` column.
 
 Runtime configuration uses PostgreSQL through [AddData](../../src/Unrolld.Data/Extensions/ServiceCollectionExtensions.cs).
 Existing update behavior is replacement, not PATCH.

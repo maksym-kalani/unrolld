@@ -108,8 +108,8 @@ public sealed class ModerationTests : IntegrationTestBase
         // Act
         using var selfBan = await client.PostAsJsonAsync("/api/bans", new BanUserRequest { UserId = actor.Id, Reason = "self" });
         using var selfLift = await client.PostAsJsonAsync("/api/bans/unban", new UnbanUserRequest { UserId = actor.Id });
-        using var missingBan = await client.PostAsJsonAsync("/api/bans", new BanUserRequest { UserId = Guid.NewGuid().ToString(), Reason = "missing" });
-        using var missingLift = await client.PostAsJsonAsync("/api/bans/unban", new UnbanUserRequest { UserId = Guid.NewGuid().ToString() });
+        using var missingBan = await client.PostAsJsonAsync("/api/bans", new BanUserRequest { UserId = long.MaxValue, Reason = "missing" });
+        using var missingLift = await client.PostAsJsonAsync("/api/bans/unban", new UnbanUserRequest { UserId = long.MaxValue });
 
         // Assert
         await HttpAssert.ProblemAsync(selfBan, HttpStatusCode.BadRequest);
@@ -303,10 +303,10 @@ public sealed class ModerationTests : IntegrationTestBase
         switch (category)
         {
             case "blank-reason": request.Reason = "  "; break;
-            case "missing-target": request.UserId = ""; break;
+            case "missing-target": request.UserId = 0L; break;
             case "long-reason": request.Reason = new string('x', 501); break;
             case "nul-reason": request.Reason = "bad\0text"; break;
-            case "nul-target": request.UserId += "\0"; break;
+            case "nul-target": request.UserId = -1L; break;
             case "past-end": request.BannedUntil = DateTime.UtcNow.AddMinutes(-1); break;
         }
         await using var baseline = Environment.CreateDbContext();
@@ -317,7 +317,7 @@ public sealed class ModerationTests : IntegrationTestBase
         using var response = lifting
             ? await client.PostAsJsonAsync("/api/bans/unban", new UnbanUserRequest
             {
-                UserId = category switch { "nul-target-lift" => target.Id + "\0", "blank-target-lift" => "", _ => target.Id },
+                UserId = category switch { "nul-target-lift" => -1L, "blank-target-lift" => 0L, _ => target.Id },
                 UnbanReason = liftReason
             })
             : await client.PostAsJsonAsync("/api/bans", request);

@@ -8,7 +8,7 @@ namespace Unrolld.Business.Helpers;
 
 internal static class UserTrackingHelper
 {
-    public static async Task<User> TrackForWriteAsync(AppDbContext context, string userId, CancellationToken ct)
+    public static async Task<User> TrackForWriteAsync(AppDbContext context, long userId, CancellationToken ct)
     {
         var user = await context.Users.SingleOrDefaultAsync(candidate => candidate.Id == userId && candidate.DeletedAt == null, ct)
             ?? throw new NotFoundException(StringConstants.AccountNotFound);
@@ -16,11 +16,11 @@ internal static class UserTrackingHelper
         return user;
     }
 
-    public static async Task TrackForWriteAsync(AppDbContext context, IEnumerable<string> userIds, User? actor,
+    public static async Task TrackForWriteAsync(AppDbContext context, IEnumerable<long> userIds, User? actor,
         CancellationToken ct)
     {
         var accounts = actor is null ? userIds : userIds.Append(actor.Id);
-        foreach (var id in accounts.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        foreach (var id in accounts.Distinct().Order())
         {
             if (actor is not null && actor.Id == id)
                 await TrackForWriteAsync(context, actor, ct);

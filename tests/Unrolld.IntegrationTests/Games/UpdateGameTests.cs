@@ -15,7 +15,6 @@ public sealed class UpdateGameTests : IntegrationTestBase
         // Arrange
         var original = new Game
         {
-            Id = Guid.NewGuid(),
             Name = "Original name",
             Description = "Original description",
             CreatedAt = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc)

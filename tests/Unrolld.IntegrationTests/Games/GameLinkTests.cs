@@ -60,7 +60,7 @@ public sealed class GameLinkTests : IntegrationTestBase
         Assert.Equal(stored.Links.Count, stored.Links.Select(link => link.Id).Distinct().Count());
         Assert.All(stored.Links, link =>
         {
-            Assert.NotEqual(Guid.Empty, link.Id);
+            Assert.NotEqual(0L, link.Id);
             Assert.Equal(stored.Id, link.GameId);
         });
         Assert.Equal(links.Select(link => (link.Name, link.Url)).OrderBy(link => link.Name).ThenBy(link => link.Url),
@@ -81,7 +81,7 @@ public sealed class GameLinkTests : IntegrationTestBase
         using var original = await staff.PostAsync("/api/games", originalBody);
         Assert.Equal(HttpStatusCode.Created, original.StatusCode);
         var before = await staff.GetFromJsonAsync<JsonElement>(original.Headers.Location);
-        var id = before.GetProperty("id").GetGuid();
+        var id = before.GetProperty("id").GetInt64();
         await using var originalDb = Environment.CreateDbContext();
         var originalLinkIds = await originalDb.GameLinks.AsNoTracking().Select(link => link.Id).ToArrayAsync();
         using var replacementBody = new StringContent("{\"name\":\"Replacement\"" + linksProperty + "}",
@@ -106,7 +106,7 @@ public sealed class GameLinkTests : IntegrationTestBase
         Assert.Equal(stored.Links.Count, await db.GameLinks.CountAsync());
         Assert.All(stored.Links, link =>
         {
-            Assert.NotEqual(Guid.Empty, link.Id);
+            Assert.NotEqual(0L, link.Id);
             Assert.DoesNotContain(link.Id, originalLinkIds);
         });
         Assert.Equal(expected.Select(link => (link.Name, link.Url)).OrderBy(link => link.Name),
@@ -154,7 +154,7 @@ public sealed class GameLinkTests : IntegrationTestBase
         using var original = await staff.PostAsync("/api/games", originalBody);
         Assert.Equal(HttpStatusCode.Created, original.StatusCode);
         var before = await original.Content.ReadFromJsonAsync<JsonElement>();
-        var id = before.GetProperty("id").GetGuid();
+        var id = before.GetProperty("id").GetInt64();
         using var createBody = new StringContent("{\"name\":\"Invalid\",\"links\":" + links + "}", Encoding.UTF8, "application/json");
         using var updateBody = new StringContent("{\"name\":\"Changed\",\"description\":\"Changed\",\"links\":" + links + "}", Encoding.UTF8, "application/json");
 

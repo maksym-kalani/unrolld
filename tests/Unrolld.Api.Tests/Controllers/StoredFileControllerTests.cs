@@ -27,7 +27,7 @@ public sealed class StoredFileControllerTests
     {
         // Arrange
         using var cancellation = new CancellationTokenSource();
-        var id = Guid.NewGuid();
+        var id = 236L;
         files.OpenAsync(id, cancellation.Token).Returns(((string, string?, Stream)?)null);
         sut.Response.Headers.CacheControl = "existing";
         sut.Response.Headers.Vary = "Accept-Encoding";
@@ -50,7 +50,7 @@ public sealed class StoredFileControllerTests
         // Arrange
         using var cancellation = new CancellationTokenSource();
         using var content = new MemoryStream([1, 2, 3]);
-        var id = Guid.NewGuid();
+        var id = 237L;
         files.OpenAsync(id, cancellation.Token).Returns(("application/pdf", downloadName, content));
         sut.Response.Headers.Vary = "Accept-Encoding";
 
@@ -80,7 +80,7 @@ public sealed class StoredFileControllerTests
         using var content = new MemoryStream([1, 2, 3]);
         var file = CreateUpload(content);
         var users = Substitute.For<IUsersService>();
-        var expected = new StoredFilePictureResponse { Id = Guid.NewGuid() };
+        var expected = new StoredFilePictureResponse { Id = 238L };
         users.SetProfilePictureAsync(file.FileName, file.ContentType, content, cancellation.Token).Returns((expected, created));
 
         // Act
@@ -104,8 +104,8 @@ public sealed class StoredFileControllerTests
         using var content = new MemoryStream([1, 2, 3]);
         var file = CreateUpload(content);
         var games = Substitute.For<IGameService>();
-        var id = Guid.NewGuid();
-        var expected = new StoredFilePictureResponse { Id = Guid.NewGuid() };
+        var id = 239L;
+        var expected = new StoredFilePictureResponse { Id = 240L };
         games.SetCatalogPictureAsync(id, slot, file.FileName, file.ContentType, content, cancellation.Token)
             .Returns((expected, created));
 
@@ -131,9 +131,9 @@ public sealed class StoredFileControllerTests
         using var content = new MemoryStream([1, 2, 3]);
         var file = CreateUpload(content);
         var games = Substitute.For<IGameService>();
-        var id = Guid.NewGuid();
-        Guid? fileId = replace ? Guid.NewGuid() : null;
-        var expected = new StoredFileAttachmentResponse { Id = fileId ?? Guid.NewGuid(), FileName = file.FileName };
+        var id = 241L;
+        long? fileId = replace ? 242L : null;
+        var expected = new StoredFileAttachmentResponse { Id = fileId ?? 243L, FileName = file.FileName };
         games.WriteAttachmentAsync(id, fileId, file.FileName, file.ContentType, content, cancellation.Token).Returns(expected);
 
         // Act
@@ -180,7 +180,7 @@ public sealed class StoredFileControllerTests
         var file = CreateUpload(content);
         var users = Substitute.For<IUsersService>();
         var games = Substitute.For<IGameService>();
-        var id = Guid.NewGuid();
+        var id = 244L;
         var exception = new BusinessValidationException("rejected upload");
         users.SetProfilePictureAsync(file.FileName, file.ContentType, content, cancellation.Token)
             .Returns(Task.FromException<(StoredFilePictureResponse, bool)>(exception));
@@ -228,7 +228,7 @@ public sealed class StoredFileControllerTests
         // Arrange
         using var cancellation = new CancellationTokenSource();
         var games = Substitute.For<IGameService>();
-        var id = Guid.NewGuid();
+        var id = 245L;
 
         // Act
         var result = slot == StoredFileCatalogPictureSlot.Logo
@@ -246,8 +246,8 @@ public sealed class StoredFileControllerTests
         // Arrange
         using var cancellation = new CancellationTokenSource();
         var games = Substitute.For<IGameService>();
-        var id = Guid.NewGuid();
-        var fileId = Guid.NewGuid();
+        var id = 246L;
+        var fileId = 247L;
 
         // Act
         var result = await sut.RemoveAttachment(games, id, fileId, cancellation.Token);
@@ -267,7 +267,7 @@ public sealed class StoredFileControllerTests
         return file;
     }
 
-    private static void AssertWriteResult<T>(ActionResult<T> result, object expected, Guid id, bool created)
+    private static void AssertWriteResult<T>(ActionResult<T> result, object expected, long id, bool created)
     {
         if (created)
         {

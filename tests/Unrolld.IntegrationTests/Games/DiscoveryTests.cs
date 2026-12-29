@@ -80,19 +80,12 @@ public sealed class DiscoveryTests : IntegrationTestBase
         var actor = await Environment.CreateActorAsync("Moderator");
         var older = DateTime.UnixEpoch;
         var newer = older.AddDays(1);
-        Guid[] expectedIds =
-        [
-            Guid.Parse("00000000-0000-0000-0000-000000000002"),
-            Guid.Parse("00000000-0000-0000-0000-000000000003"),
-            Guid.Parse("00000000-0000-0000-0000-000000000001"),
-        ];
+        var oldest = Attachment(games[0].Id, older);
+        var first = Attachment(games[0].Id, newer);
+        var second = Attachment(games[0].Id, newer);
         await using (var db = Environment.CreateDbContext())
         {
-            db.StoredFiles.AddRange(
-                Attachment(expectedIds[2], games[0].Id, older),
-                Attachment(expectedIds[1], games[0].Id, newer),
-                Attachment(expectedIds[0], games[0].Id, newer),
-                Attachment(Guid.NewGuid(), games[1].Id, newer));
+            db.StoredFiles.AddRange(oldest, second, first, Attachment(games[1].Id, newer));
             await db.SaveChangesAsync();
         }
         using var client = await Environment.CreateAuthenticatedClientAsync("User");
@@ -102,11 +95,10 @@ public sealed class DiscoveryTests : IntegrationTestBase
 
         // Assert
         Assert.NotNull(detail);
-        Assert.Equal(expectedIds, detail.Attachments.Select(x => x.Id));
+        Assert.Equal(new[] { first.Id, second.Id }.Order().Append(oldest.Id), detail.Attachments.Select(x => x.Id));
 
-        StoredFile Attachment(Guid id, Guid gameId, DateTime createdAt) => new()
+        StoredFile Attachment(long gameId, DateTime createdAt) => new()
         {
-            Id = id,
             Kind = StoredFileKind.Attachment,
             GameId = gameId,
             UploaderId = actor.Id,
@@ -335,7 +327,6 @@ public sealed class DiscoveryTests : IntegrationTestBase
         var time = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc);
         db.Games.AddRange(names.Select((name, index) => new Game
         {
-            Id = Guid.Parse($"00000000-0000-0000-0000-{index + 1:D12}"),
             Name = name,
             Description = "description-only",
             CreatedAt = time.AddDays(Math.Floor(index / 2d))

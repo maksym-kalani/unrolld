@@ -10,6 +10,8 @@
 - Codebase inspected at: `ba231ebe266fe1ae5b4569989bc84a0c06337329` for design and `18a8a716812823b79969bcb27381adde920cdba3` after rebase.
 - Related SDDs: [Project standards](0001-project-standards.md), [user deletion](0007-user-deletion.md), [shared list queries](0009-shared-list-queries.md), [notifications](0027-notifications.md), [instance time zone](0029-instance-time-zone.md), and [campaign creation and discovery](0031-campaign-creation-and-discovery.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 `CampaignService.CreateAsync` saves the campaign, first period, and first master assignment in one transaction. Keep its account and game checks and existing retry boundary.
@@ -35,7 +37,7 @@ Tasks #84, #85, and #51 implement their own producers. #55 invokes the participa
 ### Authoritative storage
 
 Keep the existing entity and table names and primary keys. Add `CampaignLifecycleChange`, `CampaignLifecycleChangeConfiguration`, and `AppDbContext.CampaignLifecycleChanges`.
-Use service-generated GUID keys, `DateOnly` effective dates, and UTC `DateTime` recording times. Store kinds, causes, and statuses as bounded strings, as in the existing EF configurations.
+Use database-generated `bigint` identity keys, `DateOnly` effective dates, and UTC `DateTime` recording times. Store kinds, causes, and statuses as bounded strings, as in the existing EF configurations.
 Use retained Identity IDs for actors. Map new actor references with `Restrict` on physical deletion, as for `CampaignCompletion`. Do not read account profile fields for history.
 Require metadata where the domain always supplies it. Keep end fields null on open records. The initial assignment has no predecessor. Keep mode fields null for lifecycle kinds that do not use them.
 
@@ -101,12 +103,12 @@ Do not load historical collections or game availability. Return the stored `game
 
 | Request | Success response |
 |---|---|
-| `GET /api/campaigns/{id:guid}/history` | `200 OK` with `PagedResponse<CampaignHistoryItem>`. The campaign ID is in the route, not repeated on each item. |
+| `GET /api/campaigns/{id:long}/history` | `200 OK` with `PagedResponse<CampaignHistoryItem>`. The campaign ID is in the route, not repeated on each item. |
 | `GET /api/campaigns?id={id}` | `200 OK` with `PagedResponse<CampaignResponse>`. The optional ID filter returns at most one item. A missing or nonmatching ID returns an empty page. |
 | `POST /api/campaigns` | `201 Created` with `CampaignResponse`. `Location` points to the directory filtered by the new campaign ID. |
 
 Reads keep the existing `RequireUser` and no-store policies. History for a missing campaign returns `404`. An empty or beyond-last history page for an existing campaign returns `200`.
-Remove `GET /api/campaigns/{id:guid}`. Its removal changes the response contract. `CampaignResponse` adds `creatorUserId`, `masterUserId`, and `userIds`. It does not include `isGameAvailable` or participant or history objects.
+Remove `GET /api/campaigns/{id:long}`. Its removal changes the response contract. `CampaignResponse` adds `creatorUserId`, `masterUserId`, and `userIds`. It does not include `isGameAvailable` or participant or history objects.
 
 The history contract exposes `page` and `pageSize`, not client sort controls or a cursor. Page numbering starts at 1. Defaults are page 1 and size 20. Valid sizes are 1 through 100.
 Use the shared validation and Problem Details conventions. Invalid page controls or an offset above `int.MaxValue` return `400`. Navigation metadata uses the count-read total, including for an empty later page.
@@ -117,14 +119,14 @@ Follow [SDD 0009](0009-shared-list-queries.md#time-and-consistency). Count and p
 
 ### API examples
 
-`GET /api/campaigns/00000000-0000-4000-8000-000000000001/history?page=1&pageSize=1`:
+`GET /api/campaigns/1/history?page=1&pageSize=1`:
 
 ```json
 {
   "items": [
     {
       "kind": "CampaignCreated",
-      "actorUserId": "user-1",
+      "actorUserId": 42,
       "effectiveOn": "2026-12-28",
       "recordedAt": "2026-12-28T12:30:00Z",
       "context": { "initialIsOneshot": false, "newStatus": "Ongoing" }
@@ -141,21 +143,21 @@ Follow [SDD 0009](0009-shared-list-queries.md#time-and-consistency). Count and p
 
 The total includes creation, the initial participation start, and the initial master assignment. The page contains only one item.
 
-`GET /api/campaigns?id=00000000-0000-4000-8000-000000000001`:
+`GET /api/campaigns?id=1`:
 
 ```json
 {
   "items": [
     {
-      "id": "00000000-0000-4000-8000-000000000001",
+      "id": 1,
       "name": "Evening campaign",
-      "gameId": "00000000-0000-4000-8000-000000000002",
+      "gameId": 2,
       "isOneshot": false,
       "status": "Ongoing",
       "createdAt": "2026-12-28T12:30:00Z",
-      "creatorUserId": "user-1",
-      "masterUserId": "user-1",
-      "userIds": ["user-1"]
+      "creatorUserId": 42,
+      "masterUserId": 42,
+      "userIds": [42]
     }
   ],
   "page": 1,

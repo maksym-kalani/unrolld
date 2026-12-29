@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Interfaces;
 using Unrolld.Business.Models.Common;
@@ -47,7 +48,7 @@ public sealed class NotificationTests : IntegrationTestBase
         foreach (var item in items)
         {
             Assert.True(item.TryGetProperty("isSeen", out var status));
-            Assert.Equal(item.GetProperty("id").GetGuid() == seen.Id, status.GetBoolean());
+            Assert.Equal(item.GetProperty("id").GetInt64() == seen.Id, status.GetBoolean());
             Assert.False(item.TryGetProperty("isRead", out _));
             Assert.False(item.TryGetProperty("seenAt", out _));
             Assert.False(item.TryGetProperty("recipientId", out _));
@@ -109,10 +110,10 @@ public sealed class NotificationTests : IntegrationTestBase
         using var client = Environment.CreateBearerClient(await Environment.LoginAsync(recipient));
         var now = _clock.GetUtcNow().UtcDateTime;
         var seen = NewNotification(recipient.Id, now, now);
-        var first = NewNotification(recipient.Id, now.AddDays(-1), id: Guid.Parse("00000000-0000-0000-0000-000000000001"));
-        var second = NewNotification(recipient.Id, first.CreatedAt, id: Guid.Parse("00000000-0000-0000-0000-000000000002"));
+        var first = NewNotification(recipient.Id, now.AddDays(-1));
+        var second = NewNotification(recipient.Id, first.CreatedAt);
         var foreign = NewNotification(other.Id, now);
-        await SeedAsync(seen, second, first, foreign);
+        await SeedAsync(seen, first, second, foreign);
 
         // Act
         using var unseenResponse = await client.GetAsync(Route + "?pageSize=1");
@@ -150,7 +151,7 @@ public sealed class NotificationTests : IntegrationTestBase
         var alreadySeen = NewNotification(recipient.Id, now.AddDays(-1), now.AddDays(-1));
         var unselected = NewNotification(recipient.Id, now);
         await SeedAsync(first, second, alreadySeen, unselected);
-        Guid[] ids = [first.Id, second.Id, alreadySeen.Id, .. Enumerable.Repeat(first.Id, 97)];
+        long[] ids = [first.Id, second.Id, alreadySeen.Id, .. Enumerable.Repeat(first.Id, 97)];
 
         // Act
         var responses = await Task.WhenAll(MarkAsSeenAsync(client, ids), MarkAsSeenAsync(client, [second.Id]));
@@ -191,13 +192,14 @@ public sealed class NotificationTests : IntegrationTestBase
         await SeedAsync(owned, foreign, expired);
 
         // Act & Assert
-        foreach (var unavailable in new[] { foreign.Id, expired.Id, Guid.NewGuid() })
+        foreach (var unavailable in new[] { foreign.Id, expired.Id, 258L })
         {
             using var response = await MarkAsSeenAsync(client, [owned.Id, unavailable]);
             await HttpAssert.ProblemAsync(response, HttpStatusCode.NotFound);
-            Assert.DoesNotContain(unavailable.ToString(), await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal(StringConstants.NotificationSelectionNotFound, problem.RootElement.GetProperty("detail").GetString());
         }
-        foreach (var invalid in new[] { Array.Empty<Guid>(), Enumerable.Repeat(owned.Id, 101).ToArray() })
+        foreach (var invalid in new[] { Array.Empty<long>(), Enumerable.Repeat(owned.Id, 101).ToArray() })
         {
             using var response = await MarkAsSeenAsync(client, invalid);
             await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
@@ -222,7 +224,7 @@ public sealed class NotificationTests : IntegrationTestBase
         // Act
         using var list = await client.GetAsync(Route);
         using var count = await client.GetAsync(Route + "/unseen-count");
-        using var seen = await MarkAsSeenAsync(client, [Guid.NewGuid()]);
+        using var seen = await MarkAsSeenAsync(client, [259L]);
 
         // Assert
         await HttpAssert.ProblemAsync(list, status);
@@ -254,7 +256,7 @@ public sealed class NotificationTests : IntegrationTestBase
         Assert.Null(row.SeenAt);
         request.Title = new string('x', Notification.TitleMaxLength + 1);
         await Assert.ThrowsAsync<BusinessValidationException>(() => service.CreateAsync(request));
-        await Assert.ThrowsAsync<NotFoundException>(() => service.CreateAsync(CreateRequest(Guid.NewGuid().ToString())));
+        await Assert.ThrowsAsync<NotFoundException>(() => service.CreateAsync(CreateRequest(long.MaxValue)));
         Assert.Equal(1, await db.Notifications.CountAsync());
     }
 
@@ -279,15 +281,15 @@ public sealed class NotificationTests : IntegrationTestBase
         var service = scope.ServiceProvider.GetRequiredService<INotificationsService>();
         var request = CreateRequest(recipient.Id);
         request.Kind = (NotificationKind)value;
-        var ids = new Dictionary<string, string>
+        var ids = new Dictionary<string, long>
         {
-            ["actorUserId"] = "actor-id",
-            ["participantUserId"] = "participant-id",
-            ["previousMasterUserId"] = "previous-master-id",
-            ["newMasterUserId"] = "new-master-id",
-            ["campaignId"] = Guid.NewGuid().ToString(),
-            ["invitationId"] = Guid.NewGuid().ToString(),
-            ["sessionId"] = Guid.NewGuid().ToString(),
+            ["actorUserId"] = 11,
+            ["participantUserId"] = 12,
+            ["previousMasterUserId"] = 13,
+            ["newMasterUserId"] = 14,
+            ["campaignId"] = 15,
+            ["invitationId"] = 16,
+            ["sessionId"] = 17,
         };
         request.Context = BuildContext();
 
@@ -299,12 +301,12 @@ public sealed class NotificationTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var item = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
-        Assert.Equal(created.Id, item.GetProperty("id").GetGuid());
+        Assert.Equal(created.Id, item.GetProperty("id").GetInt64());
         Assert.Equal(kind, item.GetProperty("kind").GetString());
         var properties = item.GetProperty("context").EnumerateObject().ToArray();
         Assert.Equal(fields.Order(StringComparer.Ordinal), properties.Select(p => p.Name).Order(StringComparer.Ordinal));
         foreach (var property in properties)
-            Assert.Equal(ids[property.Name], property.Value.GetString());
+            Assert.Equal(ids[property.Name], property.Value.GetInt64());
 
         // Act & Assert
         foreach (var field in ids.Keys)
@@ -317,11 +319,9 @@ public sealed class NotificationTests : IntegrationTestBase
 
         NotificationContext BuildContext(string? changedField = null)
         {
-            string? GetId(string name) => fields.Contains(name, StringComparer.Ordinal) != (name == changedField)
+            long? GetId(string name) => fields.Contains(name, StringComparer.Ordinal) != (name == changedField)
                 ? ids[name]
                 : null;
-
-            Guid? GetGuid(string name) => GetId(name) is { } value ? Guid.Parse(value) : null;
 
             return new NotificationContext
             {
@@ -329,9 +329,9 @@ public sealed class NotificationTests : IntegrationTestBase
                 ParticipantUserId = GetId("participantUserId"),
                 PreviousMasterUserId = GetId("previousMasterUserId"),
                 NewMasterUserId = GetId("newMasterUserId"),
-                CampaignId = GetGuid("campaignId"),
-                InvitationId = GetGuid("invitationId"),
-                SessionId = GetGuid("sessionId"),
+                CampaignId = GetId("campaignId"),
+                InvitationId = GetId("invitationId"),
+                SessionId = GetId("sessionId"),
             };
         }
     }
@@ -342,7 +342,7 @@ public sealed class NotificationTests : IntegrationTestBase
         // Arrange
         await using var scope = Environment.Services.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<INotificationsService>();
-        var request = CreateRequest("recipient-id");
+        var request = CreateRequest(17L);
         var cancellation = new CancellationToken(true);
 
         // Act & Assert
@@ -353,12 +353,12 @@ public sealed class NotificationTests : IntegrationTestBase
         request.Kind = NotificationKind.NewFollower;
         request.Context = null!;
         await Assert.ThrowsAsync<BusinessValidationException>(() => service.CreateAsync(request, cancellation));
-        request.Context = new NotificationContext { ActorUserId = " " };
+        request.Context = new NotificationContext { ActorUserId = 0L };
         await Assert.ThrowsAsync<BusinessValidationException>(() => service.CreateAsync(request, cancellation));
-        request.Context = new NotificationContext { ActorUserId = "actor\0id" };
+        request.Context = new NotificationContext { ActorUserId = -1L };
         await Assert.ThrowsAsync<BusinessValidationException>(() => service.CreateAsync(request, cancellation));
         request.Kind = NotificationKind.CampaignCompleted;
-        request.Context = new NotificationContext { ActorUserId = "actor-id", CampaignId = Guid.Empty };
+        request.Context = new NotificationContext { ActorUserId = 11L, CampaignId = 0L };
         await Assert.ThrowsAsync<BusinessValidationException>(() => service.CreateAsync(request, cancellation));
     }
 
@@ -400,27 +400,25 @@ public sealed class NotificationTests : IntegrationTestBase
         await Assert.ThrowsAsync<NotFoundException>(() => fresh.CreateAsync(CreateRequest(recipient.Id)));
     }
 
-    private static CreateNotificationRequest CreateRequest(string recipientId) => new()
+    private static CreateNotificationRequest CreateRequest(long recipientId) => new()
     {
         RecipientId = recipientId,
         Title = " Title ",
         Description = "Separate description",
         Kind = NotificationKind.NewFollower,
-        Context = new NotificationContext { ActorUserId = "actor-id" },
+        Context = new NotificationContext { ActorUserId = 11L },
     };
 
-    private static Notification NewNotification(string recipientId, DateTime createdAt, DateTime? seenAt = null,
-        Guid? id = null) => new()
-        {
-            Id = id ?? Guid.NewGuid(),
-            RecipientId = recipientId,
-            Title = "Title",
-            Description = "Description",
-            Kind = NotificationKind.NewFollower,
-            ActorUserId = "actor-id",
-            CreatedAt = createdAt,
-            SeenAt = seenAt,
-        };
+    private static Notification NewNotification(long recipientId, DateTime createdAt, DateTime? seenAt = null) => new()
+    {
+        RecipientId = recipientId,
+        Title = "Title",
+        Description = "Description",
+        Kind = NotificationKind.NewFollower,
+        ActorUserId = 11L,
+        CreatedAt = createdAt,
+        SeenAt = seenAt,
+    };
 
     private async Task SeedAsync(params Notification[] notifications)
     {
@@ -429,7 +427,7 @@ public sealed class NotificationTests : IntegrationTestBase
         await db.SaveChangesAsync();
     }
 
-    private static Task<HttpResponseMessage> MarkAsSeenAsync(HttpClient client, IReadOnlyList<Guid> ids) =>
+    private static Task<HttpResponseMessage> MarkAsSeenAsync(HttpClient client, IReadOnlyList<long> ids) =>
         client.PostAsJsonAsync(Route + "/seen", new MarkNotificationsAsSeenRequest { NotificationIds = ids });
 
     private static async Task<int> ReadCountAsync(HttpClient client)

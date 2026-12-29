@@ -9,6 +9,8 @@
 - Codebase inspected at: `028a7e4980302090299083873ac597dfc3ea2e04`.
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md), [notifications](0027-notifications.md), [instance time zone](0029-instance-time-zone.md), [campaign history](0032-campaign-history.md), [campaign participation](0033-campaign-participation-and-master-transfer.md), and [campaign invitations](0034-campaign-invitations.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 `CampaignService.TransferMasterAsync` is the closest write. Reuse its active membership query, manager check, account coordination, and campaign version check. Status changes do not change a participant or a master assignment.
@@ -47,7 +49,7 @@ Keep `RequireNotEndedCampaign` as the existing guard for group operations, sendi
 
 | Request | Success response |
 |---|---|
-| `PUT /api/campaigns/{id:guid}/status` with `{ "status": "Paused" }` | `200 OK` with `CampaignResponse`. |
+| `PUT /api/campaigns/{id:long}/status` with `{ "status": "Paused" }` | `200 OK` with `CampaignResponse`. |
 
 Use `RequireUser` and `no-store` on the existing campaign controller. Use one request field, `status`. Accept the case-sensitive strings `Ongoing`, `Paused`, and `Ended`. Use `[Required]` and `[AllowedValues]`, as for the invitation response, and call `RequestValidationHelper.Validate` in the service. Do not bind an actor or effective date.
 

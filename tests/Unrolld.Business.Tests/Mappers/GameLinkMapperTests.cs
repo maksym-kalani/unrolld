@@ -10,8 +10,8 @@ public sealed class GameLinkMapperTests
     {
         var entity = new GameLink
         {
-            Id = Guid.NewGuid(),
-            GameId = Guid.NewGuid(),
+            Id = 201L,
+            GameId = 202L,
             Name = "  Rules  ",
             Url = "HTTPS://Example.TEST/Rules%20Book",
         };

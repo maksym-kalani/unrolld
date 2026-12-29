@@ -2,10 +2,10 @@ namespace Unrolld.Data.Entities;
 
 public sealed class Campaign
 {
-    public Guid Id { get; init; }
+    public long Id { get; init; }
     public string Name { get; set; } = default!;
-    public Guid GameId { get; init; }
-    public string CreatorUserId { get; init; } = default!;
+    public long GameId { get; init; }
+    public long CreatorUserId { get; init; }
     public bool IsOneshot { get; set; }
     public CampaignStatus Status { get; set; }
     public DateTime CreatedAt { get; init; }

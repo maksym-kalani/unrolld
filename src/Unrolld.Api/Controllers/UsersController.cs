@@ -15,21 +15,22 @@ public class UsersController(IUsersService service) : ControllerBase
 {
     [HttpGet]
     [TypeFilter(typeof(OrdinaryUserQueryFilter))]
+    [TypeFilter(typeof(UserIdQueryFilter), Order = 1)]
     [ResponseCache(NoStore = true)]
     public async Task<ActionResult<PagedResponse<UserResponse>>> Query([FromQuery] UserQueryRequest request, CancellationToken ct) =>
         await service.QueryAsync(request, ct);
 
-    [HttpGet("{id}")]
+    [HttpGet("{id:long}")]
     [ResponseCache(NoStore = true)]
-    public async Task<ActionResult<UserProfileResponse>> GetProfile(string id, CancellationToken ct)
+    public async Task<ActionResult<UserProfileResponse>> GetProfile(long id, CancellationToken ct)
     {
         var profile = await service.GetProfileAsync(id, ct);
         return profile is null ? NotFound() : Ok(profile);
     }
 
-    [HttpPut("{id}/links")]
+    [HttpPut("{id:long}/links")]
     [ResponseCache(NoStore = true)]
-    public async Task<ActionResult<IReadOnlyList<UserProfileLinkResponse>>> ReplaceProfileLinks(string id,
+    public async Task<ActionResult<IReadOnlyList<UserProfileLinkResponse>>> ReplaceProfileLinks(long id,
         ReplaceUserProfileLinksRequest request, CancellationToken ct) =>
         Ok(await service.ReplaceProfileLinksAsync(id, request, ct));
 
@@ -40,8 +41,8 @@ public class UsersController(IUsersService service) : ControllerBase
         return StatusCode(StatusCodes.Status201Created);
     }
 
-    [HttpDelete("me/favorites/{gameId:guid}")]
-    public async Task<IActionResult> RemoveFavoriteGame(Guid gameId, CancellationToken ct)
+    [HttpDelete("me/favorites/{gameId:long}")]
+    public async Task<IActionResult> RemoveFavoriteGame(long gameId, CancellationToken ct)
     {
         await service.RemoveFavoriteGameAsync(gameId, ct);
         return NoContent();
@@ -54,14 +55,15 @@ public class UsersController(IUsersService service) : ControllerBase
         return StatusCode(StatusCodes.Status201Created);
     }
 
-    [HttpDelete("me/following/{userId}")]
-    public async Task<IActionResult> Unfollow(string userId, CancellationToken ct)
+    [HttpDelete("me/following/{userId:long}")]
+    public async Task<IActionResult> Unfollow(long userId, CancellationToken ct)
     {
         await service.UnfollowAsync(userId, ct);
         return NoContent();
     }
 
     [HttpGet("staff")]
+    [TypeFilter(typeof(UserIdQueryFilter))]
     [ResponseCache(NoStore = true)]
     [Authorize(Policy = AppPolicies.RequireModerator)]
     public async Task<ActionResult<PagedResponse<StaffUserResponse>>> QueryStaff(
@@ -70,9 +72,9 @@ public class UsersController(IUsersService service) : ControllerBase
         return await service.QueryStaffAsync(request, ct);
     }
 
-    [HttpDelete("{id}")]
+    [HttpDelete("{id:long}")]
     [Authorize(Policy = AppPolicies.RequireAdmin)]
-    public async Task<IActionResult> Delete(string id, CancellationToken ct)
+    public async Task<IActionResult> Delete(long id, CancellationToken ct)
     {
         await service.DeleteAsync(id, ct);
         return NoContent();

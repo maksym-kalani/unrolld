@@ -6,8 +6,8 @@ namespace Unrolld.Business.Models.Bans;
 public class UnbanUserRequest
 {
     [Required]
-    [NoNullByte]
-    public string UserId { get; set; } = string.Empty;
+    [Range(1, long.MaxValue)]
+    public long UserId { get; set; }
 
     [MaxLength(500)]
     [NoNullByte]

@@ -19,8 +19,8 @@ public sealed class UserProfilesTests : IntegrationTestBase
         await using (var db = Environment.CreateDbContext())
         {
             db.UserProfileLinks.AddRange(
-                new UserProfileLink { Id = Guid.NewGuid(), UserId = target.Id, Label = "Second", Url = "https://example.test/second", Position = 1 },
-                new UserProfileLink { Id = Guid.NewGuid(), UserId = target.Id, Label = "First", Url = "https://example.test/first", Position = 0 });
+                new UserProfileLink { UserId = target.Id, Label = "Second", Url = "https://example.test/second", Position = 1 },
+                new UserProfileLink { UserId = target.Id, Label = "First", Url = "https://example.test/first", Position = 0 });
             await db.SaveChangesAsync();
         }
 
@@ -31,7 +31,7 @@ public sealed class UserProfilesTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var profile = json.RootElement;
-        Assert.Equal(target.Id, profile.GetProperty("id").GetString());
+        Assert.Equal(target.Id, profile.GetProperty("id").GetInt64());
         Assert.Equal(target.UserName, profile.GetProperty("userName").GetString());
         Assert.Equal(["User"], profile.GetProperty("roles").EnumerateArray().Select(role => role.GetString()));
         Assert.True(profile.GetProperty("createdAt").TryGetDateTime(out _));
@@ -52,7 +52,6 @@ public sealed class UserProfilesTests : IntegrationTestBase
         {
             db.UserProfileLinks.Add(new UserProfileLink
             {
-                Id = Guid.NewGuid(),
                 UserId = owner.Id,
                 Label = "Old link",
                 Url = "https://example.test/old",
@@ -100,7 +99,7 @@ public sealed class UserProfilesTests : IntegrationTestBase
     {
         // Arrange
         using var client = await Environment.CreateAuthenticatedClientAsync(role);
-        var missingId = Guid.NewGuid().ToString();
+        var missingId = long.MaxValue;
         var request = new ReplaceUserProfileLinksRequest
         {
             Links = [new() { Label = "Profile", Url = "https://example.test" }]
@@ -123,7 +122,6 @@ public sealed class UserProfilesTests : IntegrationTestBase
         {
             db.UserBans.Add(new UserBan
             {
-                Id = Guid.NewGuid(),
                 UserId = target.Id,
                 BannedAt = now,
                 BannedUntil = now.AddDays(1),

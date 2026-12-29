@@ -9,6 +9,7 @@ public class StoredFileConfiguration : IEntityTypeConfiguration<StoredFile>
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<StoredFile> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(x => x.FileName).HasMaxLength(255).IsRequired();
         builder.Property(x => x.MediaType).HasMaxLength(100).IsRequired();

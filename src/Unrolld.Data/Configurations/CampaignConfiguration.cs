@@ -9,6 +9,7 @@ public sealed class CampaignConfiguration : IEntityTypeConfiguration<Campaign>
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<Campaign> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.Property(campaign => campaign.Name).HasMaxLength(200).IsRequired();
         builder.Property(campaign => campaign.Status).HasConversion<string>().HasMaxLength(7);
         builder.Property(campaign => campaign.Version).IsRowVersion();

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
@@ -54,7 +55,7 @@ public sealed class AccountAccessTests : IntegrationTestBase
         Assert.InRange(token.ExpiresAt - token.CreatedAt, TimeSpan.FromDays(7).Subtract(TimeSpan.FromSeconds(1)), TimeSpan.FromDays(7));
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(auth.AccessToken);
         Assert.Equal("HS256", jwt.Header.Alg);
-        Assert.Equal(user.Id, jwt.Subject);
+        Assert.Equal(user.Id.ToString(CultureInfo.InvariantCulture), jwt.Subject);
         Assert.Equal(user.Email, jwt.Claims.Single(x => x.Type == "email").Value);
         Assert.Equal(user.UserName, jwt.Claims.Single(x => x.Type == "username").Value);
         Assert.True(jwt.Claims.Single(x => x.Type == "stamp").Value == user.SecurityStamp);
@@ -204,7 +205,7 @@ public sealed class AccountAccessTests : IntegrationTestBase
             var auth = await response.Content.ReadFromJsonAsync<AuthResponse>();
             Assert.NotNull(auth);
             var jwt = new JwtSecurityTokenHandler().ReadJwtToken(auth.AccessToken);
-            Assert.Equal(actor.Id, jwt.Subject);
+            Assert.Equal(actor.Id.ToString(CultureInfo.InvariantCulture), jwt.Subject);
         }
         else
         {
@@ -255,7 +256,7 @@ public sealed class AccountAccessTests : IntegrationTestBase
         var actor = await Environment.CreateActorAsync("User");
         await Environment.WithIdentityAsync(async manager =>
         {
-            var user = await manager.FindByIdAsync(actor.Id);
+            var user = await manager.FindByIdAsync(actor.Id.ToString(CultureInfo.InvariantCulture));
             Assert.NotNull(user);
             user.EmailConfirmed = true;
             Assert.True((await manager.UpdateAsync(user)).Succeeded);

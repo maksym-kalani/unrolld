@@ -9,6 +9,7 @@ public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<RefreshToken> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.HasKey(r => r.Id);
         builder.Property(r => r.Token).HasMaxLength(64).IsRequired();
         builder.HasIndex(r => r.Token).IsUnique();

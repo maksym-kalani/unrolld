@@ -71,7 +71,6 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
             var campaign = new Campaign
             {
-                Id = Guid.NewGuid(),
                 Name = request.Name,
                 GameId = gameId,
                 CreatorUserId = creatorId,
@@ -82,13 +81,11 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 {
                     new CampaignParticipant
                     {
-                        Id = Guid.NewGuid(),
                         UserId = creatorId,
                         Periods =
                         {
                             new CampaignParticipationPeriod
                             {
-                                Id = Guid.NewGuid(),
                                 StartedOn = date,
                                 StartedAt = now,
                                 StartedByUserId = creatorId,
@@ -101,7 +98,6 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 {
                     new CampaignMasterAssignment
                     {
-                        Id = Guid.NewGuid(),
                         UserId = creatorId,
                         StartedOn = date,
                         StartedAt = now,
@@ -113,8 +109,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             context.Campaigns.Add(campaign);
             context.CampaignLifecycleChanges.Add(new CampaignLifecycleChange
             {
-                Id = Guid.NewGuid(),
-                CampaignId = campaign.Id,
+                Campaign = campaign,
                 ActorUserId = creatorId,
                 Kind = CampaignLifecycleChangeKind.Created,
                 EffectiveOn = date,
@@ -122,7 +117,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 NewIsOneshot = campaign.IsOneshot,
             });
             if (campaign.IsOneshot)
-                AddSession(campaign.Id, request.OneshotSessionDate);
+                AddSession(campaign, request.OneshotSessionDate);
             await context.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return campaign.ToResponse(creatorId, [creatorId]);
@@ -132,7 +127,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task LeaveAsync(Guid id, CancellationToken ct = default)
+    public async Task LeaveAsync(long id, CancellationToken ct = default)
     {
         var actorId = authContext.GetUserIdOrThrow();
         try
@@ -157,7 +152,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task RemoveParticipantAsync(Guid id, string userId, CancellationToken ct = default)
+    public async Task RemoveParticipantAsync(long id, long userId, CancellationToken ct = default)
     {
         RequestValidationHelper.ValidateId(userId);
         var actorId = authContext.GetUserIdOrThrow();
@@ -188,7 +183,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task TransferMasterAsync(Guid id, TransferCampaignMasterRequest request, CancellationToken ct = default)
+    public async Task TransferMasterAsync(long id, TransferCampaignMasterRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
         var actorId = authContext.GetUserIdOrThrow();
@@ -219,7 +214,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task<CampaignResponse> UpdateStatusAsync(Guid id, UpdateCampaignStatusRequest request,
+    public async Task<CampaignResponse> UpdateStatusAsync(long id, UpdateCampaignStatusRequest request,
         CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
@@ -256,7 +251,6 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             {
                 context.CampaignLifecycleChanges.Add(new CampaignLifecycleChange
                 {
-                    Id = Guid.NewGuid(),
                     CampaignId = id,
                     ActorUserId = actorId,
                     EffectiveOn = date,
@@ -280,13 +274,13 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         }
     }
 
-    private Task<User> LoadActorAsync(string actorId, DateTime now, CancellationToken ct)
+    private Task<User> LoadActorAsync(long actorId, DateTime now, CancellationToken ct)
     {
         var stamp = authContext.SecurityStamp ?? throw new AuthenticationException(StringConstants.AuthenticationRequired);
         return UserEligibilityHelper.LoadAsync(context, actorId, stamp, now, ct);
     }
 
-    private async Task<(Campaign Campaign, User Actor)> LoadGroupAsync(Guid id, string actorId, CancellationToken ct)
+    private async Task<(Campaign Campaign, User Actor)> LoadGroupAsync(long id, long actorId, CancellationToken ct)
     {
         var actor = await LoadActorAsync(actorId, timeProvider.GetUtcNow().UtcDateTime, ct);
         var campaign = await WithActiveMembership()
@@ -296,7 +290,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         return (campaign, actor);
     }
 
-    private static CampaignMasterAssignment RequireCampaignManager(Campaign campaign, string actorId)
+    private static CampaignMasterAssignment RequireCampaignManager(Campaign campaign, long actorId)
     {
         var master = campaign.MasterAssignments.Single();
         if (actorId != campaign.CreatorUserId && actorId != master.UserId)
@@ -304,11 +298,11 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         return master;
     }
 
-    private static CampaignParticipant GetParticipant(Campaign campaign, string userId) =>
+    private static CampaignParticipant GetParticipant(Campaign campaign, long userId) =>
         campaign.Participants.SingleOrDefault(participant => participant.UserId == userId)
             ?? throw new NotFoundException(StringConstants.CampaignParticipantNotFound);
 
-    private async Task<string[]> CoordinateGroupWriteAsync(Campaign campaign, User actor, CancellationToken ct)
+    private async Task<long[]> CoordinateGroupWriteAsync(Campaign campaign, User actor, CancellationToken ct)
     {
         var recipients = campaign.Participants.Select(participant => participant.UserId)
             .Where(userId => userId != actor.Id).ToArray();
@@ -317,7 +311,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         return recipients;
     }
 
-    private async Task EndParticipationAsync(CampaignParticipant participant, string actorId, CampaignHistoryCause cause,
+    private async Task EndParticipationAsync(CampaignParticipant participant, long actorId, CampaignHistoryCause cause,
         CancellationToken ct)
     {
         var instant = timeProvider.GetUtcNow();
@@ -329,7 +323,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task SendInvitationAsync(Guid id, SendCampaignInvitationRequest request, CancellationToken ct = default)
+    public async Task SendInvitationAsync(long id, SendCampaignInvitationRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
         var actorId = authContext.GetUserIdOrThrow();
@@ -353,13 +347,13 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
 
             var invitation = new CampaignInvitation
             {
-                Id = Guid.NewGuid(),
                 CampaignId = id,
                 SenderUserId = actorId,
                 RecipientUserId = target.Id,
                 CreatedAt = now,
             };
             context.CampaignInvitations.Add(invitation);
+            await context.SaveChangesAsync(ct);
             await NotifyAsync(transaction, [target.Id], NotificationKind.InvitationReceived,
                 StringConstants.InvitationReceivedTitle, StringConstants.InvitationReceivedDescription,
                 new NotificationContext { ActorUserId = actorId, CampaignId = id, InvitationId = invitation.Id }, ct);
@@ -372,7 +366,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task RespondToInvitationAsync(Guid id, RespondToCampaignInvitationRequest request,
+    public async Task RespondToInvitationAsync(long id, RespondToCampaignInvitationRequest request,
         CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
@@ -421,7 +415,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task JoinAsync(Guid id, string userId, DateTimeOffset acceptedAt, IDbContextTransaction transaction,
+    public async Task JoinAsync(long id, long userId, DateTimeOffset acceptedAt, IDbContextTransaction transaction,
         CancellationToken ct)
     {
         RequestValidationHelper.ValidateId(userId);
@@ -445,14 +439,12 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 item => item.CampaignId == id && item.UserId == userId, ct);
             if (participant is null)
             {
-                participant = new CampaignParticipant { Id = Guid.NewGuid(), CampaignId = id, UserId = userId };
+                participant = new CampaignParticipant { CampaignId = id, UserId = userId };
                 context.CampaignParticipants.Add(participant);
             }
 
-            context.CampaignParticipationPeriods.Add(new CampaignParticipationPeriod
+            participant.Periods.Add(new CampaignParticipationPeriod
             {
-                Id = Guid.NewGuid(),
-                ParticipantId = participant.Id,
                 StartedOn = InstanceCalendarHelper.GetDate(acceptedAt, instanceZone),
                 StartedAt = acceptedAt.UtcDateTime,
                 StartedByUserId = userId,
@@ -467,7 +459,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task EndParticipationForDeletedUserAsync(string userId, string actorId, DateTimeOffset deletedAt,
+    public async Task EndParticipationForDeletedUserAsync(long userId, long actorId, DateTimeOffset deletedAt,
         IDbContextTransaction transaction, CancellationToken ct)
     {
         RequestValidationHelper.ValidateId(userId);
@@ -506,7 +498,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             if (successor is not null)
             {
                 await context.SaveChangesAsync(ct);
-                AddMasterAssignment(master, successor, actorId, date, now, CampaignHistoryCause.AccountDeletionSuccession);
+                AddMasterAssignment(master, successor.Value, actorId, date, now, CampaignHistoryCause.AccountDeletionSuccession);
             }
             else if (campaign.Status != CampaignStatus.Ended)
             {
@@ -519,10 +511,10 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         await context.SaveChangesAsync(ct);
         foreach (var (_, master, successor, recipients) in changes)
             if (successor is not null)
-                await NotifyMasterChangeAsync(transaction, recipients, master, successor, actorId, ct);
+                await NotifyMasterChangeAsync(transaction, recipients, master, successor.Value, actorId, ct);
     }
 
-    private static string? SelectSuccessor(string creatorId, CampaignParticipant[] remaining)
+    private static long? SelectSuccessor(long creatorId, CampaignParticipant[] remaining)
     {
         if (remaining.Length == 0)
             return null;
@@ -553,7 +545,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             throw new InvalidOperationException("Campaign operations require the current database transaction.");
     }
 
-    private async Task CoordinateAccountsAsync(IEnumerable<string> recipients, User? actor, CancellationToken ct)
+    private async Task CoordinateAccountsAsync(IEnumerable<long> recipients, User? actor, CancellationToken ct)
     {
         try
         {
@@ -565,11 +557,10 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         }
     }
 
-    private void AddCompletion(Guid campaignId, string actorId, DateOnly date, DateTime now,
+    private void AddCompletion(long campaignId, long actorId, DateOnly date, DateTime now,
         CampaignStatus previousStatus, CampaignHistoryCause cause) =>
         context.CampaignCompletions.Add(new CampaignCompletion
         {
-            Id = Guid.NewGuid(),
             CampaignId = campaignId,
             ActorUserId = actorId,
             CompletedOn = date,
@@ -578,7 +569,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             Cause = cause,
         });
 
-    private static void EndPeriod(CampaignParticipationPeriod period, string actorId, DateOnly date, DateTime now,
+    private static void EndPeriod(CampaignParticipationPeriod period, long actorId, DateOnly date, DateTime now,
         CampaignHistoryCause cause)
     {
         period.EndedOn = date;
@@ -587,7 +578,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         period.EndCause = cause;
     }
 
-    private async Task EndCharacterActivityAsync(Guid[] participantIds, DateOnly date, DateTime now, CancellationToken ct)
+    private async Task EndCharacterActivityAsync(long[] participantIds, DateOnly date, DateTime now, CancellationToken ct)
     {
         var periods = await context.CampaignCharacterActivityPeriods
             .Where(period => period.EndedAt == null && participantIds.Contains(period.Character.CampaignParticipantId))
@@ -596,11 +587,10 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             EndCharacterActivity(period, date, now);
     }
 
-    private void StartCharacterActivity(Guid characterId, DateTimeOffset instant) =>
+    private void StartCharacterActivity(CampaignCharacter character, DateTimeOffset instant) =>
         context.CampaignCharacterActivityPeriods.Add(new CampaignCharacterActivityPeriod
         {
-            Id = Guid.NewGuid(),
-            CharacterId = characterId,
+            Character = character,
             StartedOn = InstanceCalendarHelper.GetDate(instant, instanceZone),
             StartedAt = instant.UtcDateTime,
         });
@@ -611,19 +601,18 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         period.EndedAt = now;
     }
 
-    private static void EndAssignment(CampaignMasterAssignment assignment, string actorId, DateOnly date, DateTime now)
+    private static void EndAssignment(CampaignMasterAssignment assignment, long actorId, DateOnly date, DateTime now)
     {
         assignment.EndedOn = date;
         assignment.EndedAt = now;
         assignment.EndedByUserId = actorId;
     }
 
-    private void AddMasterAssignment(CampaignMasterAssignment previous, string userId, string actorId, DateOnly date,
+    private void AddMasterAssignment(CampaignMasterAssignment previous, long userId, long actorId, DateOnly date,
         DateTime now, CampaignHistoryCause cause)
     {
         context.CampaignMasterAssignments.Add(new CampaignMasterAssignment
         {
-            Id = Guid.NewGuid(),
             CampaignId = previous.CampaignId,
             UserId = userId,
             StartedOn = date,
@@ -634,8 +623,8 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         });
     }
 
-    private Task NotifyMasterChangeAsync(IDbContextTransaction transaction, string[] recipients,
-        CampaignMasterAssignment previous, string successorId, string actorId, CancellationToken ct) =>
+    private Task NotifyMasterChangeAsync(IDbContextTransaction transaction, long[] recipients,
+        CampaignMasterAssignment previous, long successorId, long actorId, CancellationToken ct) =>
         NotifyAsync(transaction, recipients, NotificationKind.CampaignMasterChanged,
             StringConstants.CampaignMasterChangedTitle, StringConstants.CampaignMasterChangedDescription,
             new NotificationContext
@@ -646,7 +635,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 NewMasterUserId = successorId,
             }, ct);
 
-    private async Task NotifyAsync(IDbContextTransaction transaction, string[] recipients, NotificationKind kind,
+    private async Task NotifyAsync(IDbContextTransaction transaction, long[] recipients, NotificationKind kind,
         string title, string description, NotificationContext details, CancellationToken ct)
     {
         foreach (var recipientId in recipients)
@@ -669,7 +658,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task<PagedResponse<CampaignCharacterResponse>> QueryCharactersAsync(Guid id,
+    public async Task<PagedResponse<CampaignCharacterResponse>> QueryCharactersAsync(long id,
         CampaignCharacterQueryRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
@@ -683,7 +672,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task<CampaignCharacterResponse> GetCharacterAsync(Guid id, Guid characterId, CancellationToken ct = default)
+    public async Task<CampaignCharacterResponse> GetCharacterAsync(long id, long characterId, CancellationToken ct = default)
     {
         var row = await CharactersInCampaign(id).AsNoTracking().Where(character => character.Id == characterId)
             .Select(CharacterProjection).SingleOrDefaultAsync(ct)
@@ -692,7 +681,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task<CampaignCharacterResponse> CreateCharacterAsync(Guid id, CreateCampaignCharacterRequest request,
+    public async Task<CampaignCharacterResponse> CreateCharacterAsync(long id, CreateCampaignCharacterRequest request,
         CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
@@ -705,13 +694,12 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
 
             var character = new CampaignCharacter
             {
-                Id = Guid.NewGuid(),
                 CampaignParticipantId = participant.Id,
                 Name = request.Name,
             };
             context.CampaignCharacters.Add(character);
             if (request.IsActive)
-                StartCharacterActivity(character.Id, timeProvider.GetUtcNow());
+                StartCharacterActivity(character, timeProvider.GetUtcNow());
             await context.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return character.ToResponse(actor.Id, request.IsActive);
@@ -723,7 +711,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task<CampaignCharacterResponse> UpdateCharacterAsync(Guid id, Guid characterId,
+    public async Task<CampaignCharacterResponse> UpdateCharacterAsync(long id, long characterId,
         UpdateCampaignCharacterRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
@@ -738,7 +726,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             {
                 var instant = timeProvider.GetUtcNow();
                 if (period is null)
-                    StartCharacterActivity(characterId, instant);
+                    StartCharacterActivity(character, instant);
                 else
                     EndCharacterActivity(period, InstanceCalendarHelper.GetDate(instant, instanceZone), instant.UtcDateTime);
             }
@@ -755,7 +743,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task DeleteCharacterAsync(Guid id, Guid characterId, CancellationToken ct = default)
+    public async Task DeleteCharacterAsync(long id, long characterId, CancellationToken ct = default)
     {
         try
         {
@@ -777,7 +765,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task<(StoredFilePictureResponse Picture, bool Created)> SetCharacterPictureAsync(Guid id, Guid characterId,
+    public async Task<(StoredFilePictureResponse Picture, bool Created)> SetCharacterPictureAsync(long id, long characterId,
         string fileName, string mediaType, Stream content, CancellationToken ct = default)
     {
         var staged = await files.StageAsync(StoredFileKind.Picture, StoredFileLimits.CatalogPictureBytes,
@@ -791,6 +779,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             var previous = character.PictureId is { } previousId ? await LoadCharacterPictureAsync(previousId, ct) : null;
             var picture = staged.ToEntity(StoredFileKind.Picture, userId);
             context.StoredFiles.Add(picture);
+            await context.SaveChangesAsync(ct);
             character.PictureId = picture.Id;
             if (previous is not null)
                 context.StoredFiles.Remove(previous);
@@ -817,7 +806,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task RemoveCharacterPictureAsync(Guid id, Guid characterId, CancellationToken ct = default)
+    public async Task RemoveCharacterPictureAsync(long id, long characterId, CancellationToken ct = default)
     {
         try
         {
@@ -837,11 +826,11 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         }
     }
 
-    private IQueryable<CampaignCharacter> CharactersInCampaign(Guid id) => context.CampaignCharacters
+    private IQueryable<CampaignCharacter> CharactersInCampaign(long id) => context.CampaignCharacters
         .Where(character => character.Participant.CampaignId == id);
 
     private async Task<(Campaign Campaign, User Actor, CampaignParticipant Participant)> LoadCharacterOwnerAsync(
-        Guid id, CancellationToken ct)
+        long id, CancellationToken ct)
     {
         var actorId = authContext.GetUserIdOrThrow();
         var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
@@ -851,8 +840,8 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         return (campaign, actor, GetParticipant(campaign, actorId));
     }
 
-    private async Task<(CampaignCharacter Character, string UserId)> LoadOwnedCharacterForWriteAsync(Guid id,
-        Guid characterId, CancellationToken ct)
+    private async Task<(CampaignCharacter Character, long UserId)> LoadOwnedCharacterForWriteAsync(long id,
+        long characterId, CancellationToken ct)
     {
         var (campaign, actor, participant) = await LoadCharacterOwnerAsync(id, ct);
         var character = await CharactersInCampaign(id).SingleOrDefaultAsync(item => item.Id == characterId, ct)
@@ -865,11 +854,11 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         return (character, actor.Id);
     }
 
-    private Task<StoredFile> LoadCharacterPictureAsync(Guid id, CancellationToken ct) =>
+    private Task<StoredFile> LoadCharacterPictureAsync(long id, CancellationToken ct) =>
         context.StoredFiles.SingleAsync(file => file.Id == id && file.Kind == StoredFileKind.Picture, ct);
 
     /// <inheritdoc />
-    public async Task<Guid> RecordSessionAsync(Guid id, DateOnly occurrenceDate, IDbContextTransaction transaction,
+    public async Task<long> RecordSessionAsync(long id, DateOnly occurrenceDate, IDbContextTransaction transaction,
         CancellationToken ct)
     {
         RequireCurrentTransaction(transaction);
@@ -882,9 +871,9 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
 
             RequireSessionDateOnOrAfterCreation(occurrenceDate, await GetCampaignCreationDateAsync(id, ct));
             await AdvanceCampaignVersionsAsync([campaign], ct);
-            var sessionId = AddSession(id, occurrenceDate);
+            var session = AddSession(campaign, occurrenceDate);
             await context.SaveChangesAsync(ct);
-            return sessionId;
+            return session.Id;
         }
         catch (Exception ex) when (ex.IsPostgresDeadlock())
         {
@@ -893,7 +882,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task<CampaignSessionResponse> AssignSessionDateAsync(Guid id, Guid sessionId,
+    public async Task<CampaignSessionResponse> AssignSessionDateAsync(long id, long sessionId,
         AssignCampaignSessionDateRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
@@ -938,7 +927,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task<PagedResponse<CampaignSessionResponse>> QuerySessionsAsync(Guid id, CampaignSessionQueryRequest request,
+    public async Task<PagedResponse<CampaignSessionResponse>> QuerySessionsAsync(long id, CampaignSessionQueryRequest request,
         CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
@@ -967,7 +956,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                     && (assignment.EndedOn == null || assignment.EndedOn >= session.Date)
                     && !context.CampaignMasterAssignments.Any(next => next.CampaignId == session.CampaignId
                         && next.PreviousAssignmentId == assignment.Id && next.StartedOn <= session.Date))
-                .Select(assignment => assignment.UserId).SingleOrDefault(),
+                .Select(assignment => (long?)assignment.UserId).SingleOrDefault(),
             Status = session.IsNotHeld
                 ? CampaignSessionStatus.Cancelled
                 : session.Date == null || session.Date >= today
@@ -987,14 +976,14 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                         : CampaignSessionStatus.Cancelled,
         };
 
-    private Guid AddSession(Guid campaignId, DateOnly? date)
+    private CampaignSession AddSession(Campaign campaign, DateOnly? date)
     {
-        var id = Guid.NewGuid();
-        context.CampaignSessions.Add(new CampaignSession { Id = id, CampaignId = campaignId, Date = date });
-        return id;
+        var session = new CampaignSession { Campaign = campaign, Date = date };
+        context.CampaignSessions.Add(session);
+        return session;
     }
 
-    private Task<DateOnly> GetCampaignCreationDateAsync(Guid id, CancellationToken ct) => context.CampaignLifecycleChanges
+    private Task<DateOnly> GetCampaignCreationDateAsync(long id, CancellationToken ct) => context.CampaignLifecycleChanges
         .Where(change => change.CampaignId == id && change.Kind == CampaignLifecycleChangeKind.Created)
         .Select(change => change.EffectiveOn).SingleAsync(ct);
 
@@ -1017,7 +1006,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             query = query.Where(campaign => campaign.GameId == gameId);
         if (request.Status is { } status)
             query = query.Where(campaign => campaign.Status == status);
-        if (!string.IsNullOrWhiteSpace(request.MemberUserId))
+        if (request.MemberUserId is not null)
             query = query.Where(campaign => campaign.Participants.Any(participant =>
                 participant.UserId == request.MemberUserId && participant.Periods.Any(period => period.EndedAt == null)));
 
@@ -1025,14 +1014,14 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         {
             Campaign = campaign,
             MasterUserId = campaign.MasterAssignments.Where(assignment => assignment.EndedAt == null)
-                .Select(assignment => assignment.UserId).SingleOrDefault(),
+                .Select(assignment => (long?)assignment.UserId).SingleOrDefault(),
             UserIds = campaign.Participants.Where(participant => participant.Periods.Any(period => period.EndedAt == null))
                 .OrderBy(participant => participant.Id).Select(participant => participant.UserId).ToList(),
         }, result => result.Campaign.ToResponse(result.MasterUserId, result.UserIds), ct);
     }
 
     /// <inheritdoc />
-    public async Task<PagedResponse<CampaignHistoryItem>?> GetHistoryAsync(Guid id, CampaignHistoryQueryRequest request,
+    public async Task<PagedResponse<CampaignHistoryItem>?> GetHistoryAsync(long id, CampaignHistoryQueryRequest request,
         CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
@@ -1046,7 +1035,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             : null;
     }
 
-    private IQueryable<CampaignHistoryRow> HistoryForCampaign(Guid campaignId)
+    private IQueryable<CampaignHistoryRow> HistoryForCampaign(long campaignId)
     {
         var periods = context.CampaignParticipants.AsNoTracking().Where(participant => participant.CampaignId == campaignId)
             .SelectMany(participant => participant.Periods, (participant, period) => new { participant.UserId, Period = period });
@@ -1095,7 +1084,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 IsEnd = true,
                 EffectiveOn = item.Period.EndedOn!.Value,
                 RecordedAt = item.Period.EndedAt!.Value,
-                ActorUserId = item.Period.EndedByUserId!,
+                ActorUserId = item.Period.EndedByUserId!.Value,
                 Fact = Fact.CampaignParticipationEnded,
                 Cause = item.Period.EndCause!.Value.ToString(),
                 UserId = item.UserId,
@@ -1130,7 +1119,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
                 IsEnd = true,
                 EffectiveOn = item.EndedOn!.Value,
                 RecordedAt = item.EndedAt!.Value,
-                ActorUserId = item.EndedByUserId!,
+                ActorUserId = item.EndedByUserId!.Value,
                 Fact = Fact.CampaignMasterAssignmentEnded,
                 Cause = null,
                 UserId = item.UserId,

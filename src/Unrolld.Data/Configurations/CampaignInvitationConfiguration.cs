@@ -9,6 +9,7 @@ public sealed class CampaignInvitationConfiguration : IEntityTypeConfiguration<C
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<CampaignInvitation> builder)
     {
+        builder.Property(entity => entity.Id).UseIdentityAlwaysColumn();
         builder.Property(invitation => invitation.Decision).HasConversion<string>().HasMaxLength(8);
         builder.Property(invitation => invitation.Version).IsRowVersion();
         builder.HasOne(invitation => invitation.Campaign).WithMany()

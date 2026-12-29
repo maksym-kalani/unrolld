@@ -11,8 +11,8 @@ public sealed class ReviewMapperTests
         // Arrange
         var review = new Review
         {
-            Id = Guid.NewGuid(),
-            AuthorId = "author",
+            Id = 200L,
+            AuthorId = 14L,
             Rating = 5,
             Text = "  Easy to teach.  ",
             CreatedAt = DateTime.UnixEpoch,

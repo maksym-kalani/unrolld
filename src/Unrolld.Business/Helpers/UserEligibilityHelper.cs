@@ -10,7 +10,7 @@ namespace Unrolld.Business.Helpers;
 
 internal static class UserEligibilityHelper
 {
-    public static async Task<User> LoadAsync(AppDbContext context, string userId, string securityStamp,
+    public static async Task<User> LoadAsync(AppDbContext context, long userId, string securityStamp,
         DateTime now, CancellationToken ct)
     {
         var user = await context.Users.Include(candidate => candidate.UserRoles).ThenInclude(role => role.Role)

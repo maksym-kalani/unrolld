@@ -8,16 +8,16 @@ public sealed class CampaignHistoryContext
     public string? Cause { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? ParticipantUserId { get; init; }
+    public long? ParticipantUserId { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? MasterUserId { get; init; }
+    public long? MasterUserId { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? PreviousMasterUserId { get; init; }
+    public long? PreviousMasterUserId { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? NewMasterUserId { get; init; }
+    public long? NewMasterUserId { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PreviousStatus { get; init; }

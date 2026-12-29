@@ -40,7 +40,7 @@ public sealed class GameRatingSummaryTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.Created, creation.StatusCode);
         var game = await creation.Content.ReadFromJsonAsync<JsonElement>();
         Assert.False(game.TryGetProperty("ratingSummary", out _));
-        Guid id = game.GetProperty("id").GetGuid();
+        long id = game.GetProperty("id").GetInt64();
         const string reviewPath = "/api/reviews";
         await AssertBothSummariesAsync(author, id, null, 0);
 
@@ -86,7 +86,7 @@ public sealed class GameRatingSummaryTests : IntegrationTestBase
         using var hiddenDetail = await staff.GetAsync(PathFor(game.Id));
         await HttpAssert.ProblemAsync(hiddenDetail, HttpStatusCode.NotFound);
         var active = await GetListAsync(reader);
-        Assert.Equal(visible.Id, Assert.Single(active.Items).GetProperty("id").GetGuid());
+        Assert.Equal(visible.Id, Assert.Single(active.Items).GetProperty("id").GetInt64());
         var deleted = await GetListAsync(staff, "?State=Deleted");
         Assert.False(Assert.Single(deleted.Items).TryGetProperty("ratingSummary", out _));
         var all = await GetListAsync(staff, "?State=All");
@@ -98,15 +98,15 @@ public sealed class GameRatingSummaryTests : IntegrationTestBase
         await AssertBothSummariesAsync(reader, game.Id, 5m, 1);
     }
 
-    private static string PathFor(Guid id) => $"/api/games/{id}";
+    private static string PathFor(long id) => $"/api/games/{id}";
 
     private static async Task<PagedResponse<JsonElement>> GetListAsync(HttpClient client, string query = "") =>
         Assert.IsType<PagedResponse<JsonElement>>(await client.GetFromJsonAsync<PagedResponse<JsonElement>>($"/api/games{query}"));
 
-    private static JsonElement FindItem(PagedResponse<JsonElement> page, Guid id) =>
-        Assert.Single(page.Items, item => item.GetProperty("id").GetGuid() == id);
+    private static JsonElement FindItem(PagedResponse<JsonElement> page, long id) =>
+        Assert.Single(page.Items, item => item.GetProperty("id").GetInt64() == id);
 
-    private static async Task AssertBothSummariesAsync(HttpClient client, Guid id, decimal? average, long count)
+    private static async Task AssertBothSummariesAsync(HttpClient client, long id, decimal? average, long count)
     {
         AssertSummary(FindItem(await GetListAsync(client), id), average, count);
         AssertSummary(await client.GetFromJsonAsync<JsonElement>(PathFor(id)), average, count);
@@ -125,7 +125,7 @@ public sealed class GameRatingSummaryTests : IntegrationTestBase
 
     private async Task<Game> SeedGameAsync(string name, int reviewCount, TestActor? firstAuthor = null)
     {
-        var game = new Game { Id = Guid.NewGuid(), Name = name, CreatedAt = DateTime.UnixEpoch };
+        var game = new Game { Name = name, CreatedAt = DateTime.UnixEpoch };
         await using var db = Environment.CreateDbContext();
         db.Games.Add(game);
         for (int index = 0; index < reviewCount; index++)
@@ -133,8 +133,7 @@ public sealed class GameRatingSummaryTests : IntegrationTestBase
             var author = index == 0 && firstAuthor is not null ? firstAuthor : await Environment.CreateActorAsync("User");
             db.Reviews.Add(new Review
             {
-                Id = Guid.NewGuid(),
-                GameId = game.Id,
+                Game = game,
                 AuthorId = author.Id,
                 Text = "Review",
                 Rating = index == 0 ? 5 : 4,

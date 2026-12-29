@@ -7,7 +7,7 @@ namespace Unrolld.Business.Mappers;
 
 public static class CampaignMapper
 {
-    public static CampaignResponse ToResponse(this Campaign campaign, string? masterUserId, IReadOnlyList<string> userIds) =>
+    public static CampaignResponse ToResponse(this Campaign campaign, long? masterUserId, IReadOnlyList<long> userIds) =>
         new()
         {
             Id = campaign.Id,
@@ -21,7 +21,7 @@ public static class CampaignMapper
             UserIds = userIds,
         };
 
-    internal static CampaignCharacterResponse ToResponse(this CampaignCharacter character, string userId, bool isActive) =>
+    internal static CampaignCharacterResponse ToResponse(this CampaignCharacter character, long userId, bool isActive) =>
         new()
         {
             Id = character.Id,

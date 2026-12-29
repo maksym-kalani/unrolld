@@ -2,10 +2,10 @@ namespace Unrolld.Data.Entities;
 
 public class StoredFile
 {
-    public Guid Id { get; set; }
+    public long Id { get; set; }
     public StoredFileKind Kind { get; set; }
-    public Guid? GameId { get; set; }
-    public string UploaderId { get; set; } = default!;
+    public long? GameId { get; set; }
+    public long UploaderId { get; set; }
     public Guid BlobKey { get; set; }
     public string FileName { get; set; } = default!;
     public string MediaType { get; set; } = default!;

@@ -33,8 +33,8 @@ public sealed class ReviewsControllerTests
     public async Task Create_OnSuccess_ReturnsReviewAndFlatItemLocation()
     {
         // Arrange
-        var request = new CreateReviewRequest { GameId = Guid.NewGuid(), Rating = 4, Text = "Clear" };
-        var review = new ReviewResponse { Id = Guid.NewGuid() };
+        var request = new CreateReviewRequest { GameId = 231L, Rating = 4, Text = "Clear" };
+        var review = new ReviewResponse { Id = 232L };
         _service.CreateAsync(request, default).Returns(review);
 
         // Act
@@ -51,7 +51,7 @@ public sealed class ReviewsControllerTests
     {
         // Arrange
         var request = new UpdateReviewRequest { Rating = 5, Text = "Updated" };
-        var review = new ReviewResponse { Id = Guid.NewGuid() };
+        var review = new ReviewResponse { Id = 233L };
         _service.UpdateAsync(review.Id, request, default).Returns(review);
 
         // Act
@@ -65,7 +65,7 @@ public sealed class ReviewsControllerTests
     public async Task Delete_OnSuccess_ForwardsReviewIdAndReturnsNoContent()
     {
         // Arrange
-        var id = Guid.NewGuid();
+        var id = 234L;
         using var cancellation = new CancellationTokenSource();
 
         // Act

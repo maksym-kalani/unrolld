@@ -2,5 +2,5 @@ namespace Unrolld.Business.Models.StoredFiles;
 
 public class StoredFilePictureResponse
 {
-    public Guid Id { get; init; }
+    public long Id { get; init; }
 }

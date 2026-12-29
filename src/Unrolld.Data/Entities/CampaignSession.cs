@@ -2,8 +2,9 @@ namespace Unrolld.Data.Entities;
 
 public sealed class CampaignSession
 {
-    public Guid Id { get; init; }
-    public Guid CampaignId { get; init; }
+    public long Id { get; init; }
+    public long CampaignId { get; init; }
+    public Campaign Campaign { get; init; } = default!;
     public DateOnly? Date { get; set; }
     public bool IsNotHeld { get; set; }
 }

@@ -10,6 +10,7 @@ namespace Unrolld.IntegrationTests.Games;
 
 public sealed class GameRatingLiveTests : IntegrationTestBase
 {
+    private readonly Dictionary<int, Game> games = [];
     [Fact]
     public async Task Query_OnReviewLifecycle_ReordersBothRatingSortsWithoutWaiting()
     {
@@ -64,7 +65,7 @@ public sealed class GameRatingLiveTests : IntegrationTestBase
         Assert.Equal(101, beyond.TotalCount);
         Assert.Empty(beyond.Items);
         Assert.Equal(new[] { GameId(101) }.Concat(Enumerable.Range(1, 100).Select(GameId)),
-            first.Items.Concat(last.Items).Select(item => item.GetProperty("id").GetGuid()));
+            first.Items.Concat(last.Items).Select(item => item.GetProperty("id").GetInt64()));
     }
 
     [Fact]
@@ -100,33 +101,32 @@ public sealed class GameRatingLiveTests : IntegrationTestBase
         Assert.True(response.HasPreviousPage);
     }
 
-    private static Guid GameId(int number) => new(number, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    private long GameId(int number) => games[number].Id;
 
-    private static Game NewGame(int number) => new()
+    private Game NewGame(int number)
     {
-        Id = GameId(number),
-        Name = $"Rating game {number}",
-        CreatedAt = DateTime.UnixEpoch,
-    };
+        var game = new Game { Name = $"Rating game {number}", CreatedAt = DateTime.UnixEpoch };
+        games.Add(number, game);
+        return game;
+    }
 
-    private static Review NewReview(int number, string authorId) => new()
+    private Review NewReview(int number, long authorId) => new()
     {
-        Id = Guid.NewGuid(),
-        GameId = GameId(number),
+        Game = games[number],
         AuthorId = authorId,
         Rating = 3,
         Text = "Stored review",
         CreatedAt = DateTime.UnixEpoch,
     };
 
-    private static async Task AssertRankingAsync(HttpClient client, string sortBy, int[] order)
+    private async Task AssertRankingAsync(HttpClient client, string sortBy, int[] order)
     {
         var page = await client.GetFromJsonAsync<PagedResponse<JsonElement>>($"/api/games?SortBy={sortBy}&SortDirection=Desc");
         Assert.NotNull(page);
-        Assert.Equal(order.Select(GameId), page.Items.Select(item => item.GetProperty("id").GetGuid()));
+        Assert.Equal(order.Select(GameId), page.Items.Select(item => item.GetProperty("id").GetInt64()));
     }
 
-    private async Task SeedThresholdPairAsync(string authorId)
+    private async Task SeedThresholdPairAsync(long authorId)
     {
         await using var db = Environment.CreateDbContext();
         db.Games.AddRange(NewGame(1), NewGame(2));

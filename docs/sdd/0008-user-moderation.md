@@ -10,6 +10,8 @@
 - Codebase inspected at: `4e76979` (baseline), `a5ae178` (internal account IDs).
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [Account access](0002-account-access.md); [Role administration](0003-role-administration.md); [Shared list queries](0009-shared-list-queries.md); [API infrastructure](0010-api-infrastructure.md); [User discovery](0006-user-discovery.md); [User deletion](0007-user-deletion.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 This document defines the confirmed target for ban, lift, expiry, access effects, and history.
@@ -74,7 +76,7 @@ This design does not select a new retention period or an immutable old-email sna
 7. Require any temporary end time to be later than that time.
 8. Close the active ban, when present, as replaced.
 9. Record replacement time, actor, and `Superseded by new ban` reason.
-10. Insert the new ban with a service-generated GUID.
+10. Insert the new ban with a database-generated `bigint` identity key.
 11. Apply the ban restriction without overwriting independent restriction state.
 12. Change the target security stamp and revoke all active refresh credentials.
 13. Advance the shared account concurrency state.
@@ -221,8 +223,8 @@ Future direct service callers must not bypass current actor authorization or coo
 Ban requires `UserId` and a nonblank reason; lift requires `UserId`.
 Ban and lift reasons retain their 500-character maximum and current no-trimming behavior.
 A temporary end must be strictly later than the operation's evaluation time.
-Mapped identifiers and text require storage-aligned lengths and NUL rejection before persistence.
-History filter text and list controls require equivalent safe validation.
+Identifiers require positive numeric values before persistence. Mapped text requires storage-aligned lengths and NUL rejection.
+History identifiers and list controls require equivalent safe validation.
 Invalid enum values are rejected explicitly; unknown directions cannot silently become ascending.
 Direct service tests do not establish automatic DataAnnotations execution.
 TECH-09 requires consistent validation at the appropriate boundary without changing accepted valid-input semantics.
@@ -240,7 +242,7 @@ No reason search, date range, lift-actor filter, or new deleted-account filter i
 Sort fields remain `BannedAt` and `BannedUntil`, in either direction.
 Default order uses `BannedAt` descending and stable `Id` ascending as tie-breaker.
 Without `SortBy`, direction alone does not replace the default.
-Sort names remain case-insensitive. PostgreSQL defines null-end and UUID ordering.
+Sort names remain case-insensitive. PostgreSQL defines null-end and numeric ID ordering.
 Search, spacing, and casing rules are not replaced with an assumed universal Unicode contract.
 Page defaults remain 1 and 20, with page sizes 1–100 and overflow validation.
 Beyond-range pages remain empty and retain applicable totals and page metadata.
@@ -305,7 +307,7 @@ Verify unchanged participant IDs in storage and responses. Check matching histor
 - The current response can expose ID-derived replacement email addresses. It lacks issuer and lift actor IDs.
 - Current refresh has no independent restriction gate, and issuance/revocation races remain unverified.
 - Limiter configuration exists; complete HTTP enforcement and trusted proxy behavior remain unproven.
-- PostgreSQL timestamp, null, Unicode, UUID, rollback, and concurrent-request behavior remain planned verification.
+- PostgreSQL timestamp, null, Unicode, numeric ID, rollback, and concurrent-request behavior remain planned verification.
 - Appeals, broader conduct policy, and log/backup retention remain separate work without invented requirements.
 
 ## Implementation sequence

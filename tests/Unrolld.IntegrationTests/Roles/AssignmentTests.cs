@@ -1,7 +1,10 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Unrolld.Business.Constants;
 using Unrolld.Business.Models.Auth;
 using Unrolld.Business.Models.Game;
 using Unrolld.Data.Entities;
@@ -121,15 +124,20 @@ public sealed class AssignmentTests : IntegrationTestBase
         // Arrange
         using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
         await using var baseline = Environment.CreateDbContext();
-        int count = await baseline.UserRoles.CountAsync();
+        var memberships = await baseline.UserRoles.AsNoTracking().OrderBy(link => link.UserId).ThenBy(link => link.RoleId)
+            .Select(link => new { link.UserId, link.RoleId }).ToListAsync();
 
         // Act
-        using var response = await admin.PutAsync($"/api/users/missing_{Guid.NewGuid():N}/roles/Moderator", null);
+        using var response = await admin.PutAsync($"/api/users/{long.MaxValue}/roles/Moderator", null);
 
         // Assert
         await HttpAssert.ProblemAsync(response, HttpStatusCode.NotFound);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(string.Format(CultureInfo.InvariantCulture, StringConstants.UserNotFound, long.MaxValue),
+            problem.RootElement.GetProperty("detail").GetString());
         await using var db = Environment.CreateDbContext();
-        Assert.Equal(count, await db.UserRoles.AsNoTracking().CountAsync());
+        Assert.Equal(memberships, await db.UserRoles.AsNoTracking().OrderBy(link => link.UserId).ThenBy(link => link.RoleId)
+            .Select(link => new { link.UserId, link.RoleId }).ToListAsync());
     }
 
     [Theory]
@@ -212,7 +220,7 @@ public sealed class AssignmentTests : IntegrationTestBase
     }
 
     private static string RolePath(AssignRoleRequest request) =>
-        $"/api/users/{Uri.EscapeDataString(request.UserId)}/roles/{Uri.EscapeDataString(request.Role)}";
+        $"/api/users/{request.UserId}/roles/{Uri.EscapeDataString(request.Role)}";
 
     private async Task AssertUnchangedAsync(TestActor target, User before)
     {

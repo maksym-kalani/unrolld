@@ -4,11 +4,11 @@ namespace Unrolld.Business.Models.Campaign;
 
 public sealed class CampaignInvitationResponse
 {
-    public Guid Id { get; init; }
-    public Guid CampaignId { get; init; }
+    public long Id { get; init; }
+    public long CampaignId { get; init; }
     public required string CampaignName { get; init; }
     public required string CampaignStatus { get; init; }
-    public required string SenderUserId { get; init; }
+    public required long SenderUserId { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SenderUsername { get; init; }

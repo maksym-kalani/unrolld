@@ -23,11 +23,11 @@ public sealed class UserEligibilityHelperTests
         var now = DateTime.UnixEpoch;
         var user = new User
         {
-            Id = "member",
+            Id = 27L,
             SecurityStamp = "stamp",
             LockoutEnabled = lockedOut,
             LockoutEnd = lockedOut ? DateTimeOffset.MaxValue : null,
-            UserRoles = [new() { Role = new IdentityRole("Unknown") }, new() { Role = new IdentityRole(role) }],
+            UserRoles = [new() { Role = new IdentityRole<long>("Unknown") }, new() { Role = new IdentityRole<long>(role) }],
         };
         var users = new MockQuery<User>();
         context.Users.Returns(users.Rows);
@@ -53,9 +53,9 @@ public sealed class UserEligibilityHelperTests
         using var context = MockDbContext.Create();
         var user = new User
         {
-            Id = "member",
+            Id = 27L,
             SecurityStamp = "stamp",
-            UserRoles = [new() { Role = new IdentityRole("Unknown") }],
+            UserRoles = [new() { Role = new IdentityRole<long>("Unknown") }],
         };
         var users = new MockQuery<User>();
         context.Users.Returns(users.Rows);

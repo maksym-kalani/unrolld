@@ -11,6 +11,8 @@
 - Codebase inspected at: `8a3c8aaab2a52cbc3f57a09625b1d2849e32f6be` and the current notification changes.
 - Related SDDs: [Project standards](0001-project-standards.md), [user deletion](0007-user-deletion.md), [shared list queries](0009-shared-list-queries.md), [API infrastructure](0010-api-infrastructure.md), [HTTP response caching](0023-http-response-caching.md), and [scheduled jobs](0028-scheduled-jobs.md).
 
+- Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
+
 ## Context and constraints
 
 The API lets a signed-in user query, mark as seen, and count their own notifications. It does not expose notification creation.
@@ -38,12 +40,12 @@ Use the current `Notification`, `NotificationConfiguration`, and `AppDbContext.N
 
 | Field | Storage rule |
 |---|---|
-| `Id` | Service-generated GUID primary key. |
+| `Id` | Database-generated `bigint` identity primary key. |
 | `RecipientId` | Required Identity user ID. Use a foreign key to `User` with `Restrict` on physical deletion. |
 | `Title`, `Description` | Required text, with limits of 200 and 5,000 characters respectively. |
 | `Kind` | Required `NotificationKind`. Store the stable name as a string with a maximum of 26 characters. |
-| `ActorUserId`, `ParticipantUserId`, `PreviousMasterUserId`, `NewMasterUserId` | Nullable `text` columns. User IDs are opaque Identity strings. |
-| `CampaignId`, `InvitationId`, `SessionId` | Nullable `uuid` columns. `CampaignId` identifies the future campaign record, not the catalog `Game` entity. |
+| `ActorUserId`, `ParticipantUserId`, `PreviousMasterUserId`, `NewMasterUserId` | Nullable `bigint` columns. User IDs match the numeric Identity key. |
+| `CampaignId`, `InvitationId`, `SessionId` | Nullable `bigint` columns. `CampaignId` identifies the future campaign record, not the catalog `Game` entity. |
 | `CreatedAt` | Required UTC timestamp. |
 | `SeenAt` | Nullable UTC timestamp. The first seen status change sets it. |
 
@@ -53,7 +55,7 @@ Validate `CreateNotificationRequest` with DataAnnotations and `RequestValidation
 Require the recipient ID, both text fields, a defined kind, and a context. Reject blank required text, NUL characters, and text over the storage limits. Do not trim the input.
 Use `RequestValidationHelper` to validate the nested `NotificationContext`, as it does for child data in game and profile requests.
 Use the [kind table in PRD 0018](../prd/0018-notifications.md#business-rules) to require each listed ID and reject non-null IDs outside that set.
-Reject blank or NUL-containing user IDs and empty GUIDs. Do not parse user IDs as GUIDs.
+Reject nonpositive identifiers. Bind all context identifiers as nullable `long` values.
 Do not add foreign keys for context IDs or check whether the related records exist. Keep the recipient foreign key.
 Extend `NotificationMapper` to map the creation fields to columns and the stored fields to one `NotificationContext` in the response.
 Use the tracked account write from [profile favorites](0022-profile-favorite-games.md#validation-and-writes) as the precedent for creation. Standalone creation does not use the HTTP actor.
@@ -80,7 +82,7 @@ Use one UTC time per operation. A notification is visible if `SeenAt` is null or
 For unseen mode and the unseen count, use the same recipient and null `SeenAt` predicates. The count endpoint does not load items.
 Use the existing separate count and page reads for lists. A concurrent write can change membership between reads, as in SDD 0009.
 
-Validate the mark-as-seen body before database access. Require a collection of 1 to 100 GUIDs. Count entries before removing duplicates.
+Validate the mark-as-seen body before database access. Require a collection of 1 to 100 positive numeric IDs. Count entries before removing duplicates.
 Mark the distinct IDs as seen with a conditional `ExecuteUpdateAsync`. Set `SeenAt` to the operation's UTC time only on selected unseen rows for the recipient.
 The update statement uses a correlated count of the requested IDs available to the same recipient. It updates rows only if that count equals the distinct selection size.
 If the update changes no rows, succeed only if all selected IDs match available seen rows for the recipient. Otherwise use the same not-found result for the entire request.
@@ -103,11 +105,11 @@ All actions require `RequireUser`. Apply `no-store` on successful list and count
 |---|---|
 | `GET /api/notifications` | Accept `page`, `pageSize`, and `filter`. Accept `unseen` (default) or `all`. Return `200` with `PagedResponse<NotificationResponse>`. `totalCount` counts all matches for the selected mode. |
 | `GET /api/notifications/unseen-count` | Return `200` with `{ "count": 0 }` when there are no unseen notifications, or the current unseen total. Do not return notification items. |
-| `POST /api/notifications/seen` | Accept `{ "notificationIds": ["<guid>"] }`. Return `204` on success, including an already-seen collection that is still available. |
+| `POST /api/notifications/seen` | Accept `{ "notificationIds": [42] }` with IDs from notification responses. Return `204` on success, including an already-seen collection that is still available. |
 
 Each list item contains `id`, `title`, `description`, `createdAt`, `isSeen`, `kind`, and `context`. Do not expose the recipient ID or `SeenAt`.
 `kind` is a string with the exact name in the PRD kind table. `context` is one `NotificationContext` object for all kinds.
-Use `string?` for user IDs and `Guid?` for `CampaignId`, `InvitationId`, and `SessionId` in that DTO.
+Use `long?` for all context identifiers in that DTO.
 Use the existing camelCase JSON names. Omit null context fields with local `JsonIgnore` conditions, as in `StaffUserResponse`.
 Do not change global JSON settings. Do not add polymorphic context types, type metadata, or a custom context converter.
 Invalid filters, page controls, or mark-as-seen bodies return `400`. Missing or invalid authentication returns `401`. The existing policy returns `403` for callers without a permitted role.
@@ -115,7 +117,7 @@ For marking as seen, an unknown, expired, or different recipient's ID returns th
 
 ## Migration and rollout
 
-For an empty database, `20261227140500_AddNotifications` creates `Kind` as `character varying(26)` with a maximum length of 26. Its designer and the retained `AddUserFollows` target model use the same limit.
+For an empty database, the [numeric baseline](0038-numeric-entity-identifiers.md#migration-and-rollout) creates `Kind` as `character varying(26)`. The maximum length remains 26.
 Keep string persistence and the current `Campaign*` kind names. Preserve enum order and numeric values. No historical-data migration or legacy kind aliases are needed.
 Startup still applies migrations before jobs run.
 No new process, project, or scheduled task is necessary in Docker, NixOS, or devenv.

@@ -5,6 +5,7 @@ namespace Unrolld.Business.Models.Users;
 
 public sealed class FollowUserRequest
 {
-    [Required, NoNullByte]
-    public string UserId { get; set; } = default!;
+    [Required]
+    [Range(1, long.MaxValue)]
+    public long UserId { get; set; }
 }

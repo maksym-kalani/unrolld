@@ -6,7 +6,7 @@ namespace Unrolld.Business.Extensions;
 
 internal static class AuthContextExtensions
 {
-    public static string GetUserIdOrThrow(this IAuthContext authContext) =>
+    public static long GetUserIdOrThrow(this IAuthContext authContext) =>
         authContext.UserId
         ?? throw new AuthenticationException(StringConstants.UserIdNotFoundInToken);
 }

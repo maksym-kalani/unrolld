@@ -28,7 +28,7 @@ public class ReviewService(AppDbContext context, IAuthContext authContext) : IRe
         var query = context.Reviews.AsNoTracking();
         if (request.GameId.HasValue)
             query = query.Where(review => review.GameId == request.GameId.Value);
-        if (!string.IsNullOrWhiteSpace(request.AuthorId))
+        if (request.AuthorId is not null)
             query = query.Where(review => review.AuthorId == request.AuthorId);
         return await query.ToPagedResponseAsync(request, SortMap, review => review.ToResponse(), ct);
     }
@@ -43,7 +43,6 @@ public class ReviewService(AppDbContext context, IAuthContext authContext) : IRe
         var now = DateTime.UtcNow;
         var review = new Review
         {
-            Id = Guid.NewGuid(),
             GameId = gameId,
             AuthorId = authorId,
             Rating = request.Rating,
@@ -56,7 +55,7 @@ public class ReviewService(AppDbContext context, IAuthContext authContext) : IRe
     }
 
     /// <inheritdoc />
-    public async Task<ReviewResponse> UpdateAsync(Guid reviewId, UpdateReviewRequest request,
+    public async Task<ReviewResponse> UpdateAsync(long reviewId, UpdateReviewRequest request,
         CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
@@ -74,7 +73,7 @@ public class ReviewService(AppDbContext context, IAuthContext authContext) : IRe
     }
 
     /// <inheritdoc />
-    public async Task DeleteAsync(Guid reviewId, CancellationToken ct = default)
+    public async Task DeleteAsync(long reviewId, CancellationToken ct = default)
     {
         var actorId = authContext.GetUserIdOrThrow();
         var review = await GetReviewAsync(reviewId, ct);
@@ -85,7 +84,7 @@ public class ReviewService(AppDbContext context, IAuthContext authContext) : IRe
         await context.SaveChangesAsync(ct);
     }
 
-    private async Task<Review> GetReviewAsync(Guid reviewId, CancellationToken ct) =>
+    private async Task<Review> GetReviewAsync(long reviewId, CancellationToken ct) =>
         await context.Reviews.SingleOrDefaultAsync(review => review.Id == reviewId, ct)
         ?? throw new NotFoundException(StringConstants.ReviewNotFound);
 }
