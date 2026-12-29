@@ -64,6 +64,27 @@ public class UsersControllerTests
         await _service.Received(1).GetProfileAsync(21L, cancellation.Token);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetProfileStatistics_OnServiceResult_ReturnsStatisticsOrNotFound(bool found)
+    {
+        // Arrange
+        using var cancellation = new CancellationTokenSource();
+        var expected = found ? new UserProfileStatisticsResponse { PlayerSessionCount = 2 } : null;
+        _service.GetProfileStatisticsAsync(21L, cancellation.Token).Returns(expected);
+
+        // Act
+        var result = await sut.GetProfileStatistics(21L, cancellation.Token);
+
+        // Assert
+        if (found)
+            Assert.Same(expected, Assert.IsType<OkObjectResult>(result.Result).Value);
+        else
+            Assert.IsType<NotFoundResult>(result.Result);
+        await _service.Received(1).GetProfileStatisticsAsync(21L, cancellation.Token);
+    }
+
     [Fact]
     public async Task ReplaceProfileLinks_OnSuccess_ReturnsServiceLinksAndForwardsArguments()
     {

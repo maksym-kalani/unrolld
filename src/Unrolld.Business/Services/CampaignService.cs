@@ -13,6 +13,7 @@ using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Notifications;
 using Unrolld.Business.Models.StoredFiles;
+using Unrolld.Business.Models.Users;
 using Unrolld.Data;
 using Unrolld.Data.Entities;
 using Fact = Unrolld.Business.Models.Campaign.CampaignHistoryFact;
@@ -1321,6 +1322,27 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
             throw new NotFoundException(StringConstants.CampaignNotFound);
 
         return page;
+    }
+
+    /// <inheritdoc />
+    public async Task<UserProfileStatisticsResponse> GetUserPlayStatisticsAsync(long userId, CancellationToken ct = default)
+    {
+        var today = InstanceCalendarHelper.GetDate(timeProvider.GetUtcNow(), instanceZone);
+        var campaignIds = context.CampaignParticipants.Where(participant => participant.UserId == userId)
+            .Select(participant => participant.CampaignId);
+        var statistics = await context.CampaignSessions.AsNoTracking()
+            .Where(session => campaignIds.Contains(session.CampaignId))
+            .Select(SessionProjection(today))
+            .Where(row => row.Status == CampaignSessionStatus.Held && row.CoveredUserIds.Contains(userId))
+            .GroupBy(_ => 1)
+            .Select(group => new UserProfileStatisticsResponse
+            {
+                MasterSessionCount = group.LongCount(row => row.MasterUserId == userId),
+                PlayerSessionCount = group.LongCount(row => row.MasterUserId != userId),
+                GameCount = group.Select(row => row.Session.Campaign.GameId).Distinct().LongCount(),
+                CampaignCount = group.Select(row => row.Session.CampaignId).Distinct().LongCount(),
+            }).SingleOrDefaultAsync(ct);
+        return statistics ?? new UserProfileStatisticsResponse();
     }
 
     private Expression<Func<CampaignSession, CampaignSessionRow>> SessionProjection(DateOnly today) => session =>

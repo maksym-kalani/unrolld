@@ -181,6 +181,16 @@ public class UsersService(
     }
 
     /// <inheritdoc />
+    public async Task<UserProfileStatisticsResponse?> GetProfileStatisticsAsync(long id, CancellationToken ct = default)
+    {
+        if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireUser))
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
+        RequestValidationHelper.ValidateId(id);
+        var visible = await dbContext.VisibleDirectoryUsers(DateTime.UtcNow).AnyAsync(user => user.Id == id, ct);
+        return visible ? await campaigns.GetUserPlayStatisticsAsync(id, ct) : null;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<UserProfileLinkResponse>> ReplaceProfileLinksAsync(long id,
         ReplaceUserProfileLinksRequest request, CancellationToken ct = default)
     {

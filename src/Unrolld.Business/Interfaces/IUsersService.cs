@@ -23,6 +23,12 @@ public interface IUsersService
     /// <returns>The visible profile or null when it is unavailable.</returns>
     Task<UserProfileResponse?> GetProfileAsync(long id, CancellationToken ct = default);
 
+    /// <summary>Gets all-time play counts for a visible profile.</summary>
+    /// <param name="id">The target account ID.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>The play counts or null when the profile is unavailable.</returns>
+    Task<UserProfileStatisticsResponse?> GetProfileStatisticsAsync(long id, CancellationToken ct = default);
+
     /// <summary>Replaces all profile links for the target account.</summary>
     /// <param name="id">The target account ID.</param>
     /// <param name="request">The complete replacement link list.</param>
