@@ -586,11 +586,13 @@ public sealed class UsersServiceTests
         var invitationRows = new MockQuery<CampaignInvitation>();
         var followRows = new MockQuery<UserFollow>();
         var favoriteRows = new MockQuery<UserFavoriteGame>();
+        var wishlistRows = new MockQuery<UserWishlistGame>();
         context.Set<UserProfileLink>().Returns(profileLinks.Rows);
         context.Set<Notification>().Returns(notificationRows.Rows);
         context.Set<CampaignInvitation>().Returns(invitationRows.Rows);
         context.Set<UserFollow>().Returns(followRows.Rows);
         context.Set<UserFavoriteGame>().Returns(favoriteRows.Rows);
+        context.Set<UserWishlistGame>().Returns(wishlistRows.Rows);
         var token = new RefreshToken { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddDays(1) };
         var tokenRows = new MockQuery<RefreshToken>(token);
         context.Set<RefreshToken>().Returns(tokenRows.Rows);
@@ -613,6 +615,7 @@ public sealed class UsersServiceTests
         await invitationRows.Provider.Received(1).ExecuteAsync<Task<int>>(Arg.Is<Expression>(expression => expression is MethodCallExpression && ((MethodCallExpression)expression).Method.Name == nameof(EntityFrameworkQueryableExtensions.ExecuteDelete)), CancellationToken.None);
         await followRows.Provider.Received(1).ExecuteAsync<Task<int>>(Arg.Is<Expression>(expression => expression is MethodCallExpression && ((MethodCallExpression)expression).Method.Name == nameof(EntityFrameworkQueryableExtensions.ExecuteDelete)), CancellationToken.None);
         await favoriteRows.Provider.Received(1).ExecuteAsync<Task<int>>(Arg.Is<Expression>(expression => expression is MethodCallExpression && ((MethodCallExpression)expression).Method.Name == nameof(EntityFrameworkQueryableExtensions.ExecuteDelete)), CancellationToken.None);
+        await wishlistRows.Provider.Received(1).ExecuteAsync<Task<int>>(Arg.Is<Expression>(expression => expression is MethodCallExpression && ((MethodCallExpression)expression).Method.Name == nameof(EntityFrameworkQueryableExtensions.ExecuteDelete)), CancellationToken.None);
         Assert.Null(user.PhoneNumber);
         Assert.False(user.PhoneNumberConfirmed);
         Assert.False(user.TwoFactorEnabled);

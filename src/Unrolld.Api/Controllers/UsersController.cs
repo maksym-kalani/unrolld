@@ -56,6 +56,20 @@ public class UsersController(IUsersService service) : ControllerBase
         return NoContent();
     }
 
+    [HttpPost("me/wishlist")]
+    public async Task<IActionResult> AddWishlistGame(AddUserWishlistGameRequest request, CancellationToken ct)
+    {
+        await service.AddWishlistGameAsync(request, ct);
+        return StatusCode(StatusCodes.Status201Created);
+    }
+
+    [HttpDelete("me/wishlist/{gameId:long}")]
+    public async Task<IActionResult> RemoveWishlistGame(long gameId, CancellationToken ct)
+    {
+        await service.RemoveWishlistGameAsync(gameId, ct);
+        return NoContent();
+    }
+
     [HttpPost("me/following")]
     public async Task<IActionResult> Follow(FollowUserRequest request, CancellationToken ct)
     {

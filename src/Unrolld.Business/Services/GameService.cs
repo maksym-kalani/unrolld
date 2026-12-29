@@ -36,7 +36,11 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
         if (includeDeletionTime && request.Tags is { Length: > 0 })
             throw new BusinessValidationException(StringConstants.GameTagsRequireActiveState);
-        if (includeDeletionTime && IsRatingSort(request.SortBy))
+        var ratingSort = IsRatingSort(request.SortBy);
+        var favoriteCountSort = request.SortBy?.Equals(nameof(GameResponse.FavoriteCount), StringComparison.OrdinalIgnoreCase) == true;
+        var selectionSort = favoriteCountSort
+            || request.SortBy?.Equals(nameof(GameResponse.WishlistCount), StringComparison.OrdinalIgnoreCase) == true;
+        if (includeDeletionTime && (ratingSort || selectionSort))
             throw new BusinessValidationException(StringConstants.UnsupportedSortField.Format(
                 request.SortBy,
                 string.Join(", ", SortMap.SupportedFields)));
@@ -59,27 +63,19 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
             query = query.Where(g => g.Tags.Count(tag => tags.Contains(tag.Value)) == requiredTagCount);
         }
 
-        var result = IsRatingSort(request.SortBy)
-            ? await QueryByRatingAsync(query, request, ct)
-            : await query.ToPagedResponseAsync(
-            request,
-            SortMap,
-            RatingProjection(),
-            projection =>
-            {
-                var response = projection.Entity.ToResponse(includeDeletionTime);
-                if (projection.Entity.DeletedAt is null)
-                {
-                    response.RatingSummary = new GameRatingSummary
-                    {
-                        AverageRating = projection.AverageRating,
-                        RatingCount = projection.RatingCount,
-                    };
-                }
+        GameResponse Map(GameRatingProjection item) => ApplyReadFields(item.Entity.ToResponse(includeDeletionTime), item);
 
-                return response;
-            },
-            ct);
+        var result = (ratingSort, selectionSort) switch
+        {
+            (true, _) => await QueryByRatingAsync(query, request, ct),
+            (_, true) => await query.ToPagedResponseAsync(
+                request,
+                source => OrderBySelectionCount(source, favoriteCountSort, request.SortDirection),
+                CatalogProjection(),
+                Map,
+                ct),
+            _ => await query.ToPagedResponseAsync(request, SortMap, CatalogProjection(), Map, ct),
+        };
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Retrieved {Count} of {Total} games", result.Items.Count, result.TotalCount);
         return result;
@@ -93,7 +89,7 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
         var projection = await context.Games.AsNoTracking()
             .Include(g => g.Links).Include(g => g.Tags).AsSplitQuery()
             .Where(g => g.Id == id)
-            .Select(RatingProjection())
+            .Select(CatalogProjection())
             .SingleOrDefaultAsync(ct);
         if (projection is null)
         {
@@ -109,13 +105,19 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
             .Select(file => StoredFileMapper.ToAttachmentResponse(file.Id, file.FileName, file.Size,
                 staff ? file.UploaderId : null))
             .ToListAsync(ct);
-        var response = projection.Entity.ToDetailResponse(attachments);
-        response.RatingSummary = new GameRatingSummary
-        {
-            AverageRating = projection.AverageRating,
-            RatingCount = projection.RatingCount,
-        };
-        return response;
+        return ApplyReadFields(projection.Entity.ToDetailResponse(attachments), projection);
+    }
+
+    private IOrderedQueryable<Game> OrderBySelectionCount(
+        IQueryable<Game> query,
+        bool favoriteCount,
+        SortDirection direction)
+    {
+        Expression<Func<Game, long>> key = favoriteCount
+            ? game => context.UserFavoriteGames.LongCount(selection => selection.GameId == game.Id)
+            : game => context.UserWishlistGames.LongCount(selection => selection.GameId == game.Id);
+        var ordered = direction == SortDirection.Desc ? query.OrderByDescending(key) : query.OrderBy(key);
+        return ordered.ThenBy(game => game.Id);
     }
 
     private async Task<PagedResponse<GameResponse>> QueryByRatingAsync(
@@ -128,7 +130,7 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
         if (offset > int.MaxValue)
             throw new BusinessValidationException(StringConstants.PageTooLarge);
 
-        var projected = query.Select(RatingProjection());
+        var projected = query.Select(CatalogProjection());
         var descending = request.SortDirection == SortDirection.Desc;
         IOrderedQueryable<GameRatingProjection> ordered;
         if (request.SortBy?.Equals(nameof(GameRatingSummary.RatingCount), StringComparison.OrdinalIgnoreCase) == true)
@@ -152,16 +154,7 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
             .ToListAsync(ct);
         return new PagedResponse<GameResponse>
         {
-            Items = items.Select(projection =>
-            {
-                var response = projection.Entity.ToResponse();
-                response.RatingSummary = new GameRatingSummary
-                {
-                    AverageRating = projection.AverageRating,
-                    RatingCount = projection.RatingCount,
-                };
-                return response;
-            }).ToList(),
+            Items = items.Select(item => ApplyReadFields(item.Entity.ToResponse(), item)).ToList(),
             Page = request.Page,
             PageSize = request.PageSize,
             TotalCount = totalCount,
@@ -172,9 +165,27 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
         sortBy?.Equals(nameof(GameRatingSummary.RatingCount), StringComparison.OrdinalIgnoreCase) == true
         || sortBy?.Equals(nameof(GameRatingSummary.AverageRating), StringComparison.OrdinalIgnoreCase) == true;
 
-    private Expression<Func<Game, GameRatingProjection>> RatingProjection() => g => new GameRatingProjection
+    private static T ApplyReadFields<T>(T response, GameRatingProjection item) where T : GameResponse
+    {
+        if (item.Entity.DeletedAt is null)
+        {
+            response.RatingSummary = new GameRatingSummary
+            {
+                AverageRating = item.AverageRating,
+                RatingCount = item.RatingCount,
+            };
+            response.FavoriteCount = item.FavoriteCount;
+            response.WishlistCount = item.WishlistCount;
+        }
+
+        return response;
+    }
+
+    private Expression<Func<Game, GameRatingProjection>> CatalogProjection() => g => new GameRatingProjection
     {
         Entity = g,
+        FavoriteCount = g.DeletedAt == null ? context.UserFavoriteGames.LongCount(item => item.GameId == g.Id) : 0,
+        WishlistCount = g.DeletedAt == null ? context.UserWishlistGames.LongCount(item => item.GameId == g.Id) : 0,
         RatingCount = g.DeletedAt == null ? context.Reviews.LongCount(r => r.GameId == g.Id) : 0,
         AverageRating = g.DeletedAt == null && context.Reviews.Any(r => r.GameId == g.Id)
             ? (decimal?)Math.Round(context.Reviews
@@ -490,4 +501,6 @@ internal sealed class GameRatingProjection
     public Game Entity { get; init; } = default!;
     public decimal? AverageRating { get; init; }
     public long RatingCount { get; init; }
+    public long FavoriteCount { get; init; }
+    public long WishlistCount { get; init; }
 }

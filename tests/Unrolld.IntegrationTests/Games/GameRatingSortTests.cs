@@ -48,7 +48,11 @@ public sealed class GameRatingSortTests : IntegrationTestBase
     [InlineData("Deleted", "RatingCount")]
     [InlineData("All", "AverageRating")]
     [InlineData("Deleted", "AverageRating")]
-    public async Task Query_OnRatingSortInRecoveryState_RejectsTheSortWithoutGrantingAccess(string state, string field)
+    [InlineData("All", "FavoriteCount")]
+    [InlineData("Deleted", "FavoriteCount")]
+    [InlineData("All", "WishlistCount")]
+    [InlineData("Deleted", "WishlistCount")]
+    public async Task Query_OnAggregateSortInRecoveryState_RejectsTheSortWithoutGrantingAccess(string state, string field)
     {
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");

@@ -1097,6 +1097,25 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("UserProfileLinks");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.UserWishlistGame", b =>
+                {
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("GameId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId", "GameId")
+                        .HasName("PK_UserWishlistGames");
+
+                    b.HasIndex("GameId");
+
+                    b.ToTable("UserWishlistGames");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<long>", b =>
                 {
                     b.HasOne("Unrolld.Data.Entities.User", null)
@@ -1531,6 +1550,23 @@ namespace Unrolld.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.UserWishlistGame", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.Game", "Game")
+                        .WithMany()
+                        .HasForeignKey("GameId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Unrolld.Data.Entities.User", null)
+                        .WithMany("WishlistGames")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Game");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.Campaign", b =>
                 {
                     b.Navigation("Completions");
@@ -1573,6 +1609,8 @@ namespace Unrolld.Data.Migrations
                     b.Navigation("RefreshTokens");
 
                     b.Navigation("UserRoles");
+
+                    b.Navigation("WishlistGames");
                 });
 #pragma warning restore 612, 618
         }

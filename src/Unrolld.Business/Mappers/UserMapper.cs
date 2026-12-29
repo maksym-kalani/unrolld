@@ -21,6 +21,7 @@ public static class UserMapper
         ProfilePictureId = entity.ProfilePictureId,
         Links = entity.ProfileLinks.OrderBy(link => link.Position).Select(link => link.ToResponse()).ToList(),
         Favorites = entity.FavoriteGames.Select(favorite => favorite.ToResponse()).ToList(),
+        Wishlist = entity.WishlistGames.Select(selection => selection.ToResponse()).ToList(),
         IsFollowing = isFollowing,
     };
 
@@ -38,6 +39,13 @@ public static class UserMapper
     };
 
     public static UserFavoriteGameResponse ToResponse(this UserFavoriteGame entity) => new()
+    {
+        GameId = entity.GameId,
+        Name = entity.Game.Name,
+        LogoId = entity.Game.LogoId,
+    };
+
+    public static UserWishlistGameResponse ToResponse(this UserWishlistGame entity) => new()
     {
         GameId = entity.GameId,
         Name = entity.Game.Name,

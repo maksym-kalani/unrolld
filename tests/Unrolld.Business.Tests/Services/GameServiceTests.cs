@@ -144,7 +144,7 @@ public sealed class GameServiceTests
         // Arrange
         authContext.IsAuthorizedAsync(AppPolicies.RequireModerator).Returns(true);
         logger.IsEnabled(LogLevel.Debug).Returns(true);
-        var active = new GameRatingProjection { Entity = new Game { Id = 125L, Name = "Active" }, RatingCount = 2, AverageRating = 3.5m };
+        var active = new GameRatingProjection { Entity = new Game { Id = 125L, Name = "Active" }, RatingCount = 2, AverageRating = 3.5m, FavoriteCount = 3L, WishlistCount = 1L };
         var deleted = new GameRatingProjection { Entity = new Game { Id = 126L, Name = "Deleted", DeletedAt = DateTime.UnixEpoch } };
         GameRatingProjection[] selected = state switch { GameState.Active => [active], GameState.Deleted => [deleted], _ => [active, deleted] };
         var games = new MockQuery<Game>();
@@ -166,10 +166,13 @@ public sealed class GameServiceTests
             {
                 Assert.NotNull(item.RatingSummary);
                 Assert.Equal((3.5m, 2L), (item.RatingSummary.AverageRating, item.RatingSummary.RatingCount));
+                Assert.Equal(((long?)3L, (long?)1L), (item.FavoriteCount, item.WishlistCount));
             }
             else
             {
                 Assert.Null(item.RatingSummary);
+                Assert.Null(item.FavoriteCount);
+                Assert.Null(item.WishlistCount);
                 Assert.Equal(DateTime.UnixEpoch, Assert.IsType<GameRecoveryResponse>(item).DeletedAt);
             }
         }

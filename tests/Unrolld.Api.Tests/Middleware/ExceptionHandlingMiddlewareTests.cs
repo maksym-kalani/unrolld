@@ -29,6 +29,7 @@ public sealed class ExceptionHandlingMiddlewareTests
         { UniqueViolation("IX_Reviews_GameId_AuthorId"), 409, StringConstants.EditExistingReview, LogLevel.Error, "Unhandled exception" },
         { UniqueViolation("IX_GameTags_GameId_Value"), 409, StringConstants.GameTagAlreadyAssigned, LogLevel.Error, "Unhandled exception" },
         { UniqueViolation("PK_UserFavoriteGames"), 409, StringConstants.FavoriteGameAlreadyAdded, LogLevel.Error, "Unhandled exception" },
+        { UniqueViolation("PK_UserWishlistGames"), 409, StringConstants.WishlistGameAlreadyAdded, LogLevel.Error, "Unhandled exception" },
         { UniqueViolation("PK_UserFollows"), 409, StringConstants.UserAlreadyFollowed, LogLevel.Error, "Unhandled exception" },
         { UniqueViolation("UnrelatedIndex"), 500, StringConstants.InternalError, LogLevel.Error, "Unhandled exception" },
         { new DbUpdateException("private-canary", new PostgresException("private-canary", "ERROR", "ERROR",

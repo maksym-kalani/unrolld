@@ -19,12 +19,12 @@ public sealed class UserFavoritesTests : IntegrationTestBase
     protected override void ConfigureEnvironment() => Environment.Interceptors.Add(_save);
 
     [Fact]
-    public async Task GetProfile_OnVisibleFavorites_ReturnsCompleteOrderedListToOwnerAndReader()
+    public async Task GetProfile_OnVisibleSelections_ReturnsCompleteOrderedListsToOwnerAndReader()
     {
         var owner = await Environment.CreateActorAsync("User", "Moderator");
         using var ownerClient = Environment.CreateBearerClient(await Environment.LoginAsync(owner));
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
-        var games = Enumerable.Range(1, 21).Select(index => new Game
+        var games = Enumerable.Range(1, 22).Select(index => new Game
         {
             Name = "Original",
             CreatedAt = DateTime.UnixEpoch,
@@ -34,6 +34,12 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         {
             db.Games.AddRange(games);
             db.UserFavoriteGames.AddRange(games.Select(game => new UserFavoriteGame
+            {
+                UserId = owner.Id,
+                Game = game,
+                AddedAt = game == games[^1] ? DateTime.UnixEpoch.AddDays(1) : DateTime.UnixEpoch,
+            }));
+            db.UserWishlistGames.AddRange(games.Skip(1).Select(game => new UserWishlistGame
             {
                 UserId = owner.Id,
                 Game = game,
@@ -69,25 +75,32 @@ public sealed class UserFavoritesTests : IntegrationTestBase
         using var readerJson = JsonDocument.Parse(await readerResponse.Content.ReadAsStringAsync());
         var favorites = readerJson.RootElement.GetProperty("favorites");
         Assert.True(JsonElement.DeepEquals(ownJson.RootElement.GetProperty("favorites"), favorites));
-        Assert.Equal(games.Take(20).Prepend(games[^1]).Select(game => game.Id),
+        Assert.Equal(games[..^1].Prepend(games[^1]).Select(game => game.Id),
             favorites.EnumerateArray().Select(favorite => favorite.GetProperty("gameId").GetInt64()));
         Assert.Equal(["gameId", "logoId", "name"], favorites[0].EnumerateObject()
             .Select(property => property.Name).Order(StringComparer.Ordinal));
         Assert.Equal("Renamed", favorites[0].GetProperty("name").GetString());
         Assert.Equal(logo, favorites[0].GetProperty("logoId").GetInt64());
         Assert.Equal(JsonValueKind.Null, favorites[1].GetProperty("logoId").ValueKind);
+        var wishlist = readerJson.RootElement.GetProperty("wishlist");
+        Assert.True(JsonElement.DeepEquals(ownJson.RootElement.GetProperty("wishlist"), wishlist));
+        Assert.Equal(games[1..^1].Prepend(games[^1]).Select(game => game.Id),
+            wishlist.EnumerateArray().Select(selection => selection.GetProperty("gameId").GetInt64()));
+        Assert.True(JsonElement.DeepEquals(favorites[0], wishlist[0]));
         Assert.Single(readerJson.RootElement.GetProperty("links").EnumerateArray());
         Assert.Equal(2, readerJson.RootElement.GetProperty("roles").GetArrayLength());
         using var ordinary = JsonDocument.Parse(await reader.GetStringAsync("/api/users"));
         using var staff = JsonDocument.Parse(await ownerClient.GetStringAsync($"/api/users/staff?id={owner.Id}"));
         Assert.All(ordinary.RootElement.GetProperty("items").EnumerateArray(), item => Assert.False(item.TryGetProperty("favorites", out _)));
         Assert.False(Assert.Single(staff.RootElement.GetProperty("items").EnumerateArray()).TryGetProperty("favorites", out _));
+        Assert.All(ordinary.RootElement.GetProperty("items").EnumerateArray(), item => Assert.False(item.TryGetProperty("wishlist", out _)));
+        Assert.False(Assert.Single(staff.RootElement.GetProperty("items").EnumerateArray()).TryGetProperty("wishlist", out _));
     }
 
     [Theory]
     [InlineData(null, HttpStatusCode.Unauthorized)]
     [InlineData("", HttpStatusCode.Forbidden)]
-    public async Task Favorites_OnUnpermittedCaller_DoesNotExposeOrChangeFavorites(string? role, HttpStatusCode status)
+    public async Task Selections_OnUnpermittedCaller_DoesNotExposeOrChangeSelections(string? role, HttpStatusCode status)
     {
         var owner = await Environment.CreateActorAsync("User");
         var game = await AddGameAsync();
@@ -95,11 +108,16 @@ public sealed class UserFavoritesTests : IntegrationTestBase
 
         using var profile = await client.GetAsync($"/api/users/{owner.Id}");
         using var write = await AddAsync(client, game);
+        using var wishlist = await client.PostAsJsonAsync("/api/users/me/wishlist", new AddUserWishlistGameRequest { GameId = game });
+        using var removeWishlist = await client.DeleteAsync($"/api/users/me/wishlist/{game}");
 
         await HttpAssert.ProblemAsync(profile, status);
         await HttpAssert.ProblemAsync(write, status);
+        await HttpAssert.ProblemAsync(wishlist, status);
+        await HttpAssert.ProblemAsync(removeWishlist, status);
         await using var db = Environment.CreateDbContext();
         Assert.False(await db.UserFavoriteGames.AnyAsync());
+        Assert.False(await db.UserWishlistGames.AnyAsync());
     }
 
     [Fact]
