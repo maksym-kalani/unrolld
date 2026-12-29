@@ -9,5 +9,6 @@ public sealed class UserProfileResponse
     public long? ProfilePictureId { get; set; }
     public IReadOnlyList<UserProfileLinkResponse> Links { get; set; } = [];
     public IReadOnlyList<UserFavoriteGameResponse> Favorites { get; set; } = [];
+    public IReadOnlyList<UserWishlistGameResponse> Wishlist { get; set; } = [];
     public bool IsFollowing { get; set; }
 }

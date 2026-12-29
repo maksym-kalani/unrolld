@@ -47,6 +47,16 @@ public interface IUsersService
     /// <param name="ct">The cancellation token for database operations.</param>
     Task RemoveFavoriteGameAsync(long gameId, CancellationToken ct = default);
 
+    /// <summary>Adds one active game to the authenticated account's wishlist.</summary>
+    /// <param name="request">The game to add.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    Task AddWishlistGameAsync(AddUserWishlistGameRequest request, CancellationToken ct = default);
+
+    /// <summary>Removes one active game from the authenticated account's wishlist.</summary>
+    /// <param name="gameId">The game to remove.</param>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    Task RemoveWishlistGameAsync(long gameId, CancellationToken ct = default);
+
     /// <summary>Creates a directed follow and notifies the followed account.</summary>
     /// <param name="request">The account to follow.</param>
     /// <param name="ct">The cancellation token for database operations.</param>

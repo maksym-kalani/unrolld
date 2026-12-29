@@ -66,6 +66,8 @@ public static class StringConstants
     // Profile favorites
     public const string FavoriteGameAlreadyAdded = "The game is already a favorite.";
     public const string FavoriteGameNotFound = "Favorite game not found.";
+    public const string WishlistGameAlreadyAdded = "The game is already on the wishlist.";
+    public const string WishlistGameNotFound = "Wishlist game not found.";
 
     // User follows
     public const string CannotFollowSelf = "You cannot follow yourself.";

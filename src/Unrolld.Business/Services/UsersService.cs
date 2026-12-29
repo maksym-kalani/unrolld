@@ -173,6 +173,13 @@ public class UsersService(
                             GameId = favorite.GameId,
                             Game = new Game { Name = favorite.Game.Name, LogoId = favorite.Game.LogoId },
                         }).ToList(),
+                    WishlistGames = user.WishlistGames
+                        .OrderByDescending(selection => selection.AddedAt).ThenBy(selection => selection.GameId)
+                        .Select(selection => new UserWishlistGame
+                        {
+                            GameId = selection.GameId,
+                            Game = new Game { Name = selection.Game.Name, LogoId = selection.Game.LogoId },
+                        }).ToList(),
                 },
                 IsFollowing = dbContext.UserFollows.Any(follow => follow.FollowerId == viewerId
                     && follow.FollowedId == user.Id),
@@ -263,14 +270,25 @@ public class UsersService(
     public Task AddFavoriteGameAsync(AddUserFavoriteGameRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
-        return ChangeFavoriteGameAsync(request.GameId!.Value, add: true, ct);
+        return ChangeGameSelectionAsync(request.GameId!.Value, add: true, wishlist: false, ct);
     }
 
     /// <inheritdoc />
     public Task RemoveFavoriteGameAsync(long gameId, CancellationToken ct = default) =>
-        ChangeFavoriteGameAsync(gameId, add: false, ct);
+        ChangeGameSelectionAsync(gameId, add: false, wishlist: false, ct);
 
-    private async Task ChangeFavoriteGameAsync(long gameId, bool add, CancellationToken ct)
+    /// <inheritdoc />
+    public Task AddWishlistGameAsync(AddUserWishlistGameRequest request, CancellationToken ct = default)
+    {
+        RequestValidationHelper.Validate(request);
+        return ChangeGameSelectionAsync(request.GameId!.Value, add: true, wishlist: true, ct);
+    }
+
+    /// <inheritdoc />
+    public Task RemoveWishlistGameAsync(long gameId, CancellationToken ct = default) =>
+        ChangeGameSelectionAsync(gameId, add: false, wishlist: true, ct);
+
+    private async Task ChangeGameSelectionAsync(long gameId, bool add, bool wishlist, CancellationToken ct)
     {
         if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireUser))
             throw new AuthorizationException(StringConstants.InsufficientPermissions);
@@ -295,7 +313,23 @@ public class UsersService(
             }
 
             await GameTrackingHelper.TrackForWriteAsync(dbContext, gameId, ct);
-            if (add)
+            if (wishlist && add)
+            {
+                dbContext.UserWishlistGames.Add(new UserWishlistGame
+                {
+                    UserId = userId,
+                    GameId = gameId,
+                    AddedAt = DateTime.UtcNow,
+                });
+            }
+            else if (wishlist)
+            {
+                var selection = await dbContext.UserWishlistGames.SingleOrDefaultAsync(
+                    selection => selection.UserId == userId && selection.GameId == gameId, ct)
+                    ?? throw new NotFoundException(StringConstants.WishlistGameNotFound);
+                dbContext.UserWishlistGames.Remove(selection);
+            }
+            else if (add)
             {
                 dbContext.UserFavoriteGames.Add(new UserFavoriteGame
                 {
@@ -521,6 +555,8 @@ public class UsersService(
             .ExecuteDeleteAsync(ct);
         await dbContext.UserFavoriteGames.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(favorite => favorite.UserId == user.Id).ExecuteDeleteAsync(ct);
+        await dbContext.UserWishlistGames.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(selection => selection.UserId == user.Id).ExecuteDeleteAsync(ct);
         await RefreshTokenOps.RevokeAllActiveAsync(dbContext, user.Id, ct);
         var picture = await RetireProfilePictureAsync(user, ct);
         await dbContext.SaveChangesAsync(ct);

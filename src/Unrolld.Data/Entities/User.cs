@@ -11,5 +11,6 @@ public class User : IdentityUser<long>
     public ICollection<RefreshToken> RefreshTokens { get; set; } = [];
     public ICollection<UserProfileLink> ProfileLinks { get; set; } = [];
     public ICollection<UserFavoriteGame> FavoriteGames { get; set; } = [];
+    public ICollection<UserWishlistGame> WishlistGames { get; set; } = [];
     public ICollection<AppUserRole> UserRoles { get; set; } = [];
 }
