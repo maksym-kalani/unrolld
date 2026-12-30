@@ -4,7 +4,7 @@
 - Status: Approved
 - Approval source: The user approved Draft Git blob `3f3b94daf0a25767692ec894db59448ba6b5ea7b`. The user later directed catalog-style replacement without public link IDs, submitted order, and standard `[Url]` validation, and authorized implementation.
 - PRD: [User profiles](../prd/0014-user-profiles.md).
-- PRD source revision: Git blob `7bd7df4b800885aa6ef7b11d1e85f3efb9f2ebb7`.
+- PRD source revision: Git blob `84b332d803c52464ebfdb7660a8da321c2e2e1fb`.
 - Codebase inspected at: `ec1ac02d90f082afabe9d25ea9c7a1ddce63dac2`.
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [account access](0002-account-access.md#account-concurrency-and-atomic-writes); [user discovery](0006-user-discovery.md); [user deletion](0007-user-deletion.md); [API infrastructure](0010-api-infrastructure.md); [file uploads](0018-file-uploads.md); [game system links](0019-game-system-links.md).
 

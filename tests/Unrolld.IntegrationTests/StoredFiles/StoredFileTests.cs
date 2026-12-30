@@ -226,8 +226,8 @@ public sealed class StoredFileTests : IntegrationTestBase
         using var staffDirectory = await staff.GetAsync($"/api/users/staff?id={actor.Id}");
         Assert.Equal(HttpStatusCode.OK, staffDirectory.StatusCode);
         using var staffJson = JsonDocument.Parse(await staffDirectory.Content.ReadAsStringAsync());
-        Assert.False(Assert.Single(staffJson.RootElement.GetProperty("items").EnumerateArray())
-            .TryGetProperty("profilePictureId", out _));
+        var staffItem = Assert.Single(staffJson.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal(current, DownloadPath(staffItem.GetProperty("profilePictureId").GetInt64()));
         Assert.Single(Directory.GetFiles(FileRoot));
     }
 
@@ -494,6 +494,10 @@ public sealed class StoredFileTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.NoContent, ban.StatusCode);
         using var hidden = await staff.GetAsync(path);
         await HttpAssert.ProblemAsync(hidden, HttpStatusCode.NotFound);
+        using var directory = await staff.GetFromJsonAsync<JsonDocument>($"/api/users/staff?id={actor.Id}");
+        Assert.NotNull(directory);
+        var staffItem = Assert.Single(directory.RootElement.GetProperty("items").EnumerateArray());
+        Assert.False(staffItem.TryGetProperty("profilePictureId", out _));
         using var reader = await Environment.CreateAuthenticatedClientAsync("User");
         using var ordinaryHidden = await reader.GetAsync(path);
         await HttpAssert.ProblemAsync(ordinaryHidden, HttpStatusCode.NotFound);

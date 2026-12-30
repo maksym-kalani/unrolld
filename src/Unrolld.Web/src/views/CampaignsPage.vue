@@ -12,17 +12,21 @@ import { encodeId, label, useLoad, useQuery } from '../state.ts'
 
 const query = useQuery()
 const name = ref('')
+const appliedStatus = computed(() => query.read('status') || 'Ongoing')
 const status = ref('')
-watch(() => query.route.fullPath, () => { name.value = query.read('name'); status.value = query.read('status') }, { immediate: true })
-const { value, loading, error, reload } = useLoad(signal => client.request<Page<Campaign>>(query.list('/api/campaigns', { ...query.filters(['name', 'status', 'gameId']), memberUserId: viewer.value!.id, sortBy: 'CreatedAt', sortDirection: 'Desc' }), { signal }), () => query.route.fullPath)
-const emptyText = computed(() => query.read('name') || query.read('status') || query.read('gameId') ? t('noCampaignsMatchTheseFilters') : t('noCampaignsYet'))
+watch(() => query.route.fullPath, () => { name.value = query.read('name'); status.value = appliedStatus.value }, { immediate: true })
+const { value, loading, error, reload } = useLoad(signal => client.request<Page<Campaign>>(query.list('/api/campaigns', {
+  ...query.filters(['name', 'gameId']), status: appliedStatus.value === 'All' ? undefined : appliedStatus.value,
+  memberUserId: viewer.value!.id, sortBy: 'CreatedAt', sortDirection: 'Desc',
+}), { signal }), () => query.route.fullPath)
+const emptyText = computed(() => query.read('name') || appliedStatus.value !== 'All' || query.read('gameId') ? t('noCampaignsMatchTheseFilters') : t('noCampaignsYet'))
 </script>
 
 <template>
   <header class="page-heading heading-row"><h1>{{ t('myCampaigns') }}</h1><RouterLink class="button primary heading-action" to="/catalog">{{ t('startAGame') }}</RouterLink></header>
-  <form class="filter-bar" :aria-label="t('campaignFilters')" @submit.prevent="query.set({ name: name || undefined, status: status || undefined, gameId: query.read('gameId') || undefined })">
+  <form class="filter-bar" :aria-label="t('campaignFilters')" @submit.prevent="query.set({ name: name || undefined, status, gameId: query.read('gameId') || undefined })">
     <label>{{ t('name') }} <input v-model="name" type="search" maxlength="200"></label>
-    <label>{{ t('status') }} <select v-model="status"><option value="">{{ t('all') }}</option><option v-for="item in ['Ongoing','Paused','Ended']" :key="item" :value="item">{{ label(item) }}</option></select></label>
+    <label>{{ t('status') }} <select v-model="status"><option value="All">{{ t('all') }}</option><option v-for="item in ['Ongoing','Paused','Ended']" :key="item" :value="item">{{ label(item) }}</option></select></label>
     <button type="submit" class="primary">{{ t('apply') }}</button>
   </form>
   <LoadState :loading="loading" :error="error" :empty="!value?.items.length" :empty-text="emptyText" @retry="reload()">

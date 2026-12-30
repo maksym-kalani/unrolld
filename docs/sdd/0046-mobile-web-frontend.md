@@ -5,7 +5,7 @@
 - Previous approval: The user approved Git blob `3858ec181474749611a36ed3e797fd765c31f4b5` for WEB-51.
 - Previous approval: The user approved Git blob `7f1c29f16729bf1faa61d6909a70254535178be2` for WEB-20, WEB-38 and WEB-44–50.
 - PRD: [Mobile web frontend](../prd/0035-mobile-web-frontend.md).
-- PRD source revision: `cbb163da3486d04a990afa63be9b9a9033033419` (Git blob).
+- PRD source revision: `bf49d9b8f255d2b6ee47643654f930311f8bad55` (Git blob).
 - Codebase inspected at: `493947952260bc355dc915367a345fbafe9b11ff`.
 - Related SDDs: [Account access](0002-account-access.md), [API infrastructure](0010-api-infrastructure.md), [HTTP response caching](0023-http-response-caching.md), [Deployment](0026-nixos-deployment.md), and [Numeric identifiers](0038-numeric-entity-identifiers.md).
 
@@ -78,7 +78,10 @@ Use `CommandDialog` for the format choice, file preview, and a radio group of fi
 
 ## Shared lists and brand assets
 
-Use common card styles for lists. Use one review component for profiles and games. Read the game and visible author from the review page. Use the directory avatar pattern in the staff list. Keep the profile header and navigation on `/account`. Always set `memberUserId` on My campaigns. If `pictureId` is present, use `ProtectedImage` for a thumbnail in the campaign link.
+Use common card styles for lists. Use one review component for profiles and games. Read the game and visible author from the review page. Use the directory avatar pattern in the staff list. Keep the profile header and navigation on `/account`. If `pictureId` is present, use `ProtectedImage` for a thumbnail in the campaign link.
+
+Always set `memberUserId` on My campaigns. Default the route status to `Ongoing` in `CampaignsPage`.
+As for sessions, keep `All` in the route but omit the API status for this selection. Keep the API default unchanged.
 
 Use one catalog link for the cover, name and action. Show pressed states on heart and bookmark buttons with accessible names. Give each link editor row its own labels and controls. Validate both optional images before creation. After creation, upload each selected file through its existing route. Open the saved game for retries if an upload fails.
 
@@ -165,7 +168,7 @@ The API build uses the same Vite output for `dotnet run` and `dotnet publish`. I
 | WEB-16–17 | Detail pages and actions | Check all four authentication forms, keyboard focus, language and each role at both widths. |
 | WEB-18–21, WEB-26–27 | Web review API additions | Test both formats, picture lifecycle, denial and retry. Check paging across today, cancellation, active characters and session actions. |
 | WEB-22–25 | Detail pages and actions; Web review API additions | Check direct writes, star selection, tag validation and atomic creation. Check feed logos, cover proportions and card links. |
-| WEB-28–30 | Shared lists and brand assets | Check cards at phone and desktop widths, participation filtering, catalog targets and icon states. |
+| WEB-28–30 | Shared lists and brand assets | Check cards at phone and desktop widths, participation filtering, catalog targets and icon states. Check the default status and explicit filters after paging and return. |
 | WEB-31–33 | Shared lists and brand assets | Check independent previews, failed uploads, link editing, account navigation and visible and unavailable authors. |
 | WEB-34 | Shared lists and brand assets | Check disconnected reload, language and retry. Inspect HTML encoding, inline image and plain-text fallback. |
 | WEB-35–36, WEB-43 | Invitations, actions and portraits | Test typing, late search results, keyboard selection, duplicate clicks, errors and both choices in localized confirmations. |

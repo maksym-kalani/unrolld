@@ -70,14 +70,14 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 22. Both lists match the positive numeric account ID exactly, including in the staff deleted-only view. All other filters and access rules still apply.
 23. The filter does not change response fields or pagination. If no visible account matches all filters, the product returns HTTP 200 with an empty page.
 24. If the caller omits the account ID, the list does not filter by ID. An empty or whitespace-only ID returns HTTP 400.
-25. The staff list does not return profile picture IDs. A profile picture ID does not change search, order, or access rules.
+25. The staff list returns a picture ID only for accounts with a picture visible in ordinary discovery. A profile picture ID does not change search, order, or access rules.
 
 ## Acceptance criteria
 
 | ID | Given / when | Expected observable result |
 |---|---|---|
 | US-0005-AC-01 | A caller requests ordinary or staff discovery. | Recognized authenticated roles can use ordinary discovery. Only Moderator and Admin can use staff discovery. Other callers cannot access either contract. |
-| US-0005-AC-02 | A caller receives account results. | Ordinary results include only ID, username, and the optional profile picture ID. The staff fields stay unchanged and do not include a picture ID. |
+| US-0005-AC-02 | A caller receives account results. | Ordinary results include only ID, username, and the optional profile picture ID. Staff items omit the picture ID for missing pictures, current bans and deleted accounts. |
 | US-0005-AC-03 | A caller searches by part of a username or email. | Ordinary search matches usernames only. Staff search also matches email. Matching ignores case; blank search does not filter. Other spaces remain significant. |
 | US-0005-AC-04 | Staff supply a role filter with other filters. | Each result has that exact role and meets all other filters. A blank staff role filter has no effect. |
 | US-0005-AC-05 | A caller lists accounts, or staff filter by ban status. | A current moderation ban excludes the account from ordinary items and totals, but not from the default staff list. Staff can select banned or non-banned accounts. Each response uses one evaluation time for ban checks and any displayed status. Expired and lifted bans and failed-password lockout do not count. |
@@ -105,7 +105,7 @@ Here, recognized roles are User, Moderator, and Admin. Staff means Moderator or 
 | Limit deleted staff entries to retained account data and current statuses. | The user confirmed the original ID, stored replacement username, creation time, deletion status, and current moderation ban status. |
 | Show currently banned accounts only in staff discovery. | The user confirmed that a current moderation ban hides the account from ordinary discovery but not from staff discovery. |
 | Show role names on the ordinary list without role controls. | The user confirmed role display only. Role filtering and sorting remain protected. |
-| Show the profile picture ID only in ordinary discovery. | The user selected this placement in the [file uploads PRD](0011-file-uploads.md). |
+| Use ordinary picture visibility in both lists. | [WEB-32](0035-mobile-web-frontend.md) requires staff avatars without additional file access. |
 
 ## Open questions
 

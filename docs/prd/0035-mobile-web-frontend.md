@@ -61,7 +61,7 @@ Do not show a raw request error or status code. Keep form validation separate.
 | WEB-26 | A user selects a campaign or oneshot image | Allow one JPEG, PNG, or WebP up to 10 MiB. Check the selection before creation. If upload fails, keep the campaign and permit another upload. |
 | WEB-27 | A user opens a saved campaign | Readers can see its image. Only the active creator or current master can add, replace, or remove it before the campaign ends. |
 | WEB-28 | A user opens a list | Cards share surfaces, spacing, headings and action placement. Align the language and account rows. Use the supplied Unrolld identity in the app, launcher, offline page and recovery email. |
-| WEB-29 | A user opens My campaigns | Show only campaigns with current participation. Show the campaign picture next to the name if available. Do not show a participation switch. Keep direct campaign links available. |
+| WEB-29 | A user opens My campaigns | Show only campaigns with current participation. Select “Триває” by default. Keep explicit filters, including “Усі”, when paging or returning from a campaign. Show the campaign picture next to the name if available. Do not show a participation switch. Keep direct campaign links available. |
 | WEB-30 | A user selects a catalog game | Its cover, title and action open the same game. Heart and bookmark buttons show favorite and wishlist states. Omit the My reviews button. |
 | WEB-31 | Staff create a game | Allow optional logo and cover selection with separate previews. Keep link fields and controls together. Identify failed uploads and permit retry without another game. |
 | WEB-32 | A user opens profile tabs or administration | Keep the profile heading and tabs on Account. Show available avatars in the staff account list. |
