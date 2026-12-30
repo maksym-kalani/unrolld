@@ -37,7 +37,7 @@ public sealed class FeedService(AppDbContext context, IAuthContext authContext, 
                     TimeZoneInfo.ConvertTimeBySystemTimeZoneId(item.Row.RecordedAt!.Value, zoneId)))
                 .ThenBy(item => item.Row.RecordedAt == null).ThenByDescending(item => item.Row.RecordedAt)
                 .ThenBy(item => item.Row.Kind).ThenBy(item => item.Row.SourceId).ThenBy(item => item.Row.UserId),
-            item => item, item => item.Row.ToResponse(item.UserName!, item.ProfilePictureId), ct);
+            item => item, item => item.Row.ToResponse(item.UserName!, item.ProfilePictureId, instanceZone), ct);
     }
 
     private IQueryable<FeedEventRow> Reviews(IQueryable<long> followedIds) =>
@@ -50,6 +50,7 @@ public sealed class FeedService(AppDbContext context, IAuthContext authContext, 
             UserId = review.AuthorId,
             ResourceId = review.GameId,
             ResourceName = review.Game.Name,
+            GameLogoId = review.Game.LogoId,
             RecordedAt = review.CreatedAt,
             PlayedOn = null,
         };
@@ -67,6 +68,7 @@ public sealed class FeedService(AppDbContext context, IAuthContext authContext, 
             UserId = participant.UserId,
             ResourceId = campaign.Id,
             ResourceName = campaign.Name,
+            GameLogoId = context.Games.Where(game => game.Id == campaign.GameId).Select(game => game.LogoId).FirstOrDefault(),
             RecordedAt = period.StartedAt,
             PlayedOn = null,
         };
@@ -86,6 +88,7 @@ public sealed class FeedService(AppDbContext context, IAuthContext authContext, 
             UserId = participant.UserId,
             ResourceId = campaign.Id,
             ResourceName = campaign.Name,
+            GameLogoId = context.Games.Where(game => game.Id == campaign.GameId).Select(game => game.LogoId).FirstOrDefault(),
             RecordedAt = completion.RecordedAt,
             PlayedOn = null,
         };
@@ -97,7 +100,7 @@ public sealed class FeedService(AppDbContext context, IAuthContext authContext, 
             on participant.CampaignId equals session.Session.CampaignId
         where session.Status == CampaignSessionStatus.Held && session.CoveredUserIds.Contains(participant.UserId)
         join game in context.Games on session.Session.Campaign.GameId equals game.Id
-        group session.Session.Date by new { participant.UserId, game.Id, game.Name } into sessions
+        group session.Session.Date by new { participant.UserId, game.Id, game.Name, game.LogoId } into sessions
         select new FeedEventRow
         {
             Kind = FeedEventKind.GameFirstPlayed,
@@ -105,6 +108,7 @@ public sealed class FeedService(AppDbContext context, IAuthContext authContext, 
             UserId = sessions.Key.UserId,
             ResourceId = sessions.Key.Id,
             ResourceName = sessions.Key.Name,
+            GameLogoId = sessions.Key.LogoId,
             RecordedAt = null,
             PlayedOn = sessions.Min(),
         };

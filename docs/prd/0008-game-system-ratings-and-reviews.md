@@ -49,7 +49,7 @@ This story can ship only after game system soft deletion replaces permanent dele
 6. The author, a Moderator, or an Admin can delete a review. Removal by a Moderator or Admin does not prevent the author from posting again.
 7. The list shows reviews for one visible game system, newest first by default. Readers can sort by original posting date or rating in ascending or descending order.
 8. The default list starts at page 1 and shows up to 20 reviews. Users can request page sizes from 1 through 100.
-9. Each review shows the rating, text, author ID, and original posting date. It does not show a username, email address, or edit date.
+9. Each review shows the rating, text, author ID, and original posting date. Lists also identify the game and show the name and available avatar of a visible author. Do not show email addresses or edit dates.
 10. If an author's account is deleted, the review stays visible on a visible game system. It still shows the original author ID without a username.
 11. If a game system is soft-deleted, the product keeps its reviews but does not let users read, post, edit, or delete them.
 12. If a game system is restored, its preserved reviews become visible again.
@@ -66,7 +66,7 @@ This story can ship only after game system soft deletion replaces permanent dele
 | US-0008-AC-06 | An author requests deletion of their review, or another user requests deletion of it. | The author, a Moderator, or an Admin can remove the review from the list. The product rejects deletion by another user without those roles. |
 | US-0008-AC-07 | A Moderator or Admin removes a review, and the author posts a valid review for the same visible system. | If the author can still post, the product accepts the new review. The removal does not block it. |
 | US-0008-AC-08 | A reader opens a review list or requests a different page. | Only reviews for that game system appear. The default is page 1 with up to 20 reviews, newest first. Valid page sizes range from 1 through 100. |
-| US-0008-AC-09 | A reader opens a list that contains a review from an author whose account is not deleted. | The review shows its rating, text, author ID, and original posting date. It does not show a username, email address, or edit date. |
+| US-0008-AC-09 | A reader opens a list that contains a review from an author whose account is not deleted. | The list identifies the game. Only visible authors have a username and optional avatar. Email addresses and edit dates stay private. |
 | US-0008-AC-10 | An author's account is deleted and another user reads the review list for a visible game system. | The review still shows its rating, text, original posting date, and original author ID. It shows neither the former nor the replacement username. |
 | US-0008-AC-11 | A game system with reviews is soft-deleted, and a user tries to read, post, edit, or delete a review for it. | No reviews are visible. The product does not create, change, or remove a review for that system. |
 | US-0008-AC-12 | A game system is restored after soft deletion. | The review list shows the preserved reviews with their ratings, text, and original posting dates. |
@@ -80,8 +80,8 @@ This story can ship only after game system soft deletion replaces permanent dele
 | Each user can post one review per system. A rating and text are required. | The user confirmed the 1–5 scale, the 2,000-character limit, the nonblank rule, and the rejection of a second post. |
 | Staff can remove another author's review but cannot edit it. | The user confirmed Moderator and Admin removal and allowed authors to post again after removal. |
 | Show the newest reviews first by default. | The user selected both directions for posting date and rating. Page limits follow [game system discovery](0004-game-system-discovery.md#business-rules). |
-| A review shows the author ID and original posting date with its rating and text. | The user chose the author ID instead of the username and excluded the edit date. |
-| Reviews keep the original author ID after account deletion. | The user confirmed the [deletion rules](0006-user-deletion.md#business-rules). Reviews show no username for any author. |
+| A review shows the author ID and original posting date with its rating and text. | The web review adds visible author names and avatars to list results. Keep the original ID and exclude edit dates. |
+| Reviews keep the original author ID after account deletion. | The user confirmed the [deletion rules](0006-user-deletion.md#business-rules). Reviews show no username for a deleted or banned author. |
 | Game system soft deletion must ship before reviews. | The user confirmed that soft deletion hides and preserves reviews, blocks all review actions, and lets reviews return if the system is restored. |
 | Looking up a user by ID is separate work. | The user excluded it from this story and scheduled it after game system soft deletion in the [user lookup task](https://todo.laufin.xyz/tasks/293). |
 

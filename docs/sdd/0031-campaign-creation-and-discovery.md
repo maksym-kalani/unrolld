@@ -1,13 +1,13 @@
 # Campaign creation and discovery — SDD 0031
 
 - Feature: `campaign-creation-and-discovery`
-- Status: Approved
+- Status: Approved. The user approved Git blob `634a63ba3dad47fc42deb484af58da875d39c3fd` for WEB-49.
 - Approved design: Draft Git blob `a75608f18f032237d27bd770f22dac374a24c953`, approved by the user.
 - Eligibility revision: The user directed that the account eligibility check remain separate from `UserTrackingHelper`.
 - Task: #5
 - PRD: [Campaign creation and discovery](../prd/0021-campaign-creation-and-discovery.md).
 - PRD source revision: Git blob `ea0c1af16cd464eb2f3d0f0312e5d59de91567cf`, which records approval of draft blob `b9d6d2787929800a78684c7c0c7b18f45cd97e9c`.
-- Codebase inspected at: `999950b32accfd2d7cdfadc0a13eae2799cbb59c`.
+- Codebase inspected at: `493947952260bc355dc915367a345fbafe9b11ff` with the current campaign changes.
 - Related SDDs: [Project standards](0001-project-standards.md), [user deletion](0007-user-deletion.md), [shared list queries](0009-shared-list-queries.md), [API infrastructure](0010-api-infrastructure.md), [soft delete](0015-shared-soft-delete.md), [profile favorites](0022-profile-favorite-games.md), [HTTP caching](0023-http-response-caching.md), and [instance time zone](0029-instance-time-zone.md).
 
 - Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
@@ -61,7 +61,11 @@ Use the profile favorites limit of three total attempts for an account-stamp con
 
 ### Directory and detail queries
 
-Use `AsNoTracking()` for both reads. The directory queries campaigns without loading games, accounts, or history collections. Apply the `Name` predicate with `PostgresLikePattern.ForLiteralSubstring` and PostgreSQL `ILike`, as in `GameService.QueryAsync`. Preserve nonblank spaces. Treat `%`, `_`, and the escape character as literal search text. Do not apply a name filter for blank input.
+Use `AsNoTracking()` for both reads. The directory queries campaigns without loading games, accounts, or history collections.
+For [WEB-49](0046-mobile-web-frontend.md#event-sentences-and-list-controls), project the visible game's nullable logo ID into `CampaignCurrentRow` by `GameId`.
+Return optional `gameLogoId` in directory items through `CampaignMapper`. Keep it separate from `pictureId`.
+Do not require a visible game to return the campaign. This read needs no schema change.
+ Apply the `Name` predicate with `PostgresLikePattern.ForLiteralSubstring` and PostgreSQL `ILike`, as in `GameService.QueryAsync`. Preserve nonblank spaces. Treat `%`, `_`, and the escape character as literal search text. Do not apply a name filter for blank input.
 
 Combine the exact `GameId` and `Status` predicates with an `Any` predicate for `MemberUserId` and an open period. Apply filters before `ToPagedResponseAsync` counts and pages the results. Use `SortMap` with `Name` and `CreatedAt`, default `Name Asc`, and `Id Asc` for ties. Use the shared defaults, limits, and validation. Count and page reads do not share a snapshot.
 
@@ -119,7 +123,7 @@ Follow [SDD 0013](0013-unit-test-policy.md) and [SDD 0014](0014-integration-test
 | US-0021-AC-06 | Directory and detail queries. | Combine the three filters before count and page selection. Verify that a closed period alone does not match the member filter. |
 | US-0021-AC-07 | Directory and detail queries; Contracts and access control. | Check summary fields and complete detail. Commit a cleanup between split statements and verify that the detail is entirely before or after the change. |
 | US-0021-AC-08 | Storage and invariants; Account deletion. | Use a fixed instant near UTC midnight and a configured zone with a different local date. Verify the saved start and end dates and UTC recording times. |
-| US-0021-AC-09 | Directory and detail queries. | Soft-delete and restore a linked game. Verify the same campaign and game IDs and the availability change. |
+| US-0021-AC-09, WEB-49 | Directory and detail queries. | Soft-delete and restore a linked game. Check campaign visibility, stable IDs, logo visibility and the independent campaign picture. |
 | US-0021-AC-10 | Account deletion. | Delete the only participant. Verify the same creator and participant IDs, the closed records, no master, and Ended status. |
 | US-0021-AC-11 | Account deletion. | Start with earlier completions. Verify one new completion for a campaign not already Ended and no new completion for an Ended campaign. Check the date, actor, and absence of new notifications. |
 | US-0021-AC-12 | Account deletion. | Inject a late save or campaign version conflict. Use a fresh context to check that earlier Identity and campaign writes did not commit. |

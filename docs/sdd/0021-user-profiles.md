@@ -4,7 +4,7 @@
 - Status: Approved
 - Approval source: The user approved Draft Git blob `3f3b94daf0a25767692ec894db59448ba6b5ea7b`. The user later directed catalog-style replacement without public link IDs, submitted order, and standard `[Url]` validation, and authorized implementation.
 - PRD: [User profiles](../prd/0014-user-profiles.md).
-- PRD source revision: Git blob `7bd7df4b800885aa6ef7b11d1e85f3efb9f2ebb7`.
+- PRD source revision: Git blob `84b332d803c52464ebfdb7660a8da321c2e2e1fb`.
 - Codebase inspected at: `ec1ac02d90f082afabe9d25ea9c7a1ddce63dac2`.
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [account access](0002-account-access.md#account-concurrency-and-atomic-writes); [user discovery](0006-user-discovery.md); [user deletion](0007-user-deletion.md); [API infrastructure](0010-api-infrastructure.md); [file uploads](0018-file-uploads.md); [game system links](0019-game-system-links.md).
 
@@ -70,7 +70,7 @@ Remove profile link rows in the existing account-deletion transaction after the 
 | `GET /api/users/{id}` | `RequireUser`. Return `200` with `id`, `userName`, `createdAt`, `roles`, `profilePictureId`, and `links`. Apply the shared [`no-store` policy](0023-http-response-caching.md#current-unrolld-route-policies). Return the same `404` for a missing, deleted, or currently banned account. |
 | `PUT /api/users/{id}/links` | `RequireUser` for the owner; `RequireAdmin` for a different account. Accept an object with `links`. Return `200` with the ordered saved links and `Cache-Control: no-store`. Return `404` for a permitted write to a missing or deleted account. A target ban does not prevent an Admin write. |
 | `GET /api/users` | Keep the existing action, authorization, and query behavior. Each item contains only `id`, `userName`, and `profilePictureId`. |
-| `GET /api/users/staff` | Keep `RequireModerator`, which permits Moderator and Admin. Add `links` for accounts that are not deleted, including currently banned accounts. Omit it for deleted accounts. |
+| `GET /api/users/staff` | Keep `RequireModerator`, which permits Moderator and Admin. Add `links` for accounts that are not deleted, including currently banned accounts. Omit it for deleted accounts. Include `profilePictureId` only when the directory permits access and the account has a picture. |
 | `DELETE /api/users/{id}` | Keep the administrative deletion contract. Add removal of profile link rows to that operation. |
 
 Each response link has only `label` and `url`. The profile returns `links: []` when empty and `profilePictureId: null` without an avatar. There is no separate link read route, per-link action, or staff profile route.

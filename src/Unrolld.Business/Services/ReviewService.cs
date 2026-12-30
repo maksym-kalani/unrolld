@@ -21,7 +21,7 @@ public class ReviewService(AppDbContext context, IAuthContext authContext) : IRe
             .Add(ReviewQueryRequest.Rating, review => review.Rating);
 
     /// <inheritdoc />
-    public async Task<PagedResponse<ReviewResponse>> QueryAsync(ReviewQueryRequest request,
+    public async Task<PagedResponse<ReviewListItemResponse>> QueryAsync(ReviewQueryRequest request,
         CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
@@ -30,7 +30,8 @@ public class ReviewService(AppDbContext context, IAuthContext authContext) : IRe
             query = query.Where(review => review.GameId == request.GameId.Value);
         if (request.AuthorId is not null)
             query = query.Where(review => review.AuthorId == request.AuthorId);
-        return await query.ToPagedResponseAsync(request, SortMap, review => review.ToResponse(), ct);
+        var authors = context.VisibleDirectoryUsers(DateTime.UtcNow);
+        return await query.ToPagedResponseAsync(request, SortMap, ReviewMapper.ListProjection(authors), item => item, ct);
     }
 
     /// <inheritdoc />

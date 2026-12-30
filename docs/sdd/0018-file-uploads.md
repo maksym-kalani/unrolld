@@ -9,7 +9,7 @@
 - Service revision: The user approved parent-owned transactions and callback-free byte staging through `IStoredFileService`.
 - Approved baseline: Draft Git blob `d22b6ec3d76047ddebcc2e01237546e81652aa46`, approved by the user before the redesign.
 - PRD: [File uploads](../prd/0011-file-uploads.md).
-- PRD source revision: Git blob `05164bdc23d1c8e12fb00672ad64acf62b786bc3`; approved file API draft blob `28e2e48755185a5bffc902e28543bc1cd7795609`.
+- PRD source revision: Git blob `3096047081ce418d6f92ce1f5e3d19117ec4c1de`; approved file API draft blob `28e2e48755185a5bffc902e28543bc1cd7795609`.
 - Codebase inspected at: `86f946dce58c48c3dc178699db2cd85854334f17` and the unreleased upload changes in the working tree.
 - Related SDDs: [Project standards](0001-project-standards.md), [Game system discovery](0005-game-system-discovery.md#file-fields), [User discovery](0006-user-discovery.md#query-separation), [User deletion](0007-user-deletion.md), [API infrastructure](0010-api-infrastructure.md), [Shared soft delete](0015-shared-soft-delete.md), and [Game system reviews](0016-game-system-ratings-and-reviews.md).
 
@@ -148,7 +148,7 @@ Return 404 for an unknown or retired ID, a missing owner, or a hidden parent. Do
 
 ### Discovery responses
 
-Ordinary user discovery returns `profilePictureId`. Staff discovery does not include that property.
+Ordinary user discovery returns `profilePictureId`. Staff discovery includes this property only for a picture visible in [ordinary discovery](0006-user-discovery.md#query-separation).
 Catalog list items and detail return `logoId` and `artworkId`. A missing picture ID is serialized as `null` in all three fields.
 Catalog detail also returns `attachments`, an array that is empty when there are no PDFs. Sort by `CreatedAt` descending, then `Id` ascending.
 Each PDF item contains `id`, `fileName`, `size` in bytes, and `extension`. Use the lowercase extension from the validated name, including the leading period.
@@ -236,7 +236,7 @@ Verify the final build on a live API. Results from the parent-scoped implementat
 | US-0011-AC-11 | [Discovery responses](#discovery-responses). | Use a disposable policy fixture. Check that staff see the current uploader, can remove the PDF, and can apply an existing permitted ban. |
 | US-0011-AC-12–13 | [Migration and rollout](#migration-and-rollout). | Review removal of the old field without backfill. Use shared startup coverage. Check that catalog edits leave current file IDs and bytes unchanged. |
 | US-0011-AC-14 | [Context and constraints](#context-and-constraints). | Deferred to the campaign and one-shot designs. |
-| US-0011-AC-15 | [Discovery responses](#discovery-responses). | Check ordinary discovery with and without a picture. Check that staff discovery omits the field. |
+| US-0011-AC-15 | [Discovery responses](#discovery-responses). | Check ordinary discovery with and without a picture. Check the same ID in staff discovery and its omission during a ban. |
 | US-0011-AC-16–17 | [Discovery responses](#discovery-responses). | Check picture IDs in list and detail. Check that only detail has PDF metadata and that only staff see the current uploader ID. |
 | US-0011-AC-18 | [Transfer and errors](#transfer-and-errors). | Check one-hour private caching and `Vary: Authorization` on picture and PDF downloads. Check `no-store` on file IDs, metadata, and failed downloads. |
 

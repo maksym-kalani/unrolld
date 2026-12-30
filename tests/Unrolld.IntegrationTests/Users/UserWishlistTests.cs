@@ -134,6 +134,44 @@ public sealed class UserWishlistTests : IntegrationTestBase
         Assert.False(await db.UserFavoriteGames.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AnyAsync());
     }
 
+    [Fact]
+    public async Task Catalog_OnProfileFilters_OrdersVisibleSelectionsBeforePaging()
+    {
+        var owner = await Environment.CreateActorAsync("User");
+        using var reader = await Environment.CreateAuthenticatedClientAsync("Moderator");
+        var first = await AddGameAsync();
+        var second = await AddGameAsync();
+        var third = await AddGameAsync();
+        await using var db = Environment.CreateDbContext();
+        db.UserFavoriteGames.AddRange(new[] { first, second, third }.Select(id => new UserFavoriteGame
+        {
+            UserId = owner.Id,
+            GameId = id,
+            AddedAt = DateTime.UnixEpoch.AddDays(id == first ? 0 : 1),
+        }));
+        db.UserWishlistGames.Add(new UserWishlistGame { UserId = owner.Id, GameId = first, AddedAt = DateTime.UnixEpoch });
+        await db.SaveChangesAsync();
+
+        var favorites = $"/api/games?favoriteUserId={owner.Id}&sortBy=AddedAt";
+        var wishlist = $"/api/games?wishlistUserId={owner.Id}&sortBy=AddedAt";
+        var page = await reader.GetFromJsonAsync<PagedResponse<GameResponse>>(favorites + "&sortDirection=Desc&pageSize=2&name=am");
+        Assert.Equal(3, page!.TotalCount);
+        Assert.Equal([second, third], page.Items.Select(game => game.Id));
+        var ascending = await reader.GetFromJsonAsync<PagedResponse<GameResponse>>(favorites + "&sortDirection=Asc");
+        Assert.Equal([first, second, third], ascending!.Items.Select(game => game.Id));
+        Assert.Equal(first, Assert.Single((await reader.GetFromJsonAsync<PagedResponse<GameResponse>>(wishlist))!.Items).Id);
+        foreach (var query in new[] { "sortBy=AddedAt", "favoriteUserId=0", "favoriteUserId=1&wishlistUserId=1", "state=All&wishlistUserId=1" })
+        {
+            using var response = await reader.GetAsync("/api/games?" + query);
+            await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
+        }
+
+        db.UserBans.Add(new UserBan { UserId = owner.Id, Reason = "Test", BannedAt = DateTime.UnixEpoch });
+        await db.SaveChangesAsync();
+        Assert.Empty((await reader.GetFromJsonAsync<PagedResponse<GameResponse>>(favorites))!.Items);
+        Assert.Empty((await reader.GetFromJsonAsync<PagedResponse<GameResponse>>(wishlist))!.Items);
+    }
+
     private async Task<long> AddGameAsync()
     {
         var game = new Game { Name = "Game", CreatedAt = DateTime.UnixEpoch };

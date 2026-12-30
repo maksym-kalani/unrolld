@@ -15,4 +15,5 @@ public class CreateGameRequest
     public string? Description { get; set; }
 
     public IReadOnlyList<GameLinkRequest?>? Links { get; set; }
+    public string[]? Tags { get; set; }
 }

@@ -3,7 +3,12 @@ using Unrolld.Business.Extensions;
 using Unrolld.Data.Extensions;
 using Unrolld.Jobs.Extensions;
 
-var builder = WebApplication.CreateBuilder(args);
+var webRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    WebRootPath = Directory.Exists(webRoot) ? webRoot : null
+});
 builder.AddRuntimeCredentials();
 builder.AddProductionConsoleLogging();
 
@@ -24,11 +29,13 @@ var app = builder.Build();
 app.ValidateFileStorage();
 app.ApplyMigrations();
 app.UseTrustedForwardedHeaders();
+app.UseFrontendAssets();
 app.UseAppMiddleware();
 app.UseSwaggerInDevelopment();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseFrontendFallback();
 app.MapControllers();
 
 await app.RunAsync();

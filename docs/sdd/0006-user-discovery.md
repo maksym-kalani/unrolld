@@ -8,7 +8,7 @@
 - Approved internal account ID revision: Draft Git blob `04b0be7f80f838c53bf2ca644d890025a513f950`, approved by the user.
 - Approved baseline: Draft Git blob `cedf5a08fd382390dd8c0e29d8b582ecb4927e6f`, approved by the user under REVIEW-01.
 - PRD: [User discovery PRD](../prd/0005-user-discovery.md)
-- PRD source revision: Git blob `2af3febdefb42163ad6d12a81d62785d9e66d061`; approved file API draft blob `99ec7c0dc9a852994ccce71150dfed75ee3d4744`.
+- PRD source revision: Git blob `2c1b350b42f2c7d82aef886578a6621fa427e355`; approved file API draft blob `99ec7c0dc9a852994ccce71150dfed75ee3d4744`.
 - Codebase inspected at: `57c065d` for the baseline; `86f946dce58c48c3dc178699db2cd85854334f17` and the unreleased upload changes for this revision.
 - Related SDDs: [Project standards](0001-project-standards.md), [Shared list queries](0009-shared-list-queries.md), [API infrastructure](0010-api-infrastructure.md), [User deletion](0007-user-deletion.md), [User moderation](0008-user-moderation.md), and [File uploads](0018-file-uploads.md#discovery-responses).
 
@@ -19,7 +19,7 @@
 This design separates ordinary and staff discovery. The approved PRD governs directory behavior.
 The [historical review register](https://github.com/maksym-kalani/unrolld/blob/a519e738141c3e5d922e8f981dc59732ce3d173d/docs/specification-review.md#confirmed-answers) records the baseline decisions.
 Earlier plans for a shared staff directory do not govern this design.
-This revision adds the current picture ID to ordinary results only. Uploads, downloads, and account deletion for files are in [SDD 0018](0018-file-uploads.md).
+Use ordinary directory visibility for picture IDs in both lists. Uploads, downloads, and account deletion for files are in [SDD 0018](0018-file-uploads.md).
 It does not change directory filters, ordering, roles, or visibility.
 
 ### Baseline code evidence
@@ -43,7 +43,7 @@ The current deletion flow stores a replacement username and email. This design d
 | Use an action-scoped MVC resource filter for protected input. | It checks the raw query before model binding and validation can discard inputs. | PRD 0005, AC-10; user-confirmed resource filter. |
 | Exclude currently banned accounts only from ordinary discovery. | Staff can still find and filter banned accounts. Ordinary items do not show ban status. | PRD 0005, AC-05. |
 | Show role names on ordinary items without role filtering or sorting. | Role display does not grant role query controls. Other staff fields remain absent. | PRD 0005, AC-02, AC-07, and AC-10; user-confirmed amendment. |
-| Show the current picture ID on ordinary items only. | The account row supplies the ID. No file query or additional staff property is necessary. | Approved file API revision of PRD 0005, AC-02; user selected explicit `null` for an empty slot. |
+| Show visible picture IDs in both lists. | Use the account row and the current ban status without a file query. | PRD 0005, AC-02 and [WEB-32](../prd/0035-mobile-web-frontend.md). |
 | Keep exact ID filtering on both lists. | A caller can combine the ID with authorized filters. No detail endpoint is necessary. | PRD 0005, AC-12 and AC-13. |
 | Omit email and roles from deleted staff items. | Staff can identify the account without seeing former profile details. | PRD 0005, AC-11. |
 | Give all deleted rows equal email sort keys. | Email cannot change deleted result order. The ID tie-breaker applies in both directions. | User-confirmed deleted email order. |
@@ -57,7 +57,8 @@ The ordinary request accepts `Id`, `Search`, and the shared `PagedRequest` contr
 The profile endpoint uses the approved [User profiles SDD](0021-user-profiles.md).
 The ordinary response and mapper use only `Id`, `UserName`, and `ProfilePictureId`. Keep `CreatedAt` in the sort map but do not project or return it.
 Project `ProfilePictureId` from the account row. Do not read file metadata for these results.
-Serialize `profilePictureId` as a JSON integer or explicit `null`. Do not include the property in staff responses, even for non-deleted accounts.
+In ordinary results, serialize `profilePictureId` as a JSON integer or explicit `null`.
+In staff results, omit it for missing pictures, current bans and deleted accounts. Otherwise, return the same ID.
 Do not add the field to search, filters, or ordering.
 Apply `DeletedAt == null` and the absence of a current moderation ban to the query for both items and totals.
 Those fixed visibility checks are not client filters. No private field can drive ordinary search or ordering.
@@ -193,7 +194,7 @@ Update those cases to use the correct route and assert the new visibility rules.
 | PRD criterion | Design section | Planned verification |
 |---|---|---|
 | US-0005-AC-01 | [Directory contract](#directory-contract). | Test both routes for every recognized role, an unrecognized role, and missing or invalid authentication. Test direct service denial. |
-| US-0005-AC-02 | [Query separation](#query-separation). | Assert exact JSON fields and role names. Check the current picture ID and explicit null on the ordinary route. Check that both staff views omit the field. |
+| US-0005-AC-02 | [Query separation](#query-separation). | Assert exact JSON fields and role names. Check the current picture ID and explicit null on the ordinary route. Check that staff results return only visible picture IDs. |
 | US-0005-AC-03–04 | [Matching and ban status](#matching-and-ban-status). | Verify email-only terms cannot change ordinary items or totals. Cover literal wildcards, Unicode, blanks, spaces, and exact role and filter combinations. |
 | US-0005-AC-05 | [Matching and ban status](#matching-and-ban-status). | Check ordinary items and totals for current, expired, lifted, and permanent bans, exact expiry, and failed-password lockout. Check staff default, both ban filters, and one evaluation time across reads. |
 | US-0005-AC-06 | [Query separation](#query-separation). | Check that ordinary and default staff lists exclude deleted accounts. Check the deleted-only view and explicit `IsDeleted=false`. |

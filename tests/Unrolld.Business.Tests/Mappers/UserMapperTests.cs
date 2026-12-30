@@ -148,6 +148,19 @@ public sealed class UserMapperTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false, 112L)]
+    [InlineData(false, true, null)]
+    [InlineData(true, false, null)]
+    public void ToStaffResponse_OnProfilePicture_ReturnsOnlyVisiblePicture(bool deleted, bool banned, long? expected)
+    {
+        var user = new User { ProfilePictureId = 112L, DeletedAt = deleted ? DateTime.UnixEpoch : null };
+
+        var result = user.ToStaffResponse(banned);
+
+        Assert.Equal(expected, result.ProfilePictureId);
+    }
+
     [Fact]
     public void ToStaffResponse_OnActiveUserWithoutPersonalFields_UsesEmptyValues()
     {

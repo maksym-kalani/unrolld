@@ -65,6 +65,23 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
 
         GameResponse Map(GameRatingProjection item) => ApplyReadFields(item.Entity.ToResponse(includeDeletionTime), item);
 
+        if ((request.FavoriteUserId ?? request.WishlistUserId) is { } userId)
+        {
+            var visible = context.VisibleDirectoryUsers(DateTime.UtcNow);
+            var selections = request.FavoriteUserId.HasValue
+                ? context.UserFavoriteGames.Where(row => row.UserId == userId).Select(row => new { row.GameId, row.AddedAt })
+                : context.UserWishlistGames.Where(row => row.UserId == userId).Select(row => new { row.GameId, row.AddedAt });
+            query = query.Where(game => visible.Any(user => user.Id == userId)
+                && selections.Any(row => row.GameId == game.Id));
+            if (string.Equals(request.SortBy, "AddedAt", StringComparison.OrdinalIgnoreCase))
+            {
+                Expression<Func<Game, DateTime>> key = game => selections.Where(row => row.GameId == game.Id)
+                    .Select(row => row.AddedAt).First();
+                return await query.ToPagedResponseAsync(request, source => OrderBySelection(source, key, request.SortDirection),
+                    CatalogProjection(), Map, ct);
+            }
+        }
+
         var result = (ratingSort, selectionSort) switch
         {
             (true, _) => await QueryByRatingAsync(query, request, ct),
@@ -116,6 +133,12 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
         Expression<Func<Game, long>> key = favoriteCount
             ? game => context.UserFavoriteGames.LongCount(selection => selection.GameId == game.Id)
             : game => context.UserWishlistGames.LongCount(selection => selection.GameId == game.Id);
+        return OrderBySelection(query, key, direction);
+    }
+
+    private static IOrderedQueryable<Game> OrderBySelection<TKey>(IQueryable<Game> query,
+        Expression<Func<Game, TKey>> key, SortDirection direction)
+    {
         var ordered = direction == SortDirection.Desc ? query.OrderByDescending(key) : query.OrderBy(key);
         return ordered.ThenBy(game => game.Id);
     }

@@ -136,6 +136,21 @@ public interface ICampaignService
     /// <param name="ct">The cancellation token for the write.</param>
     Task RemoveCharacterPictureAsync(long id, long characterId, CancellationToken ct = default);
 
+    /// <summary>Sets or replaces the campaign picture for an authorized manager.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="fileName">The supplied file name.</param>
+    /// <param name="mediaType">The supplied media type.</param>
+    /// <param name="content">The picture data.</param>
+    /// <param name="ct">The cancellation token for the write.</param>
+    /// <returns>The new picture ID and whether the picture slot was empty.</returns>
+    Task<(StoredFilePictureResponse Picture, bool Created)> SetCampaignPictureAsync(long id,
+        string fileName, string mediaType, Stream content, CancellationToken ct = default);
+
+    /// <summary>Removes the campaign picture for an authorized manager.</summary>
+    /// <param name="id">The campaign ID.</param>
+    /// <param name="ct">The cancellation token for the write.</param>
+    Task RemoveCampaignPictureAsync(long id, CancellationToken ct = default);
+
     /// <summary>Records a recurring session without committing the caller's transaction.</summary>
     /// <param name="id">The campaign ID.</param>
     /// <param name="occurrenceDate">The occurrence date in the instance calendar.</param>
@@ -197,9 +212,9 @@ public interface ICampaignService
     /// <param name="ct">The cancellation token for generation and database operations.</param>
     Task GenerateSessionsAsync(CancellationToken ct);
 
-    /// <summary>Lists recorded sessions with an optional status filter.</summary>
+    /// <summary>Lists recorded sessions by optional status and period.</summary>
     /// <param name="id">The campaign ID.</param>
-    /// <param name="request">The page selection and optional computed status.</param>
+    /// <param name="request">The page selection, status and date period.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>The selected session page and the total number of matches.</returns>
     Task<PagedResponse<CampaignSessionResponse>> QuerySessionsAsync(long id, CampaignSessionQueryRequest request,

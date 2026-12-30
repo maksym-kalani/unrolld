@@ -13,5 +13,12 @@ public sealed class CampaignInvitationResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SenderUsername { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? SenderProfilePictureId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? GameLogoId { get; init; }
+
     public DateTime CreatedAt { get; init; }
+    public DateTimeOffset CreatedAtLocal { get; internal set; }
 }

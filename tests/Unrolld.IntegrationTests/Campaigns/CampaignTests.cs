@@ -592,6 +592,9 @@ public sealed class CampaignTests : IntegrationTestBase
         var received = Assert.Single(inbox!.Items, item => item.Kind == "CampaignParticipantRemoved");
         Assert.Equal((campaign.Id, creator.Id, member.Id),
             (received.Context.CampaignId!.Value, received.Context.ActorUserId, received.Context.ParticipantUserId));
+        Assert.Equal(creator.UserName, received.Actor?.UserName);
+        Assert.Equal(member.UserName, received.Participant?.UserName);
+        Assert.Equal(campaign.Name, received.CampaignName);
     }
 
     [Fact]
@@ -1552,6 +1555,13 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Equal(ids.Length, all.TotalCount);
         Assert.DoesNotContain(all.Items, item => item.Id == rolledBack);
         Assert.Equal(ids.Reverse(), all.Items.Select(item => item.Id));
+        var upcoming = await ReadSessionsAsync(owner, campaign.Id, "?period=Upcoming");
+        Assert.Equal(ids[12..], upcoming.Items.Select(item => item.Id));
+        var past = await ReadSessionsAsync(owner, campaign.Id, "?period=Past&pageSize=2");
+        Assert.Equal(12, past.TotalCount);
+        Assert.Equal(ids[..2], past.Items.Select(item => item.Id));
+        var cancelled = await ReadSessionsAsync(owner, campaign.Id, "?period=Past&status=Cancelled");
+        Assert.Equal([ids[2], ids[5], ids[6], ids[9], ids[11]], cancelled.Items.Select(item => item.Id));
         (string Status, int[] Days)[] expected =
         [
             ("Held", [10, 8, 7, 4, 3, 1, 0]),
@@ -1855,6 +1865,11 @@ public sealed class CampaignTests : IntegrationTestBase
         using var recipient = Environment.CreateBearerClient(await Environment.LoginAsync(member));
         using var master = Environment.CreateBearerClient(await Environment.LoginAsync(nextMaster));
         var campaign = await CreateAsync(owner, await AddGameAsync(), "Invitation campaign", true);
+        using var admin = await Environment.CreateAuthenticatedClientAsync("Admin");
+        using var logo = await UploadPictureAsync(admin, $"/api/games/{campaign.GameId}/logo", Png);
+        logo.EnsureSuccessStatusCode();
+        using var avatar = await UploadPictureAsync(owner, "/api/users/me/profile-picture", Png);
+        avatar.EnsureSuccessStatusCode();
         await JoinAsync(campaign.Id, nextMaster.Id);
         var invitation = await InviteAsync(owner, recipient, campaign.Id, member.Id);
         Assert.Equal((campaign.Name, "Ongoing", creator.Id, creator.UserName),
@@ -1863,6 +1878,18 @@ public sealed class CampaignTests : IntegrationTestBase
         var notice = Assert.Single(received!.Items, item => item.Kind == "InvitationReceived");
         Assert.Equal((creator.Id, campaign.Id, invitation.Id),
             (notice.Context.ActorUserId, notice.Context.CampaignId!.Value, notice.Context.InvitationId!.Value));
+        var card = Assert.IsType<CampaignInvitationResponse>(notice.PendingInvitation);
+        var page = await recipient.GetFromJsonAsync<PagedResponse<CampaignResponse>>($"{Route}?id={campaign.Id}");
+        var logoId = Assert.IsType<long>(Assert.Single(page!.Items).GameLogoId);
+        Assert.Equal(logoId, invitation.GameLogoId);
+        Assert.Equal(logoId, card.GameLogoId);
+        Assert.Equal(logoId, notice.GameLogoId);
+        Assert.Equal(campaign.Name, notice.CampaignName);
+        Assert.NotNull(invitation.SenderProfilePictureId);
+        Assert.Equal(invitation.SenderProfilePictureId, notice.Actor?.ProfilePictureId);
+        Assert.Equal(invitation.SenderProfilePictureId, card.SenderProfilePictureId);
+        Assert.Equal((invitation.Id, invitation.CampaignName, invitation.SenderUsername),
+            (card.Id, card.CampaignName, card.SenderUsername));
         using var mark = await recipient.PostAsJsonAsync("/api/notifications/seen",
             new MarkNotificationsAsSeenRequest { NotificationIds = [notice.Id] });
         Assert.Equal(HttpStatusCode.NoContent, mark.StatusCode);
@@ -1888,6 +1915,9 @@ public sealed class CampaignTests : IntegrationTestBase
         var returnInvitation = await InviteAsync(master, recipient, campaign.Id, member.Id);
         using var returnResponse = await RespondAsync(recipient, returnInvitation.Id, "accept");
         Assert.Equal(HttpStatusCode.NoContent, returnResponse.StatusCode);
+        var inbox = await recipient.GetFromJsonAsync<PagedResponse<NotificationResponse>>("/api/notifications");
+        Assert.Null(Assert.Single(inbox!.Items, item => item.Context.InvitationId == returnInvitation.Id)
+            .PendingInvitation);
 
         await using var db = Environment.CreateDbContext();
         var participant = await db.CampaignParticipants.Include(item => item.Periods).SingleAsync(item => item.UserId == member.Id);
@@ -1983,6 +2013,9 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Equal(invitation.Id, pending.GetProperty("id").GetInt64());
         Assert.Equal(creator.Id, pending.GetProperty("senderUserId").GetInt64());
         Assert.False(pending.TryGetProperty("senderUsername", out _));
+        Assert.False(pending.TryGetProperty("senderProfilePictureId", out _));
+        var inbox = await recipient.GetFromJsonAsync<PagedResponse<NotificationResponse>>("/api/notifications");
+        Assert.Null(Assert.Single(inbox!.Items).Actor);
         Assert.Equal(1, await db.Notifications.CountAsync());
     }
 
@@ -2307,6 +2340,37 @@ public sealed class CampaignTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task CampaignPicture_OnMasterTransfer_AllowsBothManagersAndRetiresReplacedFiles()
+    {
+        var member = await Environment.CreateActorAsync("User");
+        using var owner = await Environment.CreateAuthenticatedClientAsync("User");
+        using var participant = Environment.CreateBearerClient(await Environment.LoginAsync(member));
+        using var reader = await Environment.CreateAuthenticatedClientAsync("User");
+        var campaign = await CreateAsync(owner, await AddGameAsync(), "Picture", true);
+        await JoinAsync(campaign.Id, member.Id);
+        var path = $"{Route}/{campaign.Id}/picture";
+        using var denied = await UploadPictureAsync(participant, path, Png);
+        await HttpAssert.ProblemAsync(denied, HttpStatusCode.Forbidden);
+        using var transfer = await TransferMasterAsync(owner, campaign.Id, member.Id);
+        transfer.EnsureSuccessStatusCode();
+        using var first = await UploadPictureAsync(owner, path, Png);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var page = await reader.GetFromJsonAsync<PagedResponse<CampaignResponse>>($"{Route}?id={campaign.Id}");
+        var file = $"/api/files/{Assert.Single(page!.Items).PictureId}";
+        Assert.Equal(Png, await reader.GetByteArrayAsync(file));
+        using var replacement = await UploadPictureAsync(participant, path, Png);
+        Assert.Equal(HttpStatusCode.OK, replacement.StatusCode);
+        using var retired = await reader.GetAsync(file);
+        Assert.Equal(HttpStatusCode.NotFound, retired.StatusCode);
+        using var remove = await owner.DeleteAsync(path);
+        Assert.Equal(HttpStatusCode.NoContent, remove.StatusCode);
+        using var end = await UpdateStatusAsync(owner, campaign.Id, "Ended");
+        end.EnsureSuccessStatusCode();
+        using var closed = await UploadPictureAsync(owner, path, Png);
+        await HttpAssert.ProblemAsync(closed, HttpStatusCode.Conflict);
+    }
+
+    [Fact]
     public async Task CharacterPicture_OnReplacementFailureRemovalAndHardDelete_PreservesOrRetiresCurrentFile()
     {
         var member = await Environment.CreateActorAsync("User");
@@ -2321,8 +2385,8 @@ public sealed class CampaignTests : IntegrationTestBase
         var sibling = await CreateCharacterAsync(participant, path, "Keep");
         var item = $"{path}/{character.Id}";
         var picture = $"{item}/picture";
-        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAAA1BMVEX/AAAZ4gk3AAAACklEQVQI12NgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==");
-        using var first = await UploadCharacterPictureAsync(participant, picture, png);
+        var png = Png;
+        using var first = await UploadPictureAsync(participant, picture, png);
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         var firstId = (await first.Content.ReadFromJsonAsync<StoredFilePictureResponse>())!.Id;
         var firstFile = $"/api/files/{firstId}";
@@ -2330,19 +2394,19 @@ public sealed class CampaignTests : IntegrationTestBase
         using var hidden = await anonymous.GetAsync(firstFile);
         await HttpAssert.ProblemAsync(hidden, HttpStatusCode.Unauthorized);
         Assert.Equal(png, await reader.GetByteArrayAsync(firstFile));
-        using var invalid = await UploadCharacterPictureAsync(participant, picture, [1, 2, 3]);
+        using var invalid = await UploadPictureAsync(participant, picture, [1, 2, 3]);
         await HttpAssert.ProblemAsync(invalid, HttpStatusCode.BadRequest);
 
         _save.BeforeSave = db => db.ChangeTracker.Entries<StoredFile>().Any(entry => entry.State == EntityState.Added)
             ? throw new InvalidOperationException("injected picture save failure") : Task.CompletedTask;
-        using var failed = await UploadCharacterPictureAsync(participant, picture, png);
+        using var failed = await UploadPictureAsync(participant, picture, png);
         await HttpAssert.ProblemAsync(failed, HttpStatusCode.InternalServerError);
         _save.BeforeSave = null;
         Assert.Single(Directory.GetFiles(Environment.Settings["FileStorage:RootPath"]!));
         Assert.Equal(firstId, (await reader.GetFromJsonAsync<CampaignCharacterResponse>(item))!.PictureId);
         Assert.Equal(png, await reader.GetByteArrayAsync(firstFile));
 
-        using var replace = await UploadCharacterPictureAsync(participant, picture, png);
+        using var replace = await UploadPictureAsync(participant, picture, png);
         Assert.Equal(HttpStatusCode.OK, replace.StatusCode);
         var secondId = (await replace.Content.ReadFromJsonAsync<StoredFilePictureResponse>())!.Id;
         Assert.NotEqual(firstId, secondId);
@@ -2352,7 +2416,7 @@ public sealed class CampaignTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.NoContent, remove.StatusCode);
         var unchanged = await reader.GetFromJsonAsync<CampaignCharacterResponse>(item);
         Assert.Equal(("Pictured", true, null), (unchanged!.Name, unchanged.IsActive, unchanged.PictureId));
-        using var again = await UploadCharacterPictureAsync(participant, picture, png);
+        using var again = await UploadPictureAsync(participant, picture, png);
         Assert.Equal(HttpStatusCode.Created, again.StatusCode);
         var current = again.Headers.Location!.OriginalString;
         using var deactivate = await UpdateCharacterAsync(participant, item, "Pictured", false);
@@ -2391,7 +2455,10 @@ public sealed class CampaignTests : IntegrationTestBase
     private static Task<HttpResponseMessage> UpdateCharacterAsync(HttpClient actor, string path, string name, bool isActive) =>
         actor.PutAsJsonAsync(path, new UpdateCampaignCharacterRequest { Name = name, IsActive = isActive });
 
-    private static async Task<HttpResponseMessage> UploadCharacterPictureAsync(HttpClient actor, string path, byte[] bytes)
+    private static byte[] Png => Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAAA1BMVEX/AAAZ4gk3AAAACklEQVQI12NgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==");
+
+    private static async Task<HttpResponseMessage> UploadPictureAsync(HttpClient actor, string path, byte[] bytes)
     {
         using var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(bytes);

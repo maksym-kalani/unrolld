@@ -19,7 +19,7 @@ public sealed class ReviewsControllerTests
     {
         // Arrange
         var request = new ReviewQueryRequest { Page = 2 };
-        var page = new PagedResponse<ReviewResponse> { Page = 2, PageSize = 20, TotalCount = 0, Items = [] };
+        var page = new PagedResponse<ReviewListItemResponse> { Page = 2, PageSize = 20, TotalCount = 0, Items = [] };
         _service.QueryAsync(request, default).Returns(page);
 
         // Act

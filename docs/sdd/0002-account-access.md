@@ -172,6 +172,7 @@ Do not calculate a second expiry from the clock.
 Do not add session identifiers, account profiles, or a client-selected actor.
 The auth limiter applies to every listed endpoint.
 Already-invalid bearer requests need not become successful anonymous logout requests.
+The [web frontend SDD](0046-mobile-web-frontend.md#browser-session-restore) defines browser cookie issuance and session restore. Other API clients continue to use the same bearer and refresh-token contracts.
 
 ### Registration and login
 
@@ -273,7 +274,7 @@ Earlier token generation does not authorize a later restricted reset.
 - In one scope per run, select pending rows in least-recently-attempted order, with never-attempted rows first and ID as the tie breaker. Record an attempt before sending so a repeatedly failing row does not hold up later rows.
 - Resolve the current account address. Skip banned accounts until eligible. Account deletion removes that account's rows in the existing deletion transaction. Do not send for a deleted account or an account without an address. Do not hold a database transaction open during SMTP.
 - Use `BrevoEmailService` with MailKit. Require STARTTLS and standard certificate validation for the configured relay. Authenticate with the resolved credentials.
-- Use the configured sender and a fixed subject. Render the escaped Identity token in an embedded, unstyled HTML template. Include the token as a plain-text alternative. Neither format has a link. Styling stays outside the recovery design.
+- Use the configured sender and a fixed Ukrainian subject. Render the escaped Identity token in the Ukrainian HTML template with inline styles. Embed the Unrolld PNG as a MIME resource. Keep the plain-text token. Neither format has a link or an external image.
 - Check expiry before SMTP. Delete a row at or after its expiry without sending it, including for banned accounts.
 - Delete the row after MailKit reports SMTP acceptance. A disconnect error after acceptance does not make the send fail.
 - Keep the row on failed, uncertain, or cancelled sending. Retry only before expiry. Pass delivery and job exceptions to the logger. Exception details can include SMTP responses and recipient addresses. Do not add message bodies or credentials to log messages. A failed attempt does not use the console fallback.

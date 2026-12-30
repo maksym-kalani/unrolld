@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using NodaTime;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Extensions;
@@ -8,12 +9,14 @@ using Unrolld.Business.Interfaces;
 using Unrolld.Business.Mappers;
 using Unrolld.Business.Models.Common;
 using Unrolld.Business.Models.Notifications;
+using Unrolld.Business.Models.Users;
 using Unrolld.Data;
 using Unrolld.Data.Entities;
 
 namespace Unrolld.Business.Services;
 
-public sealed class NotificationsService(AppDbContext context, IAuthContext authContext, TimeProvider timeProvider)
+public sealed class NotificationsService(AppDbContext context, IAuthContext authContext, TimeProvider timeProvider,
+    DateTimeZone instanceZone)
     : INotificationsService
 {
     private static readonly TimeSpan SeenRetention = TimeSpan.FromDays(30);
@@ -55,19 +58,43 @@ public sealed class NotificationsService(AppDbContext context, IAuthContext auth
         var notification = request.ToEntity(timeProvider.GetUtcNow().UtcDateTime);
         context.Notifications.Add(notification);
         await context.SaveChangesAsync(ct);
-        return notification.ToResponse();
+        return notification.ToResponse(instanceZone);
     }
 
     /// <inheritdoc />
     public Task<PagedResponse<NotificationResponse>> QueryAsync(NotificationQueryRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
-        var owned = ForRecipient();
-        var query = request.Filter == NotificationQueryRequest.Unseen
-            ? Unseen(owned)
-            : Available(owned, timeProvider.GetUtcNow().UtcDateTime);
+        var recipientId = authContext.GetUserIdOrThrow();
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var owned = ForRecipient(recipientId);
+        var query = request.Filter == NotificationQueryRequest.Unseen ? Unseen(owned) : Available(owned, now);
+        var users = context.VisibleDirectoryUsers(now);
+        var profiles = users.Select(user => new UserResponse
+        {
+            Id = user.Id,
+            UserName = user.UserName ?? string.Empty,
+            ProfilePictureId = user.ProfilePictureId,
+        });
+        var pending = context.CampaignInvitations
+            .Where(invitation => invitation.RecipientUserId == recipientId && invitation.Decision == null)
+            .Select(CampaignInvitationMapper.Project(users, context.Games));
         var page = new PagedRequest { Page = request.Page, PageSize = request.PageSize };
-        return query.AsNoTracking().ToPagedResponseAsync(page, SortMap, item => item.ToResponse(), ct);
+        return query.AsNoTracking().ToPagedResponseAsync(page, SortMap, item => new NotificationQueryRow
+        {
+            Notification = item,
+            Actor = profiles.FirstOrDefault(user => user.Id == item.ActorUserId),
+            Participant = profiles.FirstOrDefault(user => user.Id == item.ParticipantUserId),
+            NewMaster = profiles.FirstOrDefault(user => user.Id == item.NewMasterUserId),
+            CampaignName = context.Campaigns.Where(campaign => campaign.Id == item.CampaignId)
+                .Select(campaign => campaign.Name).FirstOrDefault(),
+            GameLogoId = (from campaign in context.Campaigns
+                          join game in context.Games on campaign.GameId equals game.Id
+                          where campaign.Id == item.CampaignId
+                          select game.LogoId).FirstOrDefault(),
+            PendingInvitation = pending.FirstOrDefault(invitation => item.Kind == NotificationKind.InvitationReceived
+                && invitation.Id == item.InvitationId && invitation.CampaignId == item.CampaignId),
+        }, row => row.Notification.ToResponse(instanceZone, row), ct);
     }
 
     /// <inheritdoc />
@@ -94,9 +121,9 @@ public sealed class NotificationsService(AppDbContext context, IAuthContext auth
         return context.Notifications.Where(item => item.SeenAt <= cutoff).ExecuteDeleteAsync(ct);
     }
 
-    private IQueryable<Notification> ForRecipient()
+    private IQueryable<Notification> ForRecipient(long? recipient = null)
     {
-        var recipientId = authContext.GetUserIdOrThrow();
+        var recipientId = recipient ?? authContext.GetUserIdOrThrow();
         return context.Notifications.Where(item => item.RecipientId == recipientId);
     }
 

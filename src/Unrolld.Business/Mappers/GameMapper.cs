@@ -12,6 +12,7 @@ public static class GameMapper
         Description = request.Description,
         CreatedAt = DateTime.UtcNow,
         Links = (request.Links ?? []).Select(link => link!.ToEntity()).ToList(),
+        Tags = (request.Tags ?? []).Select(value => new GameTag { Value = value }).ToList(),
     };
 
     public static void ApplyContent(this Game entity, UpdateGameRequest request)

@@ -62,7 +62,7 @@ Task #49 depends on upload support. Session photos have separate requirements.
 14. Phase 1 removes the old cover reference from game-system create, edit, and read operations. The product discards saved references and does not convert them into uploads.
 15. Editing game-system details does not add, replace, or remove files. Clients use the file operations for those changes.
 16. Replacing a sheet or playbook keeps its file ID and download link. Replacement does not use an extra slot.
-17. Ordinary user discovery includes each visible account's profile picture ID, if present. Staff discovery does not add this field.
+17. Ordinary user discovery includes each visible account's profile picture ID, if present. Staff discovery includes the same ID only for visible accounts with a picture.
 18. Catalog lists and detail include the logo and artwork IDs, if present. Only game-system detail lists PDFs.
 19. Game-system detail includes each PDF's file ID, file name, size, and extension. Only Moderators and Admins get the PDF uploader's account ID.
 20. A private client cache can reuse a successful picture or PDF download for up to one hour with the same credentials. Shared caches must not store downloads. The API checks access on each new download request. A fresh cached copy can still show old content after a file changes or access ends.
@@ -85,7 +85,7 @@ Task #49 depends on upload support. Session photos have separate requirements.
 | US-0011-AC-12 | An existing game system has a saved cover reference when phase 1 ships. | The old reference is no longer available or editable. No upload is created from it. Clients can use the new artwork slot. |
 | US-0011-AC-13 | Staff edit catalog details for a system with attachments. | The detail changes do not replace or remove the uploaded files. |
 | US-0011-AC-14 | Phase 2 adds uploads to a campaign or one-shot. | Either resource can have one optional image and multiple optional files. Clients upload and download them through the API. |
-| US-0011-AC-15 | A caller uses ordinary user discovery. | Each visible account with a profile picture supplies its current picture ID. Missing pictures do not give an ID. Staff discovery remains unchanged. |
+| US-0011-AC-15 | A caller uses ordinary or staff discovery. | Each visible account with a profile picture supplies its current picture ID. Staff results omit the ID for missing pictures, current bans and deleted accounts. |
 | US-0011-AC-16 | A caller browses the catalog or views game-system detail. | Both supply current logo and artwork IDs where present. Only detail lists the PDFs. Each PDF includes its ID, file name, size, and extension. |
 | US-0011-AC-17 | Staff and ordinary Users view a game system with PDFs. | Only Moderators and Admins receive the uploader ID for the current PDF. |
 | US-0011-AC-18 | A permitted caller downloads a picture or PDF, or a download request fails. | A successful download permits one hour of private caching for the same credentials. Failed requests do not get this cache policy. |

@@ -36,7 +36,7 @@ As a user, I want to view other users’ profiles and manage my profile links so
 - A client page or link editing controls.
 - Username changes, separate display names, or changes to account roles.
 - Changes to avatar management, file storage, or avatar download access.
-- Changes to directory access, visibility, search, filters, sorting, or paging. Staff directory fields other than links stay unchanged.
+- Changes to directory access, visibility, search, filters, sorting, or paging. Staff directory fields other than links and visible avatar references stay unchanged.
 - Anonymous profile access, a separate staff profile, or automatic visits to external addresses.
 - Favorite games, profile statistics, campaign information, or session dates.
 
@@ -65,7 +65,7 @@ As a user, I want to view other users’ profiles and manage my profile links so
 | US-0014-AC-01 | A caller requests a visible profile. | A signed-in User, Moderator, or Admin can view it. Anonymous callers and callers without a recognized role cannot. |
 | US-0014-AC-02 | A permitted caller requests a profile for a missing, deleted, or currently banned account. | The profile is unavailable. The response does not disclose which condition applies. |
 | US-0014-AC-03 | A permitted caller opens a visible profile. | It shows the existing username, creation date, role names, and saved links. It shows the current avatar when present. No saved links is a valid result. |
-| US-0014-AC-04 | A permitted caller reads ordinary or staff directory results. | Ordinary items contain only account ID, username, and the optional avatar reference. Creation-date sorting still works. The staff directory adds links without other changes. |
+| US-0014-AC-04 | A permitted caller reads ordinary or staff directory results. | Ordinary items contain only account ID, username, and the optional avatar reference. Creation-date sorting still works. The staff directory includes links and any avatar reference available in ordinary discovery. |
 | US-0014-AC-05 | A caller attempts to add, edit, or remove profile links. | An owner can change their own links. An Admin can also change another account's links, even during a ban. Other callers cannot change those links. No caller can change links on a deleted account. |
 | US-0014-AC-06 | An authorized caller tries to add an eleventh link, then edits, removes, or adds links within the limit. | The eleventh link is rejected without data changes. Edits and removals remain available at the limit. The caller can add a link after freeing a slot. |
 | US-0014-AC-07 | An authorized caller saves links with valid or invalid labels and addresses. | Valid text at or below each limit is kept as entered. Missing, blank, NUL-containing, overlong, or unsupported-prefix inputs are rejected without changing saved links. FTP and other prefix-based values accepted by `[Url]` are valid. |

@@ -1,3 +1,4 @@
+using NodaTime;
 using Unrolld.Business.Models.Notifications;
 using Unrolld.Data.Entities;
 
@@ -23,25 +24,33 @@ public static class NotificationMapper
         CreatedAt = createdAt,
     };
 
-    public static NotificationResponse ToResponse(this Notification notification) => new()
-    {
-        Id = notification.Id,
-        Title = notification.Title,
-        Description = notification.Description,
-        Kind = notification.Kind.ToString(),
-        Context = new NotificationContext
+    internal static NotificationResponse ToResponse(this Notification notification, DateTimeZone zone,
+        NotificationQueryRow? row = null) => new()
         {
-            ActorUserId = notification.ActorUserId,
-            ParticipantUserId = notification.ParticipantUserId,
-            PreviousMasterUserId = notification.PreviousMasterUserId,
-            NewMasterUserId = notification.NewMasterUserId,
-            CampaignId = notification.CampaignId,
-            InvitationId = notification.InvitationId,
-            SessionId = notification.SessionId,
-            RecapId = notification.RecapId,
-            Year = notification.Year,
-        },
-        CreatedAt = notification.CreatedAt,
-        IsSeen = notification.SeenAt.HasValue,
-    };
+            Id = notification.Id,
+            Title = notification.Title,
+            Description = notification.Description,
+            Kind = notification.Kind.ToString(),
+            Context = new NotificationContext
+            {
+                ActorUserId = notification.ActorUserId,
+                ParticipantUserId = notification.ParticipantUserId,
+                PreviousMasterUserId = notification.PreviousMasterUserId,
+                NewMasterUserId = notification.NewMasterUserId,
+                CampaignId = notification.CampaignId,
+                InvitationId = notification.InvitationId,
+                SessionId = notification.SessionId,
+                RecapId = notification.RecapId,
+                Year = notification.Year,
+            },
+            CreatedAt = notification.CreatedAt,
+            IsSeen = notification.SeenAt.HasValue,
+            CreatedAtLocal = Instant.FromDateTimeUtc(notification.CreatedAt).InZone(zone).ToDateTimeOffset(),
+            Actor = row?.Actor,
+            Participant = row?.Participant,
+            NewMaster = row?.NewMaster,
+            CampaignName = row?.CampaignName,
+            GameLogoId = row?.GameLogoId,
+            PendingInvitation = row?.PendingInvitation?.WithLocalTime(zone),
+        };
 }

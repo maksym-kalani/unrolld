@@ -5,8 +5,8 @@
 - Approved design: Draft Git blob `a2eee48756e233b0e79953f2fbc829c800c5dd6d`, approved by the user.
 - Previous approved design: Draft Git blob `71c9c091dd26cf09f31bfc22eb20ab094be6545d`, approved by the user before the route replacement.
 - PRD: [Game system review filters](../prd/0016-game-system-review-filters.md).
-- PRD source revision: Approved PRD Git blob `0789263b90d706fb28296e29e2b95e736a7a0715`.
-- Codebase inspected at: `7d0303ec6762f4b779ca01d8c3a40c9cebafc1f7`, with the earlier general GET changes in the working tree.
+- PRD source revision: Git blob `ab51a08ea9f0c659c503b9e010e6021bde5670ee`.
+- Codebase inspected at: `493947952260bc355dc915367a345fbafe9b11ff` for the web revision.
 - Related PRDs/SDDs: [Ratings and reviews](0016-game-system-ratings-and-reviews.md); [shared list queries](0009-shared-list-queries.md#sorting-and-page-validation); [account deletion](0007-user-deletion.md#attribution-across-retained-histories); [API errors](0010-api-infrastructure.md#errors-and-validation).
 
 - Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
@@ -39,7 +39,7 @@ Keep review item fields, write permissions, and stored relationships. Rename the
 
 Validate the request with `RequestValidationHelper`. Start from `Reviews.AsNoTracking()` with `SoftDelete` enabled. Apply an equality predicate for each filter that has a value. If both filters have values, require both predicates to match.
 
-Do not look up the parent or the author separately. Pass the filtered query to `ToPagedResponseAsync` with the existing sort map and `ToResponse` mapper. The count and page reads use the same predicates. They remain separate reads and can see different commits. If parent deletion commits before the item query, that query must not return its reviews.
+Do not look up the parent or the author separately. Pass the filtered query to `ToPagedResponseAsync` with the existing sort map and `ReviewMapper.ListProjection`. The count and page reads use the same predicates. They remain separate reads and can see different commits. If parent deletion commits before the item query, that query must not return its reviews.
 
 ### Review writes
 
@@ -55,7 +55,7 @@ If the parent or review is missing or hidden at lookup, return 404. If an overla
 
 | Route | Permission | Success |
 |---|---|---|
-| `GET /api/reviews` | Any recognized role. | 200 with `PagedResponse<ReviewResponse>`. |
+| `GET /api/reviews` | Any recognized role. | 200 with `PagedResponse<ReviewListItemResponse>`. |
 | `POST /api/reviews` | Any recognized role without a review on the selected active game system. | 201 with `ReviewResponse` and `Location: /api/reviews/{reviewId}`. |
 | `PUT /api/reviews/{reviewId:long}` | Author only. | 200 with `ReviewResponse`. |
 | `DELETE /api/reviews/{reviewId:long}` | Author or a caller who meets `AppPolicies.RequireModerator`. | 204 without a body. |
@@ -73,7 +73,7 @@ The controller uses `AppPolicies.RequireUser` for every action. Staff cannot byp
 
 A valid filter with no matches returns 200 with no items and a total count of zero. This applies to unknown authors and missing or hidden game systems.
 
-Keep the existing page envelope and review fields: `id`, `rating`, `text`, `authorId`, and `createdAt`. Read `authorId` from the review. Do not add game system or author profile fields. Generated OpenAPI schema names use the new DTO names.
+Keep the page envelope, `id`, `rating`, `text`, `authorId` and `createdAt`. For list items, project `gameId`, `gameName`, `gameLogoId` and an optional directory `author` in the paged query. Use `VisibleDirectoryUsers`. Keep the original `authorId` and omit unavailable authors. Do not change write responses.
 
 ### Write requests and failures
 

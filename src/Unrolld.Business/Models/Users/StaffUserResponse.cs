@@ -11,6 +11,8 @@ public class StaffUserResponse
     public string? Email { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Roles { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ProfilePictureId { get; set; }
     public bool IsBanned { get; set; }
     public bool IsDeleted { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

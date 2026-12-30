@@ -2,6 +2,7 @@
 
 - Feature: `notifications`
 - Status: Approved
+- Approved display details: The user approved Git blob `a82a3812dcf95748e762da2d1142f00a5eea799a` and confirmed avatar placement.
 - Approved `CampaignModeChanged` revision: Git blob `4aeea32b32093350ec51250bd23d3f3d0e18845f`, approved by the user.
 - Approved `CampaignDaysChanged` revision: Draft Git blob `dc3aa8b40fd601995a0c464f47dc0783246f368d`, approved by the user.
 - Approved kind and context revision: The user approved draft Git blob `dd5bd1f834fdf951048d5f4799145cf75bba3460`.
@@ -29,7 +30,7 @@ As a user, I want to view my notifications and identify unseen messages so that 
 
 - Store notifications with a title, a description, one recipient, a seen status, a kind, and navigation context.
 - One query operation for the recipient's paged notifications, with unseen-only and all modes.
-- One operation that marks a specified collection of the recipient's notifications as seen.
+- Mark a specified collection or all of the recipient's unseen notifications as seen.
 - One separate operation that returns the recipient's unseen count without a notification page.
 - Automatically delete seen notifications after 30 days. Remove all of the recipient's notifications when their account is deleted.
 
@@ -39,7 +40,7 @@ As a user, I want to view my notifications and identify unseen messages so that 
 - Friend-request workflows. They are cancelled.
 - Frontend notification UI and real-time delivery.
 - Mobile push delivery, including FCM and APNs. The selection of events for push is separate work.
-- A user action to mark a notification as unseen or to mark all notifications as seen without specifying their IDs.
+- A user action to mark a notification as unseen.
 
 Historical API and schema sketches do not define requirements for this story.
 
@@ -51,7 +52,7 @@ Historical API and schema sketches do not define requirements for this story.
 4. The query shows unseen notifications by default. The recipient can select all to include both seen and unseen notifications that have not expired.
 5. Both modes show the newest notifications first and use the existing pagination rules. Notifications with the same creation time keep a stable order while the data does not change.
 6. The separate count operation returns the total number of unseen notifications for the recipient. The count does not depend on a query page or filter. It is zero when the recipient has no unseen notifications.
-7. A mark-as-seen request must specify 1 to 100 notification IDs. It marks only the selected unseen notifications as seen.
+7. A selection requires 1 to 100 notification IDs. It marks only the selected unseen notifications as seen. The separate mark-all action applies to all unread messages for the signed-in recipient across all pages.
 8. The operation succeeds without a change if all selected notifications are available and already seen. If any selected notification is missing, expired, or has a different recipient, the operation rejects the entire request. The rejection does not identify which notifications were unavailable.
 9. After a successful seen status change, subsequent list and count requests use the saved status.
 10. A seen notification expires 30 days after it was first marked as seen. Later requests do not change the expiry time.
@@ -80,7 +81,9 @@ Historical API and schema sketches do not define requirements for this story.
 [PRD 0029](0029-oneshot-to-recurring-conversion.md#business-rules) defines when to send `CampaignModeChanged`.
 [PRD 0034](0034-personal-yearly-play-recap.md#delivery-retention-and-access) defines when to send `YearlyRecapReady`.
 
-`campaignId` identifies the future campaign record. It does not identify a game in the catalog.
+`campaignId` identifies the campaign, not the catalog game.
+Show current names for visible users and available campaigns in the inbox. Keep display details separate from the required context.
+Do not show a hidden account's name, picture or profile link. Keep the message available without these details.
 
 For `NewFollower`, `actorUserId` identifies the follower. For `InvitationReceived`, it identifies the sender. For `InvitationAccepted` and `InvitationDeclined`, it identifies the user who responded. For all other kinds with an actor, it identifies the user who did the action. `YearlyRecapReady` has no actor.
 
@@ -99,16 +102,19 @@ For `NewFollower`, `actorUserId` identifies the follower. For `InvitationReceive
 | US-0018-AC-09 | A signed-in recipient requests the unseen count without querying a list. | The count includes all unseen notifications for the recipient and no notifications for other recipients. It does not return notification items. It decreases after a successful seen status change and is zero when no unseen notifications remain. A caller who is not signed in cannot get a count. |
 | US-0018-AC-10 | A recipient reads a notification from the inbox. | The response contains the kind as a stable string and the context with only the fields for that kind. |
 | US-0018-AC-11 | The application tries to create a notification with an unknown kind or missing or incompatible context data. | Creation fails without a database change. |
+| US-0018-AC-12 | A recipient marks all notifications as seen. | Mark all their unseen messages, even if there are more than 100. Preserve previous seen times and other recipients' messages. An empty inbox requires no change. |
+| US-0018-AC-13 | The recipient reads an event about a person or campaign. | Show current visible names and the available game logo for either campaign mode. Keep each visible user's avatar before their username. Keep the notification if the related user, campaign or logo is unavailable. |
 
 ## Confirmed decisions and precedents
 
 | Decision | User-confirmed answer or explicitly adopted source section |
 |---|---|
+| Show available event details without changing access. | The user requested linked names and game logos in [WEB-48–49](0035-mobile-web-frontend.md#acceptance-criteria). |
 | Keep notification access private and exclude delivery and triggers. | The supplied description and acceptance criteria define the scope. The new-follow trigger remains in #58. |
 | Use the shared pagination rules. | The user selected unseen only by default and an all option. |
 | Provide a separate unseen count operation. | The user requested a count endpoint in addition to the query and mark-as-seen endpoints. |
 | Show newest notifications first in both modes. | The user selected newest first with a stable order for equal creation times. |
-| Mark explicit collections as seen only. | The user selected a maximum of 100 IDs and no mark-all action. Reject the entire request when any selected notification is unavailable. |
+| Keep selection and mark-all actions separate. | [WEB-38](0035-mobile-web-frontend.md#acceptance-criteria) adds mark-all. Keep the 100-ID limit and validation for explicit selections. |
 | Allow retries of seen status changes. | The user selected a successful result without a change if all selected notifications are available and already seen. |
 | Delete seen notifications after 30 days. | The user selected automatic deletion 30 days after the first seen status change. Later requests do not restart the clock. |
 | Remove notifications on account deletion. | The user selected removal, as for [profile favorites](0015-profile-favorite-games.md#business-rules). |

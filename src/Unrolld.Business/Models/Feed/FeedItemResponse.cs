@@ -13,6 +13,9 @@ public sealed class FeedItemResponse
     public DateTime? RecordedAt { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? RecordedAtLocal { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateOnly? PlayedOn { get; init; }
 
     public required FeedItemContext Context { get; init; }

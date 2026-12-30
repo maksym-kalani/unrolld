@@ -2,6 +2,7 @@
 
 - Feature: `followed-user-activity-feed`
 - Status: Approved
+- Approved campaign logos: The user approved Git blob `bc662a5214c4604bed606cceea6c121484decedf`.
 - Approved profile picture revision: The user approved draft Git blob `a5440a7011743f40e48b7ffcdff291682df21271`.
 - Approved baseline: The user approved draft Git blob `e5dbe2f01f71014f039a0447e306846e1f0e901e`.
 - Task: [Unrolld #66 (Vikunja 292)](https://todo.laufin.xyz/tasks/292).
@@ -60,7 +61,7 @@ As a signed-in user, I want an activity feed for the people I follow so that I c
 
 ### Item details and pages
 
-1. An item identifies its activity type and followed account. It shows the current username and profile picture if available. A review item identifies the review and game system and shows the current game name. A campaign item identifies the campaign and shows its current name. A first-play item identifies the game and shows its current name.
+1. An item identifies its activity type and followed account. It shows the current username and profile picture if available. A review item identifies the review and game system and shows the current game name. A campaign item identifies the campaign and shows its current name and available game logo. A first-play item identifies the game and shows its current name.
 2. Campaign joins and completions use the time the application recorded each event. A first-play item shows the credited session's calendar date in the instance time zone, without a time of day. Show the latest date first. Timed items on the same date use the latest time first. Keep a stable order while the data does not change.
 3. Combine all visible items before selecting a page. Use the existing numbered pages and count only visible items. No matches gives an empty list with a zero total.
 
@@ -80,11 +81,13 @@ As a signed-in user, I want an activity feed for the people I follow so that I c
 | US-0033-AC-10 | An attendance correction, cancellation, restoration, or session deletion changes the user's earliest credited date. | The item shows the earliest date that still gives credit. The item is absent if no credit remains. |
 | US-0033-AC-11 | A game with first-play items is soft-deleted and later restored. | Its first-play items are absent while the game is hidden. Restoration shows them if attendance credit still exists. |
 | US-0033-AC-12 | A followed user has no profile picture, adds or replaces it, or removes it. | Every visible item for that user shows the current picture if available. The feed does not show an earlier picture after replacement or removal. |
+| US-0033-AC-13 | A user reads a join or completion for a campaign or oneshot. | Show the current logo of the visible game when available. Keep the item and its campaign name if the game is hidden or has no logo. |
 
 ## Confirmed decisions and precedents
 
 | Decision | User-confirmed answer or explicitly adopted source section |
 |---|---|
+| Show game logos for both campaign modes. | The user selected [WEB-49](0035-mobile-web-frontend.md#acceptance-criteria). |
 | Use one-way follows and the three original activities. | [Task #66](https://todo.laufin.xyz/tasks/292) replaces the historical friend feed and its event list. |
 | Keep existing visibility rules. | [User follows](0020-user-follows.md#business-rules) defines how bans, deletion, and permissions affect feed eligibility. |
 | Include returns, not campaign creation. | The user selected each invitation-based join. [Campaign participation](0023-campaign-participation-and-master-transfer.md#joining-and-returning) defines this operation. |

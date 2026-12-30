@@ -5,13 +5,13 @@
 - Approved design: The user approved draft Git blob `f797b23e3ee94e25b2a47e557203ef3929275b78`.
 - PRD: [Instance time zone](../prd/0019-instance-time-zone.md).
 - PRD source revision: Git blob `294a3e3db436f5ca9dc1d10e95829700fa2c81e4`.
-- Codebase inspected at: `db3bd58e1e5e44de8e3fc04d18bf6fc6e2fc948a`.
+- Codebase inspected at: `493947952260bc355dc915367a345fbafe9b11ff` with the current feed and notification changes.
 - Related SDDs: [Project standards](0001-project-standards.md), [File uploads](0018-file-uploads.md#storage-and-writes), [NixOS deployment](0026-nixos-deployment.md#nixos-options), [Notifications](0027-notifications.md), and [Scheduled jobs](0028-scheduled-jobs.md).
 
 ## Context and constraints
 
 Unrolld has no shared local calendar service. Notifications use `TimeProvider` for UTC time. The cleanup job uses an elapsed interval.
-The instance time zone is for calendar rules only. This story adds no calendar feature or HTTP endpoint.
+Use the instance time zone for calendar rules and [feed, notification and invitation display](0046-mobile-web-frontend.md#notification-display-and-profile-tabs). No separate time zone endpoint is necessary.
 
 ## Decisions and alternatives
 

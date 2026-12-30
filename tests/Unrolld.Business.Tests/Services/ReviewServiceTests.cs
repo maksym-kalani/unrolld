@@ -175,9 +175,15 @@ public sealed class ReviewServiceTests
     public async Task QueryAsync_OnSelectedDependencyRows_MapsCountAndEveryReview(bool populated)
     {
         // Arrange
-        Review[] items = populated ? [new() { Id = 118L, AuthorId = 14L, Rating = 2, Text = "First" }, new() { Id = 119L, AuthorId = 14L, Rating = 5, Text = "Second" }] : [];
-        var reviews = new MockQuery<Review>(items);
+        ReviewListItemResponse[] items = populated
+            ? [new() { Id = 118L, AuthorId = 14L, Rating = 2, Text = "First" },
+                new() { Id = 119L, AuthorId = 14L, Rating = 5, Text = "Second" }] : [];
+        var reviews = new MockQuery<Review>();
+        var selected = new MockQuery<ReviewListItemResponse>(items);
+        var users = new MockQuery<User>();
+        context.Users.Returns(users.Rows);
         context.Set<Review>().Returns(reviews.Rows);
+        reviews.Provider.CreateQuery<ReviewListItemResponse>(Arg.Any<Expression>()).Returns(selected.Rows);
         reviews.Provider.ExecuteAsync<Task<int>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(populated ? 7 : 0));
         var request = new ReviewQueryRequest { Page = 2, PageSize = 3, GameId = populated ? 120L : null, AuthorId = populated ? 14L : null };
 

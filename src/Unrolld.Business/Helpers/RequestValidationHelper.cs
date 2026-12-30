@@ -45,14 +45,26 @@ internal static class RequestValidationHelper
         if (!Validator.TryValidateObject(request, new ValidationContext(request), errors, true))
             throw new BusinessValidationException(string.Join(" ", errors.Select(e => e.ErrorMessage)));
 
-
         if (request is CreateGameRequest createRequest)
+        {
             Validate(createRequest.Links);
+            if (createRequest.Tags is { } initialTags)
+            {
+                ValidateTags(initialTags);
+                if (initialTags.Distinct(StringComparer.Ordinal).Count() != initialTags.Length)
+                    throw new BusinessValidationException(StringConstants.GameTagAlreadyAssigned);
+            }
+        }
         else if (request is UpdateGameRequest updateRequest)
             Validate(updateRequest.Links);
-        else if (request is GameQueryRequest { Tags: { } tags })
-            foreach (var value in tags)
-                Validate(new GameTagRequest { Value = value });
+        else if (request is GameQueryRequest games)
+        {
+            if (games.Tags is { } tags)
+                ValidateTags(tags);
+            if (games.FavoriteUserId.HasValue && games.WishlistUserId.HasValue
+                || games.State != GameState.Active && (games.FavoriteUserId ?? games.WishlistUserId).HasValue)
+                throw new BusinessValidationException(StringConstants.InvalidGameSelection);
+        }
         else if (request is ReplaceUserProfileLinksRequest replaceRequest)
             foreach (var link in replaceRequest.Links ?? [])
                 Validate((object?)link);
@@ -88,6 +100,12 @@ internal static class RequestValidationHelper
 
         foreach (var link in links)
             Validate((object?)link);
+    }
+
+    private static void ValidateTags(string[] tags)
+    {
+        foreach (var value in tags)
+            Validate(new GameTagRequest { Value = value });
     }
 
     private static void ValidateWeekdays(string[] weekdays)

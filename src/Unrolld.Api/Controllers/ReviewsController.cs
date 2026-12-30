@@ -13,7 +13,7 @@ namespace Unrolld.Controllers;
 public class ReviewsController(IReviewService service) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<PagedResponse<ReviewResponse>>> Query(
+    public async Task<ActionResult<PagedResponse<ReviewListItemResponse>>> Query(
         [FromQuery] ReviewQueryRequest request, CancellationToken ct) =>
         await service.QueryAsync(request, ct);
 

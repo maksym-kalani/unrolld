@@ -4,7 +4,7 @@
 - Status: Approved
 - Approved design: Draft Git blob `b5f067bb4cab56dd97eb0d51603a5effdfe6298d`, approved by the user.
 - PRD: [Profile favorite games](../prd/0015-profile-favorite-games.md).
-- PRD source revision: Git blob `76a0f641c0cea0fcb97c0e02ac4c0a4c5315be35`, which records approval of draft blob `d1c4bc7d6cb516fb3659d0484630160d88f5a4da`.
+- PRD source revision: Git blob `a1d273c1855f4fff31a2a4a039cc395c545b98ba`.
 - Codebase inspected at: `940233e407c72c904aea658798edd8134fb1e942`.
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md); [account access](0002-account-access.md#account-concurrency-and-atomic-writes); [user deletion](0007-user-deletion.md); [soft delete](0015-shared-soft-delete.md); [reviews](0016-game-system-ratings-and-reviews.md); [tags](0020-game-system-tags.md); [user profiles](0021-user-profiles.md).
 
@@ -38,7 +38,7 @@ Register `SoftDelete` on the favorite entity with the predicate `Game.DeletedAt 
 Extend `UsersController`, `IUsersService`, and `UsersService`. Keep account and catalog persistence in the existing service and EF Core layers.
 Keep the `VisibleDirectoryUsers` query, its UTC ban-evaluation time, and exact ID match. Extend the no-tracking projection to include favorites.
 Use `AsSplitQuery()` for this projection only. Select the current game system ID, name, and logo reference. Do not load file contents or metadata.
-Sort by `AddedAt` descending and `GameId` ascending. Do not expose the timestamp or add page controls.
+Sort by `AddedAt` descending and `GameId` ascending. Do not expose the timestamp or add page controls to the profile response. Use the [catalog filters](0043-game-wishlists-and-selection-counts.md#contracts-and-access-control) for the paged web tab.
 
 ### Validation and writes
 

@@ -431,7 +431,8 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         return context.CampaignInvitations.AsNoTracking()
             .Where(invitation => invitation.RecipientUserId == recipientId && invitation.Decision == null)
             .ToPagedResponseAsync(page, query => query.OrderByDescending(invitation => invitation.CreatedAt)
-                .ThenBy(invitation => invitation.Id), CampaignInvitationMapper.Project(visibleSenders), item => item, ct);
+                .ThenBy(invitation => invitation.Id), CampaignInvitationMapper.Project(visibleSenders, context.Games),
+                item => item.WithLocalTime(instanceZone), ct);
     }
 
     /// <inheritdoc />
@@ -779,7 +780,7 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         {
             await using var transaction = await context.Database.BeginTransactionAsync(ct);
             var (character, _) = await LoadOwnedCharacterForWriteAsync(id, characterId, ct);
-            var picture = character.PictureId is { } pictureId ? await LoadCharacterPictureAsync(pictureId, ct) : null;
+            var picture = character.PictureId is { } pictureId ? await LoadPictureAsync(pictureId, ct) : null;
             context.CampaignCharacters.Remove(character);
             if (picture is not null)
                 context.StoredFiles.Remove(picture);
@@ -795,8 +796,17 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task<(StoredFilePictureResponse Picture, bool Created)> SetCharacterPictureAsync(long id, long characterId,
-        string fileName, string mediaType, Stream content, CancellationToken ct = default)
+    public Task<(StoredFilePictureResponse Picture, bool Created)> SetCharacterPictureAsync(long id, long characterId,
+        string fileName, string mediaType, Stream content, CancellationToken ct = default) =>
+        SetPictureAsync(id, characterId, fileName, mediaType, content, ct);
+
+    /// <inheritdoc />
+    public Task<(StoredFilePictureResponse Picture, bool Created)> SetCampaignPictureAsync(long id,
+        string fileName, string mediaType, Stream content, CancellationToken ct = default) =>
+        SetPictureAsync(id, null, fileName, mediaType, content, ct);
+
+    private async Task<(StoredFilePictureResponse Picture, bool Created)> SetPictureAsync(long id, long? characterId,
+        string fileName, string mediaType, Stream content, CancellationToken ct)
     {
         var staged = await files.StageAsync(StoredFileKind.Picture, StoredFileLimits.CatalogPictureBytes,
             fileName, mediaType, content, ct);
@@ -805,12 +815,12 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         try
         {
             transaction = await context.Database.BeginTransactionAsync(ct);
-            var (character, userId) = await LoadOwnedCharacterForWriteAsync(id, characterId, ct);
-            var previous = character.PictureId is { } previousId ? await LoadCharacterPictureAsync(previousId, ct) : null;
+            var (pictureId, setPicture, userId) = await LoadPictureTargetAsync(id, characterId, ct);
+            var previous = pictureId is { } previousId ? await LoadPictureAsync(previousId, ct) : null;
             var picture = staged.ToEntity(StoredFileKind.Picture, userId);
             context.StoredFiles.Add(picture);
             await context.SaveChangesAsync(ct);
-            character.PictureId = picture.Id;
+            setPicture(picture.Id);
             if (previous is not null)
                 context.StoredFiles.Remove(previous);
             await context.SaveChangesAsync(ct);
@@ -836,15 +846,22 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
     }
 
     /// <inheritdoc />
-    public async Task RemoveCharacterPictureAsync(long id, long characterId, CancellationToken ct = default)
+    public Task RemoveCharacterPictureAsync(long id, long characterId, CancellationToken ct = default) =>
+        RemovePictureAsync(id, characterId, ct);
+
+    /// <inheritdoc />
+    public Task RemoveCampaignPictureAsync(long id, CancellationToken ct = default) => RemovePictureAsync(id, null, ct);
+
+    private async Task RemovePictureAsync(long id, long? characterId, CancellationToken ct)
     {
         try
         {
             await using var transaction = await context.Database.BeginTransactionAsync(ct);
-            var (character, _) = await LoadOwnedCharacterForWriteAsync(id, characterId, ct);
-            var pictureId = character.PictureId ?? throw new NotFoundException(StringConstants.StoredFileNotFound);
-            var picture = await LoadCharacterPictureAsync(pictureId, ct);
-            character.PictureId = null;
+            var (pictureId, setPicture, _) = await LoadPictureTargetAsync(id, characterId, ct);
+            if (pictureId is null)
+                throw new NotFoundException(StringConstants.StoredFileNotFound);
+            var picture = await LoadPictureAsync(pictureId.Value, ct);
+            setPicture(null);
             context.StoredFiles.Remove(picture);
             await context.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
@@ -884,7 +901,25 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         return (character, actor.Id);
     }
 
-    private Task<StoredFile> LoadCharacterPictureAsync(long id, CancellationToken ct) =>
+    private async Task<(long? PictureId, Action<long?> SetPicture, long UserId)> LoadPictureTargetAsync(
+        long id, long? characterId, CancellationToken ct)
+    {
+        if (characterId is { } targetId)
+        {
+            var (character, userId) = await LoadOwnedCharacterForWriteAsync(id, targetId, ct);
+            return (character.PictureId, value => character.PictureId = value, userId);
+        }
+
+        var actorId = authContext.GetUserIdOrThrow();
+        var (campaign, actor) = await LoadGroupAsync(id, actorId, ct);
+        RequireCampaignManager(campaign, actorId);
+        RequireNotEndedCampaign(campaign);
+        await CoordinateAccountsAsync([], actor, ct);
+        await AdvanceCampaignVersionsAsync([campaign], ct);
+        return (campaign.PictureId, value => campaign.PictureId = value, actorId);
+    }
+
+    private Task<StoredFile> LoadPictureAsync(long id, CancellationToken ct) =>
         context.StoredFiles.SingleAsync(file => file.Id == id && file.Kind == StoredFileKind.Picture, ct);
 
     /// <inheritdoc />
@@ -1317,9 +1352,19 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         if (request.Status is { } status)
             sessions = sessions.Where(row => row.Status == status);
 
+        if (request.Period == CampaignSessionPeriod.Past)
+            sessions = sessions.Where(row => row.Session.Date < today);
+        else if (request.Period == CampaignSessionPeriod.Upcoming)
+            sessions = sessions.Where(row => row.Session.Date == null || row.Session.Date >= today);
+
         var page = await sessions.ToPagedResponseAsync(new PagedRequest { Page = request.Page, PageSize = request.PageSize },
-            query => query.OrderBy(row => row.Session.Date == null).ThenByDescending(row => row.Session.Date)
-                .ThenBy(row => row.Session.Id), row => row, row => row.ToResponse(), ct);
+            query =>
+            {
+                var dated = query.OrderBy(row => row.Session.Date == null);
+                var ordered = request.Period is null ? dated.ThenByDescending(row => row.Session.Date)
+                    : dated.ThenBy(row => row.Session.Date);
+                return ordered.ThenBy(row => row.Session.Id);
+            }, row => row, row => row.ToResponse(), ct);
         if (page.TotalCount == 0 && !await context.Campaigns.AnyAsync(campaign => campaign.Id == id, ct))
             throw new NotFoundException(StringConstants.CampaignNotFound);
 
@@ -1500,13 +1545,14 @@ public sealed class CampaignService(AppDbContext context, IAuthContext authConte
         return await query.ToPagedResponseAsync(request, SortMap, campaign => new CampaignCurrentRow
         {
             Campaign = campaign,
+            GameLogoId = context.Games.Where(game => game.Id == campaign.GameId).Select(game => game.LogoId).FirstOrDefault(),
             MasterUserId = campaign.MasterAssignments.Where(assignment => assignment.EndedAt == null)
                 .Select(assignment => (long?)assignment.UserId).SingleOrDefault(),
             UserIds = campaign.Participants.Where(participant => participant.Periods.Any(period => period.EndedAt == null))
                 .OrderBy(participant => participant.Id).Select(participant => participant.UserId).ToList(),
             Weekdays = campaign.ScheduleRevisions.OrderByDescending(revision => revision.Revision)
                 .Select(revision => revision.Weekdays).FirstOrDefault(),
-        }, result => result.Campaign.ToResponse(result.MasterUserId, result.UserIds, result.Weekdays), ct);
+        }, result => result.Campaign.ToResponse(result.MasterUserId, result.UserIds, result.Weekdays, result.GameLogoId), ct);
     }
 
     /// <inheritdoc />

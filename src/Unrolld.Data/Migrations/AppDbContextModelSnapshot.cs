@@ -179,6 +179,9 @@ namespace Unrolld.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<long?>("PictureId")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(7)
@@ -198,6 +201,8 @@ namespace Unrolld.Data.Migrations
                     b.HasIndex("CreatorUserId");
 
                     b.HasIndex("GameId");
+
+                    b.HasIndex("PictureId");
 
                     b.ToTable("Campaigns");
                 });
@@ -1304,6 +1309,11 @@ namespace Unrolld.Data.Migrations
                         .HasForeignKey("GameId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Unrolld.Data.Entities.StoredFile", null)
+                        .WithMany()
+                        .HasForeignKey("PictureId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.CampaignCharacter", b =>

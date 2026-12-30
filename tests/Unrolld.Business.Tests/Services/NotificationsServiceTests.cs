@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using NSubstitute;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Interfaces;
+using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Notifications;
 using Unrolld.Business.Services;
 using Unrolld.Data;
@@ -24,7 +25,7 @@ public sealed class NotificationsServiceTests
     {
         database = Substitute.For<DatabaseFacade>(context);
         context.Database.Returns(database);
-        sut = new NotificationsService(context, authContext, clock);
+        sut = new NotificationsService(context, authContext, clock, NodaTime.DateTimeZoneProviders.Tzdb["Europe/Kyiv"]);
         context.ClearReceivedCalls();
     }
 
@@ -73,6 +74,8 @@ public sealed class NotificationsServiceTests
         Assert.Equal(request.Context.CampaignId, result.Context.CampaignId);
         Assert.Equal(request.Context.NewMasterUserId, result.Context.NewMasterUserId);
         Assert.Equal(now.UtcDateTime, result.CreatedAt);
+        Assert.Equal(TimeSpan.FromHours(2), result.CreatedAtLocal.Offset);
+        Assert.Equal(now, result.CreatedAtLocal);
         Assert.False(result.IsSeen);
         await context.Received(1).SaveChangesAsync(cancellation.Token);
         await database.DidNotReceive().BeginTransactionAsync(Arg.Any<CancellationToken>());
@@ -216,10 +219,18 @@ public sealed class NotificationsServiceTests
         // Arrange
         authContext.UserId.Returns(17L);
         clock.GetUtcNow().Returns(new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        Notification[] items = populated ? [new() { Id = 151L, RecipientId = 17L, Title = "Title", Description = "Description", Kind = NotificationKind.NewFollower, ActorUserId = 11L, SeenAt = DateTime.UnixEpoch }] : [];
+        Notification[] items = populated ? [new() { Id = 151L, CreatedAt = new DateTime(2025, 7, 1, 0, 0, 0, DateTimeKind.Utc), RecipientId = 17L, Title = "Title", Description = "Description", Kind = NotificationKind.NewFollower, ActorUserId = 11L, SeenAt = DateTime.UnixEpoch }] : [];
         var notifications = new MockQuery<Notification>(items);
         context.Set<Notification>().Returns(notifications.Rows);
         notifications.Provider.ExecuteAsync<Task<int>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(populated ? 7 : 0));
+        var invitations = new MockQuery<CampaignInvitation>();
+        context.Set<CampaignInvitation>().Returns(invitations.Rows);
+        var users = new MockQuery<User>();
+        context.Users.Returns(users.Rows);
+        var pending = new MockQuery<CampaignInvitationResponse>();
+        invitations.Provider.CreateQuery<CampaignInvitationResponse>(Arg.Any<Expression>()).Returns(pending.Rows);
+        var projected = new AsyncRows<NotificationQueryRow>(items.Select(item => new NotificationQueryRow { Notification = item }).ToArray());
+        notifications.Provider.CreateQuery<NotificationQueryRow>(Arg.Any<Expression>()).Returns(projected);
 
         // Act
         var result = await sut.QueryAsync(new NotificationQueryRequest { Filter = filter, Page = 2, PageSize = 3 });
@@ -227,7 +238,9 @@ public sealed class NotificationsServiceTests
         // Assert
         Assert.Equal((2, 3, populated ? 7 : 0), (result.Page, result.PageSize, result.TotalCount));
         Assert.Equal(items.Select(item => (item.Id, item.SeenAt.HasValue)), result.Items.Select(item => (item.Id, item.IsSeen)));
-        clock.Received(filter == "all" ? 1 : 0).GetUtcNow();
+        if (populated)
+            Assert.Equal(TimeSpan.FromHours(3), Assert.Single(result.Items).CreatedAtLocal.Offset);
+        clock.Received(1).GetUtcNow();
     }
 
     [Fact]

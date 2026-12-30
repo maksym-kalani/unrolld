@@ -10,6 +10,12 @@ public class GameQueryRequest : PagedRequest
 
     public string[]? Tags { get; set; }
 
+    [Range(1, long.MaxValue)]
+    public long? FavoriteUserId { get; set; }
+
+    [Range(1, long.MaxValue)]
+    public long? WishlistUserId { get; set; }
+
     [EnumDataType(typeof(GameState))]
     public GameState State { get; set; }
 }

@@ -8,7 +8,7 @@ namespace Unrolld.Business.Interfaces;
 public interface IAuthService
 {
     /// <summary>
-    /// Creates an account and issues access and refresh tokens.
+    /// Creates an account and issues tokens. Same-origin web registration also signs in the browser.
     /// </summary>
     /// <param name="request">The account details and password.</param>
     /// <param name="ct">The cancellation token.</param>
@@ -23,6 +23,13 @@ public interface IAuthService
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The issued tokens and access-token expiry time.</returns>
     Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Issues tokens for an eligible account with a valid Identity session.
+    /// </summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The issued tokens and access-token expiry time.</returns>
+    Task<AuthResponse> RestoreBrowserSessionAsync(CancellationToken ct = default);
 
     /// <summary>
     /// Replaces an active refresh token for an eligible account.
