@@ -1,7 +1,7 @@
 # Personal yearly play recap — PRD 0034
 
 - Feature: `personal-yearly-play-recap`
-- Status: Approved baseline with a user-confirmed catalog and review revision.
+- Status: Approved baseline with user-confirmed catalog, review, and web viewer revisions.
 - Approved baseline: The user approved draft Git blob `cca12a16a9161009b98adf213f239c0fab18f4a5`.
 - Catalog and review revision: The user selected existing records only, with no backfill or new history capture.
 - Task: [Unrolld #80 (Vikunja 309)](https://todo.laufin.xyz/tasks/309).
@@ -27,6 +27,7 @@ As a user, I want to read my yearly recap so that I can review my play activity,
 - Annual issue generation, catch-up, and private access to stored results.
 - Play activity, session roles, shared play, play frequency, catalog additions, and review creation.
 - One in-app notification for each new recap.
+- A private recap list and viewer in the web application. Use the user-selected `recaps-v3` design.
 
 ## Non-goals
 
@@ -34,7 +35,7 @@ As a user, I want to read my yearly recap so that I can review my play activity,
 - Session times, measured or estimated hours, campaign completion or conversion metrics, and extra streak types.
 - Comparisons with other users, percentiles, independent verification, or manual confirmation of regular sessions.
 - Backfill, new catalog or review history, event sourcing, a reporting platform, and recalculation after publication.
-- Push or email delivery, sharing, and a fixed order for visual cards.
+- Push or email delivery and public sharing links.
 
 ## Business rules
 
@@ -86,6 +87,13 @@ As a user, I want to read my yearly recap so that I can review my play activity,
 - Reading stored issues does not calculate results or trigger generation.
 - On account deletion, remove the owner's recaps. Keep historical participation credit in other owners' results. Apply the existing notification cleanup rules.
 
+### Web recap list and viewer
+
+- Show the list on the signed-in user's own Statistics tab. Place it immediately to the right of the statistics on wide screens and below the statistics on phones. Do not show the list on another profile.
+- Open an issue from the list or its recap-ready notification. Return to the page that opened the viewer.
+- Show all 19 metrics in the v3 viewer. Keep tied entries and distinguish months by year. Use real issue data. Do not show sample issues or sample results.
+- Let users change cards with buttons, arrow keys, or a swipe. Show a plain card counter with no action. Use a back arrow with no visible text. Let users save the current card as a branded PNG. The application does not publish the image.
+
 ## Acceptance criteria
 
 | ID | Given / when | Expected observable result |
@@ -105,6 +113,8 @@ As a user, I want to read my yearly recap so that I can review my play activity,
 | US-0034-AC-13 | A user queries recaps across multiple issues. Source data changes after publication. | The user receives only their own stored results, newest first by default, with shared pagination and an optional year filter. Corrections do not change results or trigger generation on read. |
 | US-0034-AC-14 | An account with a recap and a recap notification is deleted. | The private recap and notification are removed. Other owners keep their historical credit. |
 | US-0034-AC-15 | An instance first enables recaps in 2027 or later. | Its first issue uses the rollout year. If that issue is already due, generation starts after startup without changing the reporting dates. |
+| US-0034-AC-16 | The user opens their Statistics tab on a wide screen or a phone. | Their recaps appear to the right or below, respectively. An empty list explains that no recap is available. Another profile has no recap list. |
+| US-0034-AC-17 | The user opens an issue from Statistics or Notifications. | The viewer shows the stored results in v3 cards. The user can navigate and save a card, and return to the entry page with the back arrow. The card counter does not respond to input. An unavailable issue has no demo result. |
 
 ## Confirmed decisions and precedents
 
@@ -115,6 +125,7 @@ As a user, I want to read my yearly recap so that I can review my play activity,
 | Use the rollout year for later deployments. Exclude registrations at or after the scheduled period end. | The user selected the rollout year and the planned eligibility cutoff during the PRD review. |
 | Count only existing wishlist entries, favorites, and reviews at generation. Do not backfill, add history capture, or report removal counts. | The user selected existing records only. This replaces the earlier history decision. |
 | Use consecutive ranking positions, show no most-active month for zero play, and remove the owner's recaps on deletion. | The user selected these rules during the PRD review. Recap-only activity records are no longer in scope. |
+| Use the v3 design for the viewer and place the list beside Statistics or below it on mobile. | The user selected the `recaps-v3` handoff and the responsive profile placement. |
 | Share play credit, role attribution, and the instance calendar with existing behavior. | [PRD 0019](0019-instance-time-zone.md), [PRD 0028](0028-automatic-campaign-session-accounting.md), and [PRD 0031](0031-profile-statistics.md). |
 
 ## Open questions

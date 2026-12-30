@@ -8,6 +8,19 @@ export type StaffUser = User & { createdAt: string; email?: string; roles?: stri
 export type Ban = { id: Id; userId: Id; userEmail: string; bannedAt: string; bannedUntil?: string; reason: string; bannedByEmail?: string; unbannedAt?: string; unbannedByEmail?: string; unbanReason?: string; isActive: boolean }
 export type GameSummary = { gameId: Id; name: string; logoId?: Id | null }
 export type Statistics = { masterSessionCount: Id; playerSessionCount: Id; gameCount: Id; campaignCount: Id }
+export type RecapRank = { position: number; count: Id; gameId?: Id; campaignId?: Id; userId?: Id; tag?: string }
+export type RecapMonth = { year: number; month: number }
+export type RecapMonthlySessions = RecapMonth & { sessionCount: Id }
+export type Recap = {
+  id: Id; year: number; periodStartDate: string; periodEndDateExclusive: string; generatedAt: string
+  metrics: {
+    playActivity: { sessionCount: Id; gameCount: Id; campaignCount: Id; topGames: RecapRank[]; topCampaigns: RecapRank[]; topTags: RecapRank[] }
+    sessionRoles: { masterSessionCount: Id; playerSessionCount: Id; topMasters: RecapRank[] }
+    sharedPlay: { coPlayerCount: Id; topCoPlayers: RecapRank[] }
+    calendarActivity: { monthlySessions: RecapMonthlySessions[]; mostActiveMonths: RecapMonth[]; activeMonthCount: number; averageSessionsPerWeek: number; longestWeekStreak: number }
+    catalogInterests: { favoriteAdditionCount: Id; wishlistAdditionCount: Id }; reviews: { reviewCount: Id }
+  }
+}
 export type Schedule = { weekdays: string[]; trackingStartDate: string }
 export type Campaign = { id: Id; name: string; pictureId?: Id | null; gameId: Id; gameLogoId?: Id | null; isOneshot: boolean; status: string; createdAt: string; creatorUserId: Id; masterUserId: Id | null; userIds: Id[]; schedule?: Schedule | null }
 export type Session = { id: Id; date: string | null; masterUserId: Id | null; status: string; isExplicitlyCancelled: boolean; attendedUserIds: Id[]; absentUserIds: Id[] }

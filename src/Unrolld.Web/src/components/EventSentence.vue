@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { EventContext, FeedEvent, Invitation, Notification } from '../api/model.ts'
 import { eventKey, t } from '../i18n/index.ts'
 import { encodeId } from '../state.ts'
+import { recapUrl, recapYear } from '../recaps.ts'
 import GameName from './GameName.vue'
 import UserLink from './UserLink.vue'
 
@@ -22,6 +23,7 @@ const event = computed(() => {
   }
 })
 const context = computed<EventContext>(() => event.value.context)
+const year = computed(() => recapYear(context.value.year))
 </script>
 
 <template>
@@ -42,7 +44,10 @@ const context = computed<EventContext>(() => event.value.context)
       <RouterLink v-if="context.campaignId && context.campaignName && context.sessionId" :to="`/campaigns/${encodeId(context.campaignId)}/sessions/${encodeId(context.sessionId)}`">{{ t('sessionLink') }}</RouterLink>
       <template v-else>{{ t('sessionLink') }}</template>
     </template>
-    <template #year>{{ context.year }}</template>
+    <template #recap>
+      <RouterLink v-if="year" :to="{ path: recapUrl(year), query: { source: 'notifications' } }">{{ t('recapIssue', { year }) }}</RouterLink>
+      <template v-else>{{ t('recapUnavailable') }}</template>
+    </template>
   </i18n-t>
   <template v-else-if="'title' in item"><h2>{{ item.title }}</h2><p>{{ item.description }}</p></template>
   <p v-else>{{ t('userActivity') }}</p>

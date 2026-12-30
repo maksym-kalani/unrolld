@@ -10,6 +10,7 @@ import LoadState from '../components/LoadState.vue'
 import Pager from '../components/Pager.vue'
 import ProtectedImage from '../components/ProtectedImage.vue'
 import ReviewCard from '../components/ReviewCard.vue'
+import RecapList from '../components/RecapList.vue'
 import { linkFields, mediaTypes, readLinks, selectedFile } from '../forms.ts'
 import { client, notice, profilePictureVersion, requireSignIn, signOut, signoutPending, viewer } from '../session.ts'
 import { asId, dateTime, encodeId, label, safeExternal, same, useDirectAction, useLoad, useQuery } from '../state.ts'
@@ -69,7 +70,10 @@ function changePassword() {
       <section v-else-if="account" class="task-section">
         <div class="section-heading"><h2>{{ t('account') }}</h2><button type="button" :disabled="signoutPending" @click="signOut">{{ t('signOutOnAllDevices') }}</button></div>
         <div class="actions"><button type="button" @click="avatar()">{{ value.profile.profilePictureId ? t('replaceAvatar') : t('uploadAvatar') }}</button><button v-if="value.profile.profilePictureId" type="button" @click="avatar(true)">{{ t('removeAvatar') }}</button><button type="button" @click="links(value.profile.links)">{{ t('editLinks') }}</button><button type="button" @click="changePassword">{{ t('changePassword') }}</button></div></section>
-      <section v-else-if="value.statistics" class="task-section"><h2>{{ t('statistics') }}</h2><dl class="facts"><dt>{{ t('sessionsAsGameMaster') }}</dt><dd>{{ value.statistics.masterSessionCount }}</dd><dt>{{ t('sessionsAsPlayer') }}</dt><dd>{{ value.statistics.playerSessionCount }}</dd><dt>{{ t('gameSystems') }}</dt><dd>{{ value.statistics.gameCount }}</dd><dt>{{ t('campaigns') }}</dt><dd>{{ value.statistics.campaignCount }}</dd></dl></section>
+      <div v-else-if="value.statistics" :class="{ 'profile-statistics': own }">
+        <section class="task-section"><h2>{{ t('statistics') }}</h2><dl class="facts"><dt>{{ t('sessionsAsGameMaster') }}</dt><dd>{{ value.statistics.masterSessionCount }}</dd><dt>{{ t('sessionsAsPlayer') }}</dt><dd>{{ value.statistics.playerSessionCount }}</dd><dt>{{ t('gameSystems') }}</dt><dd>{{ value.statistics.gameCount }}</dd><dt>{{ t('campaigns') }}</dt><dd>{{ value.statistics.campaignCount }}</dd></dl></section>
+        <RecapList v-if="own" />
+      </div>
       <section v-else-if="value.reviews" class="task-section"><h2>{{ t('reviews') }}</h2><p v-if="!value.reviews.items.length" class="empty">{{ t('noReviewsYet') }}</p><ul v-else class="record-list clean-list"><ReviewCard v-for="review in value.reviews.items" :key="String(review.id)" :review="review" show-game /></ul><Pager :page="value.reviews.page" :total-pages="value.reviews.totalPages" @change="query.toPage" /></section>
       <template v-else>
         <section class="task-section"><h2>{{ t('profile') }}</h2><dl class="facts"><dt>ID</dt><dd>{{ value.profile.id }}</dd><dt>{{ t('roles') }}</dt><dd>{{ value.profile.roles.map(label).join(', ') }}</dd><dt>{{ t('joined') }}</dt><dd>{{ dateTime(value.profile.createdAt) }}</dd></dl><ul v-if="value.profile.links.length" class="clean-list external-links"><template v-for="(item, index) in value.profile.links" :key="index"><li v-if="safeExternal(item.url)"><a :href="safeExternal(item.url)" target="_blank" rel="noopener noreferrer">{{ item.label }}</a></li></template></ul></section>
