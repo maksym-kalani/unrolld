@@ -60,7 +60,14 @@ It preserves the later task #32 background email design and `IPasswordResetToken
 `IAuthContext` supplies the authenticated `sub`; request fields cannot select the actor.
 The target service contract removes the refresh request parameter from logout.
 Database operations require cancellation support under SDD 0001.
-Response mapping uses an explicit mapper. Operation logs must not contain secrets.
+`AuthResponseMapper` maps the exact issued JWT expiry. `UserMapper.ToEntity` constructs registration accounts.
+All auth actions forward request cancellation. Supported EF calls use that token within existing transaction boundaries.
+Check cancellation before Identity writes without token parameters and before successful multi-write commits.
+Reset keeps password, stamp, failed-password state, and refresh revocation in its existing transaction.
+Login and password change commit counted failed-password accounting with `CancellationToken.None` before returning the authentication error.
+Auth starts use Debug logs. Completed outcomes use Information logs with only the operation name and outcome.
+Recovery uses the same accepted outcome for eligible and ineligible accounts. Queue and console fallback behavior remain unchanged.
+Exception diagnostics and Production masking remain separate.
 
 ### Identity and refresh records
 
@@ -366,8 +373,8 @@ The table records the account-access implementation. The infrastructure and vali
 | `AuthService.ForgotPasswordAsync` and `ResetPasswordAsync`. | Both paths check bans and deletion. Reset validates password policy before lookup and commits password, stamp, failed-password state, and revocation together. |
 | `AuthService.ChangePasswordAsync`. | The transaction includes the Identity password pre-check. Wrong-password accounting commits before the authentication error. |
 | `AuthService.GenerateAuthResponseAsync`; [AuthResponseMapper](../../src/Unrolld.Business/Mappers/AuthResponseMapper.cs). | JWT issuance reads current roles. Refresh secrets are hashed. No count cap applies. Response expiry matches the issued JWT. |
-| [Identity settings](../../src/Unrolld.Data/Extensions/ServiceCollectionExtensions.cs), lines 20–38. | Configures minimum strength, five failures, 15-minute lockout, and one-hour reset lifetime. No shared 128-character maximum exists. |
-| [Auth request models](../../src/Unrolld.Business/Models/Auth/RegisterRequest.cs); related login, reset, change, and recovery models. | Registration/login lack the common password maximum. Email requests lack the mapped 256-character maximum. |
+| [Identity settings](../../src/Unrolld.Data/Extensions/ServiceCollectionExtensions.cs), lines 20–38. | Configures password strength, five failures, 15-minute lockout, and one-hour reset lifetime. Request models enforce the 8–128-character password bounds. |
+| [Auth request models](../../src/Unrolld.Business/Models/Auth/RegisterRequest.cs); related login, reset, change, and recovery models. | DataAnnotations enforce password bounds, mapped text limits, and NUL rejection. `RequestValidationHelper` checks normalized identity limits before database access. This is an existing baseline, not new work in the cancellation and mapping change. |
 | [Model snapshot](../../src/Unrolld.Data/Migrations/AppDbContextModelSnapshot.cs), `User` mapping. | Username and normalized email have unique indexes. Account `ConcurrencyStamp` is mapped, without complete coordinated-path evidence. |
 | [RefreshTokenConfiguration](../../src/Unrolld.Data/Configurations/RefreshTokenConfiguration.cs); [RefreshTokenHelper](../../src/Unrolld.Business/Helpers/RefreshTokenHelper.cs). | Hash index is unique. Bulk revocation updates active refresh rows only. No explicit shared concurrency protocol exists. |
 | [Bearer events](../../src/Unrolld.Api/Auth/ProblemDetailsJwtBearerEvents.cs). | Checks the stored stamp and independently rejects deleted or banned accounts. |
@@ -415,14 +422,14 @@ When Brevo is disabled, protect access to logs that contain usable recovery code
 ### Known implementation gaps
 
 Task #38 covers atomic password change and reset, independent reset restrictions, and JSON body masking.
-Common validation changes for other account operations remain outside its scope.
+Storage-aligned auth and catalog validation is an implemented baseline. The cancellation and mapping change does not reopen validation rules.
 Login checks the native sign-in result. Identity checks counter-reset and failed-attempt results.
 In ASP.NET Core 10.0.15, the internal password-rehash update does not pass its `IdentityResult` to the caller.
 The login transaction includes those writes, but this change does not replace that native result handling.
 Complete account concurrency participation and last-working-Admin coordination are not established by existing transaction code.
 Normalized-email duplicates and legacy password incompatibilities require rollout assessment.
 Production console masking does not prove DEC-04. Other environments, raw HTTP values, and exception text can still expose credentials.
-Other account operations can still have gaps in cancellation, explicit mapping, and safe structured operation logging.
+Cancellation cannot interrupt Identity methods without token parameters. The cancellation and mapping alignment preserves the earlier transaction boundaries. Successful multi-write operations check cancellation before commit; counted failed-password accounting commits without request cancellation.
 
 ### Verification and operational limits
 

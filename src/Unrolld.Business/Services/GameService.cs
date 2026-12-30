@@ -198,18 +198,7 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
     public async Task<GameResponse> CreateAsync(CreateGameRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
-        var entity = new Game
-        {
-            Name = request.Name,
-            Description = request.Description,
-            CreatedAt = DateTime.UtcNow,
-        };
-        foreach (var link in request.Links ?? [])
-            entity.Links.Add(new GameLink
-            {
-                Name = link!.Name,
-                Url = link.Url,
-            });
+        var entity = request.ToEntity();
         context.Games.Add(entity);
         await context.SaveChangesAsync(ct);
         if (logger.IsEnabled(LogLevel.Debug))
@@ -233,19 +222,9 @@ public class GameService(AppDbContext context, IAuthContext authContext, IStored
         }
 
         context.Entry(existing).Property(game => game.DeletedAt).IsModified = true;
-        existing.Name = request.Name;
-        existing.Description = request.Description;
-        existing.Links.Clear();
-        foreach (var link in request.Links ?? [])
-        {
-            var entity = new GameLink
-            {
-                Name = link!.Name,
-                Url = link.Url,
-            };
-            existing.Links.Add(entity);
-            context.GameLinks.Add(entity);
-        }
+        existing.ApplyContent(request);
+        foreach (var link in existing.Links)
+            context.GameLinks.Add(link);
 
         await context.SaveChangesAsync(ct);
         if (logger.IsEnabled(LogLevel.Debug))

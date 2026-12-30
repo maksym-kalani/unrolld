@@ -16,9 +16,9 @@ public class AuthController(IAuthService authService) : ControllerBase
 {
     [AllowAnonymous]
     [HttpPost("register")]
-    public async Task<ActionResult<AuthResponse>> Register([FromBody] RegisterRequest request)
+    public async Task<ActionResult<AuthResponse>> Register([FromBody] RegisterRequest request, CancellationToken ct = default)
     {
-        var response = await authService.RegisterAsync(request);
+        var response = await authService.RegisterAsync(request, ct);
         return StatusCode(StatusCodes.Status201Created, response);
     }
 
@@ -50,9 +50,9 @@ public class AuthController(IAuthService authService) : ControllerBase
     [AllowAnonymous]
     [HttpPost("reset-password")]
     [SkipBodyLogging]
-    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request, CancellationToken ct = default)
     {
-        await authService.ResetPasswordAsync(request);
+        await authService.ResetPasswordAsync(request, ct);
         return Ok();
     }
 
@@ -66,9 +66,9 @@ public class AuthController(IAuthService authService) : ControllerBase
 
     [Authorize]
     [HttpPost("change-password")]
-    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request, CancellationToken ct = default)
     {
-        await authService.ChangePasswordAsync(request);
+        await authService.ChangePasswordAsync(request, ct);
         return NoContent();
     }
 }

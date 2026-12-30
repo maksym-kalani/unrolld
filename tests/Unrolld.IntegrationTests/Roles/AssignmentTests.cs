@@ -56,6 +56,15 @@ public sealed class AssignmentTests : IntegrationTestBase
         Assert.Null(repeated.Headers.Location);
         await using var db = Environment.CreateDbContext();
         Assert.Equal(2, await db.UserRoles.CountAsync(x => x.UserId == target.Id));
+        var outcomes = Environment.Logs.Entries.Where(entry =>
+            entry.Category == "Unrolld.Business.Services.AuthService" && entry.Level == LogLevel.Information
+            && entry.State.Any(property => property.Key == "Operation" && Equals(property.Value, "AssignRoleAsync")))
+            .ToArray();
+        Assert.Collection(outcomes,
+            entry => Assert.Contains(entry.State, property => property.Key == "Outcome" && Equals(property.Value, "Succeeded")),
+            entry => Assert.Contains(entry.State, property => property.Key == "Outcome" && Equals(property.Value, "Unchanged")));
+        Assert.All(outcomes, entry => Assert.All(entry.State, property =>
+            Assert.True(property.Key is "Operation" or "Outcome" or "{OriginalFormat}")));
         var after = await db.Users.AsNoTracking().SingleAsync(user => user.Id == target.Id);
         Assert.True(before.SecurityStamp == after.SecurityStamp);
         Assert.Equal(credentials, await db.RefreshTokens.AsNoTracking().Where(token => token.UserId == target.Id)

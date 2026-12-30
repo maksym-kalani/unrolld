@@ -144,7 +144,7 @@ These requirements do not introduce a session table, `sid`, external session cac
 - Named policies control role access. Anonymous auth actions use `[AllowAnonymous]`.
 - List actions use typed requests based on `PagedRequest` and return `PagedResponse<T>`.
 - Sorting uses an allowed-field map. Client strings must not become unchecked sort expressions.
-- Database actions accept `CancellationToken` under the convention. Auth actions currently differ.
+- Database actions, auth actions, and role assignment accept and forward `CancellationToken`.
 - Auth actions use the named auth rate limit.
 
 ### Services
@@ -156,6 +156,8 @@ These requirements do not introduce a session table, `sid`, external session cac
 - Use shared pagination for paged reads and the feature mapper for response mapping. `CampaignService` history and session reads follow this pattern.
 - Business failures use typed exceptions. Normal absent-result cases can return null or false where the contract defines that behavior.
 - Structured operation messages use placeholders, not string interpolation. Do not add passwords or tokens to operation messages except for the [disabled-email recovery fallback](0002-account-access.md#configuration-and-logs).
+- Auth and role assignment log starts at Debug and completed outcomes at Information. These messages contain only operation names and outcomes, not request values or account details. Recovery uses the same accepted outcome for eligible and ineligible accounts. Exception middleware retains failure diagnostics.
+- Pass cancellation to supported EF operations. Check cancellation before Identity writes that have no token parameter. Keep the existing registration, login, password-change, reset, and role-assignment transactions. Check cancellation before successful multi-write commits. After a failed-password check counts an attempt, commit that accounting with `CancellationToken.None` before returning the authentication error.
 - [API infrastructure](0010-api-infrastructure.md#request-logging) defines HTTP logging and Production console masking. Administrative audit remains separate.
 - Follow the code comment and interface documentation rules in `AGENTS.md`.
 - Transactions cover writes that must succeed together. Password change, refresh rotation, bans, and account deletion have transaction code.
@@ -166,6 +168,7 @@ These requirements do not introduce a session table, `sid`, external session cac
 - Request names use `<Verb><Feature>Request`; response names use `<Feature>Response`.
 - Entities and DTOs remain separate. Mapper classes belong in `Business/Mappers/`.
 - Services call `.ToResponse()` or `.ToEntity()`. Controllers do not map entities.
+- `UserMapper.ToEntity` constructs registration accounts. `GameMapper.ToEntity` and `ApplyContent` copy catalog create and replacement content. `GameLinkMapper.ToEntity` constructs new links. The service retains EF link tracking; replacement preserves game identity, tags, pictures, and creation time.
 - AutoMapper and Mapster are not project conventions.
 - Requests use DataAnnotations. Field length rules must match storage limits.
 - Invalid enums, NUL text, and overlong mapped values must fail before persistence. Valid-input casing and spacing remain unchanged.
@@ -251,8 +254,8 @@ Keep integration tests in `Unrolld.IntegrationTests`. Do not add infrastructure 
 
 ## Open questions and risks
 
-- Auth methods lack cancellation parameters and structured operation logs.
-- `AuthResponse` uses inline construction. Some auth request limits do not match storage limits.
+- Auth and role cancellation, explicit response and registration/catalog mapping, and safe operation logs have implementations. `AuthResponseMapper` uses the exact issued JWT expiry. Storage-aligned request validation is an existing baseline; this change does not alter it.
+- Cancellation cannot interrupt Identity calls that have no token parameter. Existing transactions prevent partial successful writes. Counted failed-password accounting commits without request cancellation.
 - Password change and reset use separate single-attempt transactions. Stronger cross-request ordering remains deferred.
 - Signing-key byte length does not establish entropy or protected storage.
 - Valid JSON body masking includes `currentPassword`, `newPassword`, and reset tokens. Parser-rejected JSON requests log only a constant body marker. Non-JSON requests and responses retain the regex fallback. Production console masking does not inspect request body strings.

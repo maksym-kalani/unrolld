@@ -53,7 +53,12 @@ Require `AppPolicies.RequireAdmin` through `IAuthContext` at the service boundar
 Resolve the actor through `GetCurrentUserAsync`. Reject a deleted actor or an actor without current Admin membership.
 Never rely only on the controller policy.
 
-Keep cancellation support and safe structured operation logging under SDD 0001.
+The controller forwards request cancellation through `IAuthService`.
+The service checks cancellation before lookup, membership lookup, and the Identity membership write.
+After the Identity write, persist the audit in the same transaction with the request token.
+Check cancellation before commit. A cancelled operation must not leave a partial membership or audit.
+Starts use Debug logs. Completed outcomes use Information logs with only operation and outcome fields.
+An existing membership has the unchanged outcome. A new membership has the succeeded outcome.
 Do not log request bodies, headers, raw queries, or old identity details.
 Membership and audit changes belong in business service logic, not controller code.
 
@@ -260,7 +265,7 @@ TECH-12's deferred SMTP refinement belongs to account recovery and does not add 
 The service checks trusted Admin authority and actor/target eligibility and writes a durable audit atomically.
 Shared account ordering and last-working-Admin coordination remain outside this change.
 No audit-read endpoint is added. Future administrative reads must use current replacement usernames.
-The existing assignment signature has no cancellation parameter. This remains a standards gap.
+Cancellation and safe structured operation logging are implemented. Identity methods have no request-token overload. Operational logs do not replace the durable audit.
 
 ### Verification limits
 

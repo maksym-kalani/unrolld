@@ -367,8 +367,8 @@ public sealed class AuthServiceTests
 
         // Assert
         Assert.Equal(StringConstants.RoleAssignmentFailed, error.Message);
-        var arguments = Assert.Single(logger.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(ILogger.Log))
-            .GetArguments();
+        var arguments = Assert.Single(logger.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(ILogger.Log)
+            && Equals(call.GetArguments()[0], LogLevel.Warning)).GetArguments();
         Assert.Equal(LogLevel.Warning, arguments[0]);
         Assert.Null(arguments[3]);
         var state = Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(arguments[2]);
@@ -777,6 +777,8 @@ public sealed class AuthServiceTests
     public async Task PasswordChangeOrReset_OnSuccess_RevokesEverySelectedCredential(bool change, int count)
     {
         // Arrange
+        using var cancellation = new CancellationTokenSource();
+        var ct = cancellation.Token;
         var user = new User { Id = UserId };
         authContext.UserId.Returns(UserId);
         userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
@@ -793,9 +795,9 @@ public sealed class AuthServiceTests
 
         // Act
         if (change)
-            await sut.ChangePasswordAsync(new ChangePasswordRequest { CurrentPassword = Password, NewPassword = Password });
+            await sut.ChangePasswordAsync(new ChangePasswordRequest { CurrentPassword = Password, NewPassword = Password }, ct);
         else
-            await sut.ResetPasswordAsync(new ResetPasswordRequest { Email = Email, Token = "proof", NewPassword = Password });
+            await sut.ResetPasswordAsync(new ResetPasswordRequest { Email = Email, Token = "proof", NewPassword = Password }, ct);
 
         // Assert
         Assert.All(selected, token =>
@@ -803,8 +805,8 @@ public sealed class AuthServiceTests
             Assert.NotNull(token.RevokedAt);
             Assert.Equal(RevokeReason.SecurityRevocation, token.RevokeReason);
         });
-        await context.Received(count == 0 ? 0 : 1).SaveChangesAsync(Arg.Any<CancellationToken>());
-        await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+        await context.Received(count == 0 ? 0 : 1).SaveChangesAsync(ct);
+        await transaction.Received(1).CommitAsync(ct);
     }
 
     [Theory]
@@ -813,6 +815,8 @@ public sealed class AuthServiceTests
     public async Task RegisterAsync_OnSuccess_CreatesSelectedMembershipAndCommitsCredentials(bool hasUsers, string role)
     {
         // Arrange
+        using var cancellation = new CancellationTokenSource();
+        var ct = cancellation.Token;
         var transaction = PrepareRegistration(hasUsers);
         User? created = null;
         RefreshToken? stored = null;
@@ -832,7 +836,7 @@ public sealed class AuthServiceTests
         var before = DateTime.UtcNow;
 
         // Act
-        var response = await sut.RegisterAsync(request);
+        var response = await sut.RegisterAsync(request, ct);
 
         // Assert
         Assert.NotNull(created);
@@ -849,8 +853,9 @@ public sealed class AuthServiceTests
         Assert.Equal(UserId.ToString(CultureInfo.InvariantCulture), jwt.Subject);
         Assert.Equal(role, Assert.Single(jwt.Claims, claim => claim.Type == ClaimTypes.Role).Value);
         Assert.Equal(jwt.ValidTo, response.ExpiresAt);
-        await context.Received(2).SaveChangesAsync(Arg.Any<CancellationToken>());
-        await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+        await context.Database.Received(1).BeginTransactionAsync(ct);
+        await context.Received(2).SaveChangesAsync(ct);
+        await transaction.Received(1).CommitAsync(ct);
     }
 
     [Theory]
@@ -1212,6 +1217,36 @@ public sealed class AuthServiceTests
     }
 
     [Theory]
+    [InlineData("register")]
+    [InlineData("reset")]
+    [InlineData("change")]
+    [InlineData("role")]
+    public async Task AccountWrite_OnCancelledRequest_StopsBeforeIdentityLookupOrWrite(string operation)
+    {
+        // Arrange
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        var ct = cancellation.Token;
+        Func<Task> action = operation switch
+        {
+            "register" => () => sut.RegisterAsync(new RegisterRequest { UserName = UserName, Email = Email, Password = Password }, ct),
+            "reset" => () => sut.ResetPasswordAsync(new ResetPasswordRequest { Email = Email, Token = "proof", NewPassword = Password }, ct),
+            "change" => () => sut.ChangePasswordAsync(new ChangePasswordRequest { CurrentPassword = Password, NewPassword = Password }, ct),
+            _ => () => sut.AssignRoleAsync(new AssignRoleRequest { UserId = UserId, Role = AppRoles.User }, ct),
+        };
+
+        // Act
+        var error = await Assert.ThrowsAsync<OperationCanceledException>(action);
+
+        // Assert
+        Assert.Equal(ct, error.CancellationToken);
+        await userManager.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
+        await userManager.DidNotReceive().FindByIdAsync(Arg.Any<string>());
+        await userManager.DidNotReceive().CreateAsync(Arg.Any<User>(), Arg.Any<string>());
+        await context.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task AssignRoleAsync_OnMissingAdminAuthority_RejectsBeforeTargetLookup(bool policyPermits)
@@ -1340,8 +1375,8 @@ public sealed class AuthServiceTests
 
         // Assert
         Assert.Equal(StringConstants.AccountChangedConcurrently, error.Message);
-        var arguments = Assert.Single(logger.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(ILogger.Log))
-            .GetArguments();
+        var arguments = Assert.Single(logger.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(ILogger.Log)
+            && Equals(call.GetArguments()[0], LogLevel.Warning)).GetArguments();
         Assert.Equal(LogLevel.Warning, arguments[0]);
         Assert.Same(failure, arguments[3]);
         var state = Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(arguments[2]);
@@ -1379,6 +1414,132 @@ public sealed class AuthServiceTests
         // Assert
         Assert.Same(failure, error);
         await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResetOrRole_OnCancellationDuringLookup_DoesNotStartIdentityWrite(bool reset)
+    {
+        // Arrange
+        PrepareRoleAssignment();
+        using var cancellation = new CancellationTokenSource();
+        var user = new User { Id = UserId };
+        userManager.FindByEmailAsync(Email).Returns(_ =>
+        {
+            cancellation.Cancel();
+            return Task.FromResult<User?>(user);
+        });
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(_ =>
+        {
+            cancellation.Cancel();
+            return Task.FromResult<User?>(user);
+        });
+
+        // Act
+        var error = await Assert.ThrowsAsync<OperationCanceledException>(() => reset
+            ? sut.ResetPasswordAsync(new ResetPasswordRequest { Email = Email, Token = "proof", NewPassword = Password }, cancellation.Token)
+            : sut.AssignRoleAsync(new AssignRoleRequest { UserId = UserId, Role = AppRoles.User }, cancellation.Token));
+
+        // Assert
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+        await userManager.DidNotReceive().ResetPasswordAsync(Arg.Any<User>(), Arg.Any<string>(), Arg.Any<string>());
+        await userManager.DidNotReceive().AddToRoleAsync(Arg.Any<User>(), Arg.Any<string>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResetOrRole_OnCancellationDuringSuccessfulIdentityWrite_DoesNotCommitPartialSuccess(bool reset)
+    {
+        // Arrange
+        var transaction = PrepareRoleAssignment();
+        using var cancellation = new CancellationTokenSource();
+        var user = new User { Id = UserId };
+        userManager.FindByEmailAsync(Email).Returns(user);
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
+        userManager.ResetPasswordAsync(user, "proof", Password).Returns(_ =>
+        {
+            cancellation.Cancel();
+            return IdentityResult.Success;
+        });
+        userManager.AddToRoleAsync(user, AppRoles.User).Returns(_ =>
+        {
+            cancellation.Cancel();
+            return IdentityResult.Success;
+        });
+        var token = new RefreshToken { UserId = UserId };
+        var tokens = new MockQuery<RefreshToken>(token);
+        context.Set<RefreshToken>().Returns(tokens.Rows);
+
+        // Act
+        var error = await Assert.ThrowsAsync<OperationCanceledException>(() => reset
+            ? sut.ResetPasswordAsync(new ResetPasswordRequest { Email = Email, Token = "proof", NewPassword = Password }, cancellation.Token)
+            : sut.AssignRoleAsync(new AssignRoleRequest { UserId = UserId, Role = AppRoles.User }, cancellation.Token));
+
+        // Assert
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+        Assert.Null(token.RevokedAt);
+        await context.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).DisposeAsync();
+    }
+
+    [Fact]
+    public async Task RegisterAsync_OnCancellationDuringAccountCreation_DoesNotAddMembershipOrCommit()
+    {
+        // Arrange
+        using var cancellation = new CancellationTokenSource();
+        var transaction = PrepareRegistration();
+        userManager.CreateAsync(Arg.Any<User>(), Password).Returns(_ =>
+        {
+            cancellation.Cancel();
+            return IdentityResult.Success;
+        });
+
+        // Act
+        await Assert.ThrowsAsync<OperationCanceledException>(() => sut.RegisterAsync(
+            new RegisterRequest { UserName = UserName, Email = Email, Password = Password }, cancellation.Token));
+
+        // Assert
+        await userManager.DidNotReceive().AddToRoleAsync(Arg.Any<User>(), Arg.Any<string>());
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PasswordCheck_OnCancellationAfterCountedFailure_CommitsAccountingWithoutRequestToken(bool change)
+    {
+        // Arrange
+        using var cancellation = new CancellationTokenSource();
+        var user = new User { Id = UserId };
+        authContext.UserId.Returns(UserId);
+        userManager.FindByNameAsync(UserName).Returns(user);
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
+        signInManager.PasswordSignInAsync(user, Password, false, true).Returns(_ =>
+        {
+            cancellation.Cancel();
+            return SignInResult.Failed;
+        });
+        signInManager.CheckPasswordSignInAsync(user, Password, true).Returns(_ =>
+        {
+            cancellation.Cancel();
+            return SignInResult.Failed;
+        });
+        var transaction = MockDbContext.Transaction(context);
+
+        // Act
+        var error = await Assert.ThrowsAsync<AuthenticationException>(() => change
+            ? sut.ChangePasswordAsync(new ChangePasswordRequest { CurrentPassword = Password, NewPassword = Password }, cancellation.Token)
+            : sut.LoginAsync(new LoginRequest { UserName = UserName, Password = Password }, cancellation.Token));
+
+        // Assert
+        Assert.Equal(change ? StringConstants.IncorrectCurrentPassword : StringConstants.InvalidUsernameOrPassword, error.Message);
+        await transaction.Received(1).CommitAsync(CancellationToken.None);
+        await transaction.DidNotReceive().CommitAsync(cancellation.Token);
         await transaction.Received(1).DisposeAsync();
     }
 
