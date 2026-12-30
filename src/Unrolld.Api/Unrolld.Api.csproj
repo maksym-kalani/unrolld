@@ -29,12 +29,26 @@
       <FrontendDist Condition="'$(FrontendDist)' == ''">$(FrontendRoot)/dist</FrontendDist>
     </PropertyGroup>
 
-    <Target Name="PublishFrontend" BeforeTargets="ComputeFilesToPublish">
+    <Target Name="PrepareFrontend">
       <Exec Command="npm ci --no-fund" WorkingDirectory="$(FrontendRoot)" Condition="'$(BuildFrontend)' == 'true'" />
       <Exec Command="npm run build" WorkingDirectory="$(FrontendRoot)" Condition="'$(BuildFrontend)' == 'true'" />
       <Error Text="The Unrolld frontend build is missing." Condition="!Exists('$(FrontendDist)/index.html')" />
       <ItemGroup>
         <FrontendFiles Include="$(FrontendDist)/**/*" />
+      </ItemGroup>
+    </Target>
+
+    <Target Name="CopyFrontendToOutput" AfterTargets="CopyFilesToOutputDirectory" DependsOnTargets="PrepareFrontend"
+            Condition="'$(DesignTimeBuild)' != 'true' And ('$(BuildFrontend)' == 'true' Or Exists('$(FrontendDist)/index.html'))">
+      <Copy SourceFiles="@(FrontendFiles)"
+            DestinationFiles="@(FrontendFiles->'$(OutDir)wwwroot/%(RecursiveDir)%(Filename)%(Extension)')"
+            SkipUnchangedFiles="true">
+        <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+      </Copy>
+    </Target>
+
+    <Target Name="PublishFrontend" BeforeTargets="ComputeFilesToPublish" DependsOnTargets="PrepareFrontend">
+      <ItemGroup>
         <ResolvedFileToPublish Include="@(FrontendFiles)">
           <RelativePath>wwwroot/%(RecursiveDir)%(Filename)%(Extension)</RelativePath>
           <CopyToPublishDirectory>Always</CopyToPublishDirectory>

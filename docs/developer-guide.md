@@ -30,14 +30,17 @@ Clone the repository and open its root directory.
    dotnet build Unrolld.sln
    ```
 
-4. Start the API:
+4. Start the application:
 
    ```sh
    dotnet run --project src/Unrolld.Api
    ```
 
-The development API listens at `http://localhost:8080`. It applies database migrations before listening.
-Development Swagger tools are available only in the Development environment.
+Open `http://localhost:8080` for the website. The same process serves the website and API.
+The build uses Node.js and npm from the project shell to build the frontend.
+Run the command again after frontend source changes.
+The API applies database migrations before listening.
+Swagger is available at `http://localhost:8080/swagger` in the Development environment.
 
 The first successful registration receives Admin. No account or password is seeded.
 

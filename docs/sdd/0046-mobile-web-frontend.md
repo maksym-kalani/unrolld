@@ -30,7 +30,7 @@ Relative `/api` requests do not require CORS. The server determines permissions.
 
 ## Migration and rollout
 
-The build publishes static assets to `wwwroot`. API and development Swagger paths stay outside SPA fallback. Keep protected storage outside the web root. The Cloudflare Tunnel forwards to internal HTTP and terminates public HTTPS. Configure only the immediate trusted proxy. Preserve `UseTrustedForwardedHeaders()` and its one-hop limit. This change requires no database migration.
+The API build uses the same Vite output for `dotnet run` and `dotnet publish`. It copies the static files to `wwwroot` in the API output. Docker and Nix supply prebuilt static files. API and development Swagger paths stay outside SPA fallback. Keep protected storage outside the web root. The Cloudflare Tunnel forwards to internal HTTP and terminates public HTTPS. Configure only the immediate trusted proxy. Preserve `UseTrustedForwardedHeaders()` and its one-hop limit. This change requires no database migration.
 
 ## Requirements coverage and verification
 
@@ -43,6 +43,7 @@ The build publishes static assets to `wwwroot`. API and development Swagger path
 | WEB-05 | Contracts and access control | Real ordinary-user and staff journeys, denial and media lifecycle checks. |
 | WEB-06 | Components and data | Deep-link, back, filter and protected-route tests. |
 | WEB-07 | Migration and rollout | Published-process HTTP tests and scoped ingress checks. |
+| WEB-08 | Migration and rollout | Start with `dotnet run` and check the site, static files, and API over HTTP. |
 
 ## Open questions and risks
 

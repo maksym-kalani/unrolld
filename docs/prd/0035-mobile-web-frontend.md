@@ -33,6 +33,7 @@ Show an offline page with a retry action on a failed offline launch. Do not reta
 | WEB-05 | An authenticated user opens a supported workflow | The application shows current records and actions permitted for the user. |
 | WEB-06 | A user opens a saved application link | The application restores the route and applicable filters after any required sign-in. |
 | WEB-07 | A user visits the public service address | The browser opens the application and reaches the service through the same HTTPS address. |
+| WEB-08 | A developer starts the API with `dotnet run` in the project shell | The site and the API open on the same address. A separate frontend server is not necessary. |
 
 ## Confirmed decisions and precedents
 
