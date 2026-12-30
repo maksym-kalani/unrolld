@@ -163,9 +163,8 @@ public sealed class BansServiceTests
         var target = ConfigureAllowedTarget();
         logger.IsEnabled(LogLevel.Debug).Returns(true);
         var previous = category == "replacement" ? new UserBan { Id = 153L, UserId = target.Id, Reason = "original", BannedAt = DateTime.UnixEpoch } : null;
-        var bans = new MockQuery<UserBan>();
+        var bans = new MockQuery<UserBan>(previous is null ? [] : [previous]);
         context.Set<UserBan>().Returns(bans.Rows);
-        bans.Provider.ExecuteAsync<Task<UserBan?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(previous));
         var tokens = new MockQuery<RefreshToken>();
         context.Set<RefreshToken>().Returns(tokens.Rows);
         UserBan? added = null;
@@ -186,8 +185,9 @@ public sealed class BansServiceTests
         Assert.NotNull(added);
         Assert.Equal(0L, added.Id);
         Assert.Equal((target.Id, 11L, "new reason", expected), (added.UserId, added.BannedByUserId, added.Reason, added.BannedUntil));
-        await userManager.Received(1).SetLockoutEnabledAsync(target, true);
-        await userManager.Received(1).SetLockoutEndDateAsync(target, expected is null ? DateTimeOffset.MaxValue : new DateTimeOffset(expected.Value));
+        await userManager.DidNotReceive().SetLockoutEnabledAsync(Arg.Any<User>(), Arg.Any<bool>());
+        await userManager.DidNotReceive().SetLockoutEndDateAsync(Arg.Any<User>(), Arg.Any<DateTimeOffset?>());
+        await userManager.DidNotReceive().ResetAccessFailedCountAsync(Arg.Any<User>());
         await userManager.Received(1).UpdateSecurityStampAsync(target);
         if (previous is not null)
         {
@@ -209,9 +209,8 @@ public sealed class BansServiceTests
         logger.IsEnabled(LogLevel.Debug).Returns(debug);
         var target = ConfigureAllowedTarget();
         var selected = active ? new UserBan { Id = 154L, UserId = target.Id, Reason = "reason" } : null;
-        var bans = new MockQuery<UserBan>();
+        var bans = new MockQuery<UserBan>(selected is null ? [] : [selected]);
         context.Set<UserBan>().Returns(bans.Rows);
-        bans.Provider.ExecuteAsync<Task<UserBan?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(selected));
         var transaction = MockDbContext.Transaction(context);
 
         // Act
@@ -225,9 +224,10 @@ public sealed class BansServiceTests
             Assert.Null(error);
             Assert.NotNull(selected!.UnbannedAt);
             Assert.Equal((11L, "lift"), (selected.UnbannedByUserId, selected.UnbanReason));
-            await userManager.Received(1).SetLockoutEndDateAsync(target, null);
             await userManager.Received(1).ResetAccessFailedCountAsync(target);
         }
+        await userManager.DidNotReceive().SetLockoutEnabledAsync(Arg.Any<User>(), Arg.Any<bool>());
+        await userManager.DidNotReceive().SetLockoutEndDateAsync(Arg.Any<User>(), Arg.Any<DateTimeOffset?>());
         await transaction.Received(active ? 1 : 0).CommitAsync(Arg.Any<CancellationToken>());
         var logs = logger.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log)).ToArray();
         if (debug)
@@ -247,28 +247,20 @@ public sealed class BansServiceTests
     }
 
     [Theory]
-    [InlineData("ban-enable")]
-    [InlineData("ban-end")]
     [InlineData("ban-stamp")]
-    [InlineData("lift-end")]
     [InlineData("lift-count")]
     public async Task BanOrLift_OnIdentityWriteFailure_DoesNotCommit(string operation)
     {
         // Arrange
         var target = ConfigureAllowedTarget();
-        var bans = new MockQuery<UserBan>();
+        var bans = new MockQuery<UserBan>(new UserBan { UserId = target.Id });
         context.Set<UserBan>().Returns(bans.Rows);
-        bans.Provider.ExecuteAsync<Task<UserBan?>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<UserBan?>(new UserBan { UserId = target.Id }));
         var transaction = MockDbContext.Transaction(context);
         var failure = IdentityResult.Failed(new IdentityError { Description = "identity-write-error" });
-        switch (operation)
-        {
-            case "ban-enable": userManager.SetLockoutEnabledAsync(target, true).Returns(failure); break;
-            case "ban-end":
-            case "lift-end": userManager.SetLockoutEndDateAsync(target, Arg.Any<DateTimeOffset?>()).Returns(failure); break;
-            case "ban-stamp": userManager.UpdateSecurityStampAsync(target).Returns(failure); break;
-            default: userManager.ResetAccessFailedCountAsync(target).Returns(failure); break;
-        }
+        if (operation == "ban-stamp")
+            userManager.UpdateSecurityStampAsync(target).Returns(failure);
+        else
+            userManager.ResetAccessFailedCountAsync(target).Returns(failure);
         Func<Task> action = operation.StartsWith("ban", StringComparison.Ordinal)
             ? () => sut.BanUserAsync(new BanUserRequest { UserId = target.Id, Reason = "reason" })
             : () => sut.UnbanUserAsync(new UnbanUserRequest { UserId = target.Id });
@@ -315,6 +307,62 @@ public sealed class BansServiceTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BanOrLift_OnDeletedTarget_RejectsBeforeTransactionOrIdentityWrites(bool lift)
+    {
+        // Arrange
+        var target = ConfigureAllowedTarget();
+        target.DeletedAt = DateTime.UtcNow;
+        Func<Task> action = lift
+            ? () => sut.UnbanUserAsync(new UnbanUserRequest { UserId = target.Id })
+            : () => sut.BanUserAsync(new BanUserRequest { UserId = target.Id, Reason = "reason" });
+
+        // Act
+        var error = await Assert.ThrowsAsync<ConflictException>(action);
+
+        // Assert
+        Assert.Equal(StringConstants.UserAlreadyDeleted, error.Message);
+        Assert.Empty(context.ReceivedCalls());
+        await userManager.DidNotReceive().UpdateSecurityStampAsync(Arg.Any<User>());
+        await userManager.DidNotReceive().ResetAccessFailedCountAsync(Arg.Any<User>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BanOrLift_OnMultipleActiveRows_RejectsBeforeMutation(bool lift)
+    {
+        // Arrange
+        var target = ConfigureAllowedTarget();
+        var first = new UserBan { Id = 1, UserId = target.Id, Reason = "first" };
+        var second = new UserBan { Id = 2, UserId = target.Id, Reason = "second" };
+        var bans = new MockQuery<UserBan>(first, second);
+        context.Set<UserBan>().Returns(bans.Rows);
+        var transaction = MockDbContext.Transaction(context);
+        Func<Task> action = lift
+            ? () => sut.UnbanUserAsync(new UnbanUserRequest { UserId = target.Id })
+            : () => sut.BanUserAsync(new BanUserRequest { UserId = target.Id, Reason = "reason" });
+
+        // Act
+        var error = await Assert.ThrowsAsync<ConflictException>(action);
+
+        // Assert
+        Assert.Equal(StringConstants.MultipleActiveBans, error.Message);
+        Assert.All(new[] { first, second }, row =>
+        {
+            Assert.Null(row.UnbannedAt);
+            Assert.Null(row.UnbannedByUserId);
+            Assert.Null(row.UnbanReason);
+        });
+        bans.Rows.DidNotReceive().Add(Arg.Any<UserBan>());
+        await userManager.DidNotReceive().UpdateSecurityStampAsync(Arg.Any<User>());
+        await userManager.DidNotReceive().ResetAccessFailedCountAsync(Arg.Any<User>());
+        await context.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+    }
+
     private User ConfigureAllowedTarget()
     {
         var actor = new User { Id = 11L };
@@ -324,8 +372,6 @@ public sealed class BansServiceTests
         userManager.FindByIdAsync(target.Id.ToString(CultureInfo.InvariantCulture)).Returns(target);
         userManager.GetRolesAsync(actor).Returns(new List<string> { AppRoles.Admin });
         userManager.GetRolesAsync(target).Returns(new List<string> { AppRoles.User });
-        userManager.SetLockoutEnabledAsync(target, true).Returns(IdentityResult.Success);
-        userManager.SetLockoutEndDateAsync(target, Arg.Any<DateTimeOffset?>()).Returns(IdentityResult.Success);
         userManager.UpdateSecurityStampAsync(target).Returns(IdentityResult.Success);
         userManager.ResetAccessFailedCountAsync(target).Returns(IdentityResult.Success);
         return target;
@@ -370,6 +416,8 @@ public sealed class BansServiceTests
     [InlineData(false, "Moderator", "Admin")]
     [InlineData(true, "User", "Admin")]
     [InlineData(false, "", "")]
+    [InlineData(false, "User", "")]
+    [InlineData(true, "Visitor", "User")]
     public async Task BanOrLift_OnHigherOrUnprivilegedTarget_DeniesByRoleRank(bool lift, string actorRole, string targetRole)
     {
         // Arrange

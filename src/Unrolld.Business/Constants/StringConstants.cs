@@ -53,6 +53,7 @@ public static class StringConstants
     public const string InsufficientPrivilegeToBan = "You don't have privileges to ban or unban this user.";
     public const string BannedUntilMustBeFuture = "BannedUntil must be a future UTC date.";
     public const string UserNotCurrentlyBanned = "User is not currently banned.";
+    public const string MultipleActiveBans = "The account has multiple active bans. No changes were made.";
     public const string SupersededByNewBan = "Superseded by new ban.";
 
     // Reviews

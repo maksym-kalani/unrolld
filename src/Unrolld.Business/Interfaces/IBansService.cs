@@ -9,8 +9,9 @@ namespace Unrolld.Business.Interfaces;
 public interface IBansService
 {
     /// <summary>
-    /// Bans a lower-ranked account and revokes its active refresh tokens.
-    /// Replaces any active ban and rejects self-bans or an expiry that is not in the future.
+    /// Bans a lower-ranked live account and revokes its active refresh tokens.
+    /// Replaces one active ban; rejects multiple active bans, self-bans, and non-future expiry.
+    /// Preserves independent Identity lockout state.
     /// </summary>
     /// <param name="request">The target account, reason, and optional expiry time.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
@@ -18,7 +19,8 @@ public interface IBansService
     Task BanUserAsync(BanUserRequest request, CancellationToken ct = default);
 
     /// <summary>
-    /// Lifts the active ban on a lower-ranked account and clears its lockout state.
+    /// Lifts one active ban on a lower-ranked live account and resets its failed-access count.
+    /// Rejects multiple active bans and preserves independent Identity lockout state.
     /// </summary>
     /// <param name="request">The target account and reason for lifting the ban.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
