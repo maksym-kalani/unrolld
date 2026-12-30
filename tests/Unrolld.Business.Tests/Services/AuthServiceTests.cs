@@ -1060,6 +1060,34 @@ public sealed class AuthServiceTests
         await transaction.Received(1).DisposeAsync();
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task RegisterAsync_OnPreCommitCollision_ClassifiesCommittedDuplicatesWithoutRetry(bool username, bool email)
+    {
+        // Arrange
+        var transaction = PrepareRegistration(false);
+        var users = new MockQuery<User>();
+        context.Users.Returns(users.Rows);
+        users.Provider.ExecuteAsync<Task<bool>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(username), Task.FromResult(email));
+        context.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<int>(new DbUpdateConcurrencyException()));
+
+        // Act
+        var error = await Assert.ThrowsAsync<ConflictException>(() => sut.RegisterAsync(
+            new RegisterRequest { UserName = UserName, Email = Email, Password = Password }));
+
+        // Assert
+        Assert.Equal(username ? StringConstants.UsernameAlreadyInUse : StringConstants.EmailAlreadyInUse, error.Message);
+        await transaction.Received(1).DisposeAsync();
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+        await context.Database.Received(1).BeginTransactionAsync(Arg.Any<CancellationToken>());
+        await userManager.DidNotReceive().CreateAsync(Arg.Any<User>(), Arg.Any<string>());
+        await users.Provider.Received(username ? 1 : 2).ExecuteAsync<Task<bool>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>());
+        context.ChangeTracker.DidNotReceive().Clear();
+    }
+
     [Fact]
     public async Task RegisterAsync_OnCommitConcurrency_DoesNotRetryPossiblyCommittedRegistration()
     {

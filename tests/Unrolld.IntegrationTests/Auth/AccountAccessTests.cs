@@ -106,13 +106,21 @@ public sealed class AccountAccessTests : IntegrationTestBase
         Assert.Empty(await db.RefreshTokens.AsNoTracking().ToListAsync());
     }
 
-    [Fact]
-    public async Task Register_OnConcurrentNormalizedName_ReturnsStateConflictWithoutDuplicateAccount()
+    [Theory]
+    [InlineData("username")]
+    [InlineData("email")]
+    [InlineData("both")]
+    [InlineData("distinct")]
+    public async Task Register_OnConcurrentNormalizedIdentity_ReturnsKnownConflictWithoutPartialAccount(string duplicate)
     {
         // Arrange
+        await Environment.CreateActorAsync("User");
         var request = Registration();
         var alternate = Registration();
-        alternate.UserName = request.UserName.ToUpperInvariant();
+        if (duplicate is "username" or "both")
+            alternate.UserName = request.UserName.ToUpperInvariant();
+        if (duplicate is "email" or "both")
+            alternate.Email = request.Email.ToUpperInvariant();
         using var leftClient = Environment.CreateClient();
         using var rightClient = Environment.CreateClient();
         var gate = new AsyncGate(2);
@@ -141,13 +149,30 @@ public sealed class AccountAccessTests : IntegrationTestBase
         var conflict = first.StatusCode == HttpStatusCode.Conflict ? first : second;
         Assert.Equal(HttpStatusCode.Created, success.StatusCode);
         await HttpAssert.ProblemAsync(conflict, HttpStatusCode.Conflict);
-        Assert.Contains(StringConstants.AccountChangedConcurrently, await conflict.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        string body = await conflict.Content.ReadAsStringAsync();
+        string expected = duplicate switch
+        {
+            "email" => StringConstants.EmailAlreadyInUse,
+            "distinct" => StringConstants.AccountChangedConcurrently,
+            _ => StringConstants.UsernameAlreadyInUse
+        };
+        Assert.Contains(expected, body, StringComparison.Ordinal);
+        foreach (string secret in new[] { request.Password, alternate.Password, "ConcurrencyStamp", "EmailIndex", "UserNameIndex", "Npgsql", "DbUpdate" })
+            Assert.DoesNotContain(secret, body, StringComparison.Ordinal);
+        Assert.Contains(Environment.Logs.Entries, entry => entry.Exception is DbUpdateConcurrencyException
+            && entry.Exception.StackTrace is not null);
         Assert.Equal(2, roleWrites);
+        var winner = first.StatusCode == HttpStatusCode.Created ? request : alternate;
+        var loser = first.StatusCode == HttpStatusCode.Conflict ? request : alternate;
         await using var db = Environment.CreateDbContext();
-        string normalizedName = request.UserName.ToUpperInvariant();
-        var user = await db.Users.AsNoTracking().SingleAsync(x => x.NormalizedUserName == normalizedName);
-        Assert.Single(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == user.Id).ToListAsync());
-        Assert.Single(await db.UserRoles.AsNoTracking().Where(x => x.UserId == user.Id).ToListAsync());
+        Assert.Equal(2, await db.Users.CountAsync());
+        var user = await db.Users.AsNoTracking().SingleAsync(x => x.UserName == winner.UserName);
+        Assert.Equal(winner.Email, user.Email);
+        Assert.False(await db.Users.AnyAsync(x => x.UserName == loser.UserName && x.Email == loser.Email));
+        Assert.Equal(user.Id, (await db.RefreshTokens.AsNoTracking().SingleAsync()).UserId);
+        Assert.Equal(2, await db.UserRoles.CountAsync());
+        Assert.Equal("User", await db.UserRoles.Where(x => x.UserId == user.Id)
+            .Join(db.Roles, membership => membership.RoleId, role => role.Id, (_, role) => role.Name).SingleAsync());
     }
 
     [Theory]

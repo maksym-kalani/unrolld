@@ -126,8 +126,11 @@ Use the existing single-attempt `DbUpdateConcurrencyException` to `ConflictExcep
 The role write orders registrations even when no user exists. Keep the transaction through membership, token persistence, and commit.
 Check all users without deletion, lockout, ban, or membership filters. Assign only Admin if none exist; otherwise assign only User.
 A failed role result raises `BusinessValidationException`. All failed registration writes roll back and leave the initial assignment available.
-Map a pre-commit `DbUpdateConcurrencyException` directly to `ConflictException(AccountChangedConcurrently)`.
-Transaction disposal rolls back the failed attempt before the request finishes. Do not retry automatically.
+On a pre-commit `DbUpdateConcurrencyException`, log the exception without request values.
+Dispose the transaction to roll back before reading current committed account data.
+Check normalized username first, then normalized email, with `AsNoTracking` queries.
+Return the corresponding duplicate conflict if found; otherwise return `ConflictException(AccountChangedConcurrently)`.
+Do not retry automatically.
 Keep commit outside this catch. Do not retry commit failures. Do not add raw SQL, process locks, coordination tables, or automatic promotion of existing accounts.
 Check all required Identity write results. A failed-password response must not erase a counted attempt.
 
@@ -164,7 +167,9 @@ Already-invalid bearer requests need not become successful anonymous logout requ
 
 Registration uses the independent username and email. It does not require separate email confirmation.
 Retain duplicate-username precedence when Identity reports both duplicate conditions.
-A concurrent role-stamp conflict returns the safe account-changed 409 before duplicate checks. The client can submit a separate request.
+After a concurrent role-stamp conflict rolls back, classify known normalized collisions from current committed data.
+Username takes precedence over email. Independent contenders retain the safe account-changed 409.
+The client can submit a separate request.
 Never return credentials after failed default-role assignment or an uncommitted account operation.
 
 Login uses username lookup, without an email fallback.
@@ -294,7 +299,9 @@ This requirement covers application, proxy, notification, exception, and analyti
 
 The logout contract changes. Credential storage and token lifetimes stay the same.
 The logout and renewal design needs no schema migration. Normalized-email uniqueness and future concurrency state remain outside its scope.
-Inspect existing normalized-email duplicates before creating the unique index.
+Add an EF-generated migration that makes the existing `EmailIndex` unique. Preserve the applied migration history and `UserNameIndex`.
+The migration changes no account data. Unresolved normalized-email duplicates cause index creation to fail and leave the preceding schema and data unchanged.
+Assess existing normalized-email duplicates before rollout. No live data inspection or migration is authorized by this change.
 Do not silently merge accounts, erase registrations, or select a duplicate-repair policy.
 Migration rollout must stop on unresolved incompatible data rather than weaken uniqueness.
 
@@ -343,7 +350,7 @@ The table records the account-access implementation. The infrastructure and vali
 | `AuthService.GenerateAuthResponseAsync`; [AuthResponseMapper](../../src/Unrolld.Business/Mappers/AuthResponseMapper.cs). | JWT issuance reads current roles. Refresh secrets are hashed. No count cap applies. Response expiry matches the issued JWT. |
 | [Identity settings](../../src/Unrolld.Data/Extensions/ServiceCollectionExtensions.cs), lines 20–38. | Configures minimum strength, five failures, 15-minute lockout, and one-hour reset lifetime. No shared 128-character maximum exists. |
 | [Auth request models](../../src/Unrolld.Business/Models/Auth/RegisterRequest.cs); related login, reset, change, and recovery models. | Registration/login lack the common password maximum. Email requests lack the mapped 256-character maximum. |
-| [Model snapshot](../../src/Unrolld.Data/Migrations/AppDbContextModelSnapshot.cs), `User` mapping. | Username is unique. Normalized email is not unique. Account `ConcurrencyStamp` is mapped, without complete coordinated-path evidence. |
+| [Model snapshot](../../src/Unrolld.Data/Migrations/AppDbContextModelSnapshot.cs), `User` mapping. | Username and normalized email have unique indexes. Account `ConcurrencyStamp` is mapped, without complete coordinated-path evidence. |
 | [RefreshTokenConfiguration](../../src/Unrolld.Data/Configurations/RefreshTokenConfiguration.cs); [RefreshTokenHelper](../../src/Unrolld.Business/Helpers/RefreshTokenHelper.cs). | Hash index is unique. Bulk revocation updates active refresh rows only. No explicit shared concurrency protocol exists. |
 | [Bearer events](../../src/Unrolld.Api/Auth/ProblemDetailsJwtBearerEvents.cs). | Checks the stored stamp and independently rejects deleted or banned accounts. |
 | [ConsolePasswordResetTokenSender](../../src/Unrolld.Business/Services/ConsolePasswordResetTokenSender.cs); [business registration](../../src/Unrolld.Business/Extensions/ServiceCollectionExtensions.cs). | The notifier writes structured email and token fields. The Production formatter masks them. The notifier does not deliver email. |
@@ -361,6 +368,8 @@ These tests do not prove every target account-write guarantee.
 [AuthControllerTests](../../tests/Unrolld.Api.Tests/Controllers/AuthControllerTests.cs) directly calls actions with a substituted service.
 Its revoke test checks delegation to account-wide logout. The HTTP tests verify bodyless logout and committed credential termination.
 
+[Registration uniqueness tests](../../tests/Unrolld.IntegrationTests/Auth/RegistrationUniquenessTests.cs) check database enforcement, a clean upgrade, and migration failure on duplicates without data loss.
+[Account access tests](../../tests/Unrolld.IntegrationTests/Auth/AccountAccessTests.cs) check concurrent duplicate classification and the generic conflict for independent contenders.
 [Bootstrap tests](../../tests/Unrolld.IntegrationTests/Auth/BootstrapTests.cs) cover sequential and concurrent initial registration, rollback, and existing ordinary accounts without an Admin.
 [Seed tests](../../tests/Unrolld.IntegrationTests/Auth/SeedTests.cs) cover role-only seeds and registered Admin credentials across restart.
 The unit definitions alone do not prove PostgreSQL rollback, uniqueness races, real Identity persistence, authorization, automatic validation, middleware, or HTTP content types.

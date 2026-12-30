@@ -10,6 +10,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
     public void Configure(EntityTypeBuilder<User> builder)
     {
         builder.Property(user => user.Id).UseIdentityAlwaysColumn();
+        builder.HasIndex(user => user.NormalizedEmail).IsUnique().HasDatabaseName("EmailIndex");
         builder.HasOne<StoredFile>().WithMany().HasForeignKey(x => x.ProfilePictureId).OnDelete(DeleteBehavior.Restrict);
     }
 }

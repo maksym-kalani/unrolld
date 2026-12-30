@@ -41,50 +41,63 @@ public class AuthService(
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.UserName), nameof(request.UserName));
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeEmail(request.Email), nameof(request.Email));
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
-        AuthResponse response;
-        try
+        AuthResponse? response = null;
+        await using (var transaction = await dbContext.Database.BeginTransactionAsync())
         {
-            var adminRole = await dbContext.Roles.SingleAsync(role => role.Name == AppRoles.Admin);
-            adminRole.ConcurrencyStamp = Guid.NewGuid().ToString();
-            await dbContext.SaveChangesAsync();
-            var role = await dbContext.Users.AnyAsync() ? AppRoles.User : AppRoles.Admin;
-            var user = new User
+            try
             {
-                UserName = request.UserName,
-                Email = request.Email,
-                CreatedAt = DateTime.UtcNow
-            };
+                var adminRole = await dbContext.Roles.SingleAsync(role => role.Name == AppRoles.Admin);
+                adminRole.ConcurrencyStamp = Guid.NewGuid().ToString();
+                await dbContext.SaveChangesAsync();
+                var role = await dbContext.Users.AnyAsync() ? AppRoles.User : AppRoles.Admin;
+                var user = new User
+                {
+                    UserName = request.UserName,
+                    Email = request.Email,
+                    CreatedAt = DateTime.UtcNow
+                };
 
-            var result = await userManager.CreateAsync(user, request.Password);
-            if (!result.Succeeded)
+                var result = await userManager.CreateAsync(user, request.Password);
+                if (!result.Succeeded)
+                {
+                    if (result.Errors.Any(e => e.Code == "DuplicateUserName"))
+                        throw new ConflictException(StringConstants.UsernameAlreadyInUse);
+                    if (result.Errors.Any(e => e.Code == "DuplicateEmail"))
+                        throw new ConflictException(StringConstants.EmailAlreadyInUse);
+
+                    var hasPasswordErrors = result.Errors.Any(e =>
+                        e.Code.StartsWith("Password", StringComparison.Ordinal));
+                    if (hasPasswordErrors)
+                        throw new PasswordValidationException(result.Errors.Select(e => e.Description));
+
+                    throw new BusinessValidationException(string.Join(" ", result.Errors.Select(e => e.Description)));
+                }
+
+                var membership = await userManager.AddToRoleAsync(user, role);
+                if (!membership.Succeeded)
+                    throw new BusinessValidationException(string.Join(", ", membership.Errors.Select(e => e.Description)));
+
+                response = await GenerateAuthResponseAsync(user);
+            }
+            catch (DbUpdateConcurrencyException exception)
             {
-                if (result.Errors.Any(e => e.Code == "DuplicateUserName"))
-                    throw new ConflictException(StringConstants.UsernameAlreadyInUse);
-                if (result.Errors.Any(e => e.Code == "DuplicateEmail"))
-                    throw new ConflictException(StringConstants.EmailAlreadyInUse);
-
-                var hasPasswordErrors = result.Errors.Any(e =>
-                    e.Code.StartsWith("Password", StringComparison.Ordinal));
-                if (hasPasswordErrors)
-                    throw new PasswordValidationException(result.Errors.Select(e => e.Description));
-
-                throw new BusinessValidationException(string.Join(" ", result.Errors.Select(e => e.Description)));
+                logger.LogWarning(exception, "Registration encountered a concurrent account change");
             }
 
-            var membership = await userManager.AddToRoleAsync(user, role);
-            if (!membership.Succeeded)
-                throw new BusinessValidationException(string.Join(", ", membership.Errors.Select(e => e.Description)));
-
-            response = await GenerateAuthResponseAsync(user);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            throw new ConflictException(StringConstants.AccountChangedConcurrently);
+            if (response is not null)
+            {
+                await transaction.CommitAsync();
+                return response;
+            }
         }
 
-        await transaction.CommitAsync();
-        return response;
+        var normalizedName = userManager.NormalizeName(request.UserName);
+        if (await dbContext.Users.AsNoTracking().AnyAsync(user => user.NormalizedUserName == normalizedName))
+            throw new ConflictException(StringConstants.UsernameAlreadyInUse);
+        var normalizedEmail = userManager.NormalizeEmail(request.Email);
+        if (await dbContext.Users.AsNoTracking().AnyAsync(user => user.NormalizedEmail == normalizedEmail))
+            throw new ConflictException(StringConstants.EmailAlreadyInUse);
+        throw new ConflictException(StringConstants.AccountChangedConcurrently);
     }
 
     /// <inheritdoc />

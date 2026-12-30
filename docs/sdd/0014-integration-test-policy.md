@@ -127,7 +127,7 @@ The logout and renewal change verifies sequential behavior. The broader concurre
 | PRD criterion | Design section | Target check |
 |---|---|---|
 | US-0001-AC-01 | Registration and login; account concurrency and atomic writes. | Verify that real Identity registration writes username, email, selected Admin or User membership, and credentials in one PostgreSQL transaction. |
-| US-0001-AC-02 | Settings and validation; registration and login. | Check distinct sequential duplicate errors, normalized-name and email races, strength limits, and safe HTTP 409 on concurrent state conflicts before duplicate checks. |
+| US-0001-AC-02 | Settings and validation; registration and login. | Check distinct sequential and concurrent normalized-name and email conflicts, username precedence, database uniqueness, and strength limits. Check that independent contenders retain the generic HTTP 409. Verify a clean migration upgrade and data preservation when duplicates stop the migration. |
 | US-0001-AC-03 | Registration and login. | Check real username normalization, successful login claims, wrong passwords, and absence of a separate email-login option. |
 | US-0001-AC-04 | Registration and login; JWT validation. | Check failed-password lockout, permanent and temporary bans, deletion, and disclosure only after correct password proof through HTTP. |
 | US-0001-AC-05 | Renewal and revocation. | Check rotation, invalid records, replay stamp persistence, and termination commit before replay failure. Concurrent use remains deferred. |

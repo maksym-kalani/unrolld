@@ -44,7 +44,7 @@ It does not change reset completion or password changes.
 
 - Registration requires an independent username, an email address, and a password.
 - Usernames and email addresses must be unique, including during simultaneous registration.
-- Duplicate usernames and duplicate email addresses have separate registration errors.
+- Duplicate usernames and duplicate email addresses have separate registration errors, including simultaneous requests. The username error takes precedence when both conflicts are known.
 - No account or password is seeded. Migrations seed only the Admin, Moderator, and User roles.
 - The first successfully registered account receives only Admin membership. Later registrations receive only User membership.
 - Any existing account prevents this initial Admin assignment, including deleted or disabled accounts and accounts without an Admin.
@@ -92,7 +92,7 @@ It does not change reset completion or password changes.
 | ID | Given / when | Expected observable result |
 |---|---|---|
 | US-0001-AC-01 | A new user submits valid registration information. | The product creates the account, Admin membership if no account exists or User membership otherwise, and credentials together. The username can differ from the email address. |
-| US-0001-AC-02 | Registration has a duplicate username, duplicate email address, or invalid password. | Registration fails. Duplicate username and duplicate email have separate errors. A concurrent state conflict can return HTTP 409 before duplicate checks. |
+| US-0001-AC-02 | Registration has a duplicate username, duplicate email address, or invalid password. | Registration fails. Duplicate username and duplicate email have separate HTTP 409 errors, including simultaneous requests. The username error takes precedence when both conflicts are known. Independent concurrent requests can return the generic state conflict. |
 | US-0001-AC-03 | A user submits login information. | Correct username and password permit eligible-account login after related writes commit. Incorrect information produces a generic failure without erasing its intended failed-password count or lockout change. |
 | US-0001-AC-04 | A locked, banned, or deleted account attempts login. | The product refuses login. Only a correct password permits lockout or ban details. |
 | US-0001-AC-05 | A user renews access or submits an unusable renewal credential. | Valid renewal returns replacement credentials. Unusable renewal fails. Reuse within the original lifetime ends all account access. |
