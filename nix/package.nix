@@ -3,8 +3,28 @@
   buildDotnetModule,
   dotnet-sdk_10,
   dotnet-aspnetcore_10,
+  buildNpmPackage,
+  nodejs_24,
 }:
 
+let
+  frontend = buildNpmPackage {
+    pname = "unrolld-web";
+    version = "0.0.0-unstable";
+    src = lib.cleanSourceWith {
+      src = ../src/Unrolld.Web;
+      filter = path: type: type != "directory" || !(lib.elem (baseNameOf path) [ "node_modules" "dist" ]);
+    };
+    nodejs = nodejs_24;
+    npmDepsHash = "sha256-aeVdCSlC1Hljjui5F/MzO7d+q5GFPJ+rjyGzyRGbTZs=";
+    installPhase = ''
+      runHook preInstall
+      mkdir -p "$out"
+      cp -R dist/. "$out/"
+      runHook postInstall
+    '';
+  };
+in
 buildDotnetModule {
   pname = "unrolld";
   version = "0.0.0-unstable";
@@ -23,6 +43,8 @@ buildDotnetModule {
             || !(lib.elem (baseNameOf path) [
               "bin"
               "obj"
+              "node_modules"
+              "dist"
             ]);
         }
       ))
@@ -33,6 +55,10 @@ buildDotnetModule {
   nugetDeps = ./nuget-deps.json;
   dotnet-sdk = dotnet-sdk_10;
   dotnet-runtime = dotnet-aspnetcore_10;
+  dotnetFlags = [
+    "-p:BuildFrontend=false"
+    "-p:FrontendDist=${frontend}"
+  ];
   executables = [ "Unrolld.Api" ];
 
   meta = {
