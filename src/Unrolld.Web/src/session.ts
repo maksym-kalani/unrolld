@@ -10,7 +10,13 @@ export const identity = shallowRef(0)
 export const profilePictureVersion = shallowRef(0)
 export const notice = shallowRef('')
 export const signoutPending = shallowRef(false)
+const browserSessionMarker = 'unrolld-browser-session=1'
 let intendedRoute: string | undefined
+
+const hasBrowserSession = () => document.cookie.split(';').some(cookie => cookie.trim() === browserSessionMarker)
+function setBrowserSession(active: boolean) {
+  document.cookie = `${browserSessionMarker}; Path=/; SameSite=Strict${location.protocol === 'https:' ? '; Secure' : ''}${active ? '' : '; Max-Age=0'}`
+}
 
 export function claims(accessToken: string): Viewer {
   const part = accessToken.split('.')[1]
@@ -39,15 +45,34 @@ export function takeReturn(allowed: (path: string) => boolean) {
   return target && allowed(target) ? target : landing()
 }
 
+export async function restoreSession() {
+  if (!hasBrowserSession()) return
+  try {
+    const credentials = await client.request<Credentials>('/api/auth/session', {
+      method: 'POST', anonymous: true, signal: AbortSignal.timeout(5000),
+    })
+    if (!hasBrowserSession()) return
+    claims(credentials.accessToken)
+    client.start(credentials)
+  } catch { }
+}
+
 export async function authenticate(form: 'login' | 'register', values: Record<string, string>, signal: AbortSignal) {
   const credentials = await client.request<Credentials>(`/api/auth/${form}`, { method: 'POST', anonymous: true, body: values, signal })
   if (signal.aborted) throw new DOMException('Navigation changed', 'AbortError')
   claims(credentials.accessToken)
+  setBrowserSession(true)
   client.start(credentials)
+}
+
+export function requireSignIn() {
+  setBrowserSession(false)
+  client.start(null)
 }
 
 export async function signOut() {
   if (signoutPending.value) return
+  setBrowserSession(false)
   signoutPending.value = true
   try { await client.logout(); notice.value = t('signedOutOnAllDevices') }
   catch { notice.value = t('signedOutOnThisDeviceThe') }

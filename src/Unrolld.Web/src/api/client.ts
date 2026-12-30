@@ -40,6 +40,7 @@ export function apiPath(path: string, query: Query = {}) {
   return params.size ? `${path}?${params}` : path
 }
 
+const browserSessionPaths = new Set(['/api/auth/login', '/api/auth/register', '/api/auth/session', '/api/auth/revoke'])
 const identityChanged = () => new DOMException('Identity changed', 'AbortError')
 const validApiPath = (path: string) => path.startsWith('/api/') && !/[\\#\u0000-\u0020]/.test(path) && new URL(path, 'https://unrolld.invalid').pathname.startsWith('/api/')
 const parseNumber = (text: string) => {
@@ -67,6 +68,8 @@ export function createClient(send: (url: string, init: RequestInit) => Promise<R
   async function exchange<T>(url: string, options: RequestOptions, bearer?: string): Promise<T> {
     const method = options.method ?? 'GET'
     const headers = new Headers({ Accept: options.binary ? '*/*' : 'application/json, application/problem+json' })
+    const browserSession = method === 'POST' && browserSessionPaths.has(url)
+    if (browserSession) headers.set('X-Unrolld-Web', '1')
     if (bearer) headers.set('Authorization', `Bearer ${bearer}`)
     let body: BodyInit | undefined
     if (options.body instanceof FormData) body = options.body
@@ -79,7 +82,7 @@ export function createClient(send: (url: string, init: RequestInit) => Promise<R
     try {
       response = await send(url, {
         method, headers, body, signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
-        credentials: 'omit', cache: 'no-store', redirect: 'error',
+        credentials: browserSession ? 'same-origin' : 'omit', cache: 'no-store', redirect: 'error',
       })
     } catch (error) {
       if (options.signal?.aborted) throw error

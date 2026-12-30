@@ -31,6 +31,14 @@ public class AuthController(IAuthService authService) : ControllerBase
     }
 
     [AllowAnonymous]
+    [HttpPost("session")]
+    public async Task<ActionResult<AuthResponse>> RestoreSession(CancellationToken ct = default)
+    {
+        var response = await authService.RestoreBrowserSessionAsync(ct);
+        return Ok(response);
+    }
+
+    [AllowAnonymous]
     [HttpPost("refresh")]
     public async Task<ActionResult<AuthResponse>> Refresh([FromBody] RefreshTokenRequest request,
         CancellationToken ct = default)

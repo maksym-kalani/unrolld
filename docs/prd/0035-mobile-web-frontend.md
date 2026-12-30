@@ -18,7 +18,7 @@ Offline data access, queued changes, background synchronization, and a new yearl
 
 ## Business rules
 
-A visitor starts signed out. Reloading or reopening the app requires sign-in. Password reset returns to sign-in. Signing out ends access on all devices when the server confirms the request.
+A visitor without a valid browser session starts signed out. A valid session restores access after a reload or in a new tab of the same browser. The app does not offer to remember the user after the browser session ends. Password reset returns to sign-in. Signing out ends access on all devices when the server confirms the request. If confirmation fails, the app does not restore access in the same browser without a new sign-in.
 
 Show an offline page with a retry action on a failed offline launch. Do not retain private records for offline use. A disconnected action can require users to check the current record before they try again.
 
@@ -39,11 +39,14 @@ Show an offline page with a retry action on a failed offline launch. Do not reta
 | WEB-11 | A staff user opens Administration | One entry opens the staff area. Accounts, Restrictions, and Catalog management share the same tabs. |
 | WEB-12 | A user receives a campaign invitation | Notifications shows an actionable card in the message. A pending invitation stays available on that page without its message. |
 | WEB-13 | A user opens the site or selects a language | The interface starts in Ukrainian by default. The browser saves the selection of Ukrainian or English across launches. |
+| WEB-14 | A user with a valid browser session reloads or opens another tab | The app opens the requested page without asking the user to sign in again. An expired or revoked session returns to sign-in. |
+| WEB-15 | A signed-in user opens the app or leaves it open | The Notifications menu item shows the unread total when it is greater than zero. It updates on sign-in or session restore, every minute in an active tab, and after the user marks notifications as read. |
 
 ## Confirmed decisions and precedents
 
-Task 317 and comment 38 record the approved design and service requirements. The accepted implementation plan sets the offline and session behavior.
+Task 317 and comment 38 record the approved design and service requirements. The accepted implementation plan sets the offline behavior.
 The user approved the navigation, invitation cards, and language changes in follow-up decisions. The Users list puts each name directly after the avatar.
+The user selected session restore after reload and across tabs, and an unread count that updates every minute.
 
 ## Open questions
 

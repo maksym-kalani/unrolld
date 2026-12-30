@@ -172,6 +172,7 @@ Do not calculate a second expiry from the clock.
 Do not add session identifiers, account profiles, or a client-selected actor.
 The auth limiter applies to every listed endpoint.
 Already-invalid bearer requests need not become successful anonymous logout requests.
+The [web frontend SDD](0046-mobile-web-frontend.md#browser-session-restore) defines browser cookie issuance and session restore. Other API clients continue to use the same bearer and refresh-token contracts.
 
 ### Registration and login
 

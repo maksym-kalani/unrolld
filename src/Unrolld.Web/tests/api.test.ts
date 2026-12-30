@@ -71,6 +71,25 @@ test('rejects paths outside the same-origin API before making a request', async 
   }
 })
 
+test('sends browser cookies only for browser session commands', async () => {
+  const client = createClient(async (url, init) => {
+    const headers = new Headers(init.headers)
+    if (url === '/api/auth/session') {
+      assert.equal(init.credentials, 'same-origin')
+      assert.equal(headers.get('X-Unrolld-Web'), '1')
+      assert.equal(headers.get('Authorization'), null)
+      return session('access', 'refresh')
+    }
+    assert.equal(url, '/api/notifications/unseen-count')
+    assert.equal(init.credentials, 'omit')
+    assert.equal(headers.get('X-Unrolld-Web'), null)
+    assert.equal(headers.get('Authorization'), 'Bearer access')
+    return json('{"count":2}')
+  })
+  client.start(await client.request('/api/auth/session', { method: 'POST', anonymous: true }))
+  assert.deepEqual(await client.request('/api/notifications/unseen-count'), { count: 2 })
+})
+
 test('retains business authentication errors without rotating credentials', async () => {
   const calls: string[] = []
   const client = createClient(async url => {

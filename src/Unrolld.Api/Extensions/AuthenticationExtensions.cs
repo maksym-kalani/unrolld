@@ -1,6 +1,8 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Text;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Unrolld.Api.Auth;
@@ -47,6 +49,21 @@ public static class AuthenticationExtensions
                 };
 
                 options.EventsType = typeof(ProblemDetailsJwtBearerEvents);
+            });
+
+        services.AddOptions<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme)
+            .Configure<IOptions<JwtSettings>>((options, jwtOptions) =>
+            {
+                options.Cookie.SecurePolicy = environment.IsDevelopment()
+                    ? CookieSecurePolicy.SameAsRequest
+                    : CookieSecurePolicy.Always;
+                options.ExpireTimeSpan = TimeSpan.FromDays(jwtOptions.Value.RefreshTokenExpirationDays);
+                options.SlidingExpiration = false;
+                options.Events.OnValidatePrincipal = async context =>
+                {
+                    await SecurityStampValidator.ValidatePrincipalAsync(context);
+                    context.ShouldRenew = false;
+                };
             });
 
         services.AddScoped<ProblemDetailsJwtBearerEvents>();

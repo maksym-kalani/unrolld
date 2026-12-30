@@ -15,7 +15,7 @@ const menu = ref(false)
 const focusTarget = ref<HTMLElement>()
 const online = ref(navigator.onLine)
 const available = ref<InstallPrompt>()
-const count = ref<number>()
+let countTimer: number | undefined
 const links = computed(() => [
   ['/feed', t('feed')], ['/campaigns', t('myCampaigns')], ['/catalog', t('gameCatalog')], ['/users', t('users')],
   ['/notifications', t('notifications')], ...(staff() ? [['/staff', t('administration')]] : []),
@@ -25,6 +25,10 @@ const { value: avatar } = useLoad(async signal => {
   const profile = await client.request<Profile>(`/api/users/${viewer.value.id}`, { signal })
   return profile.profilePictureId ?? null
 }, () => `${identity.value}:${profilePictureVersion.value}`)
+const { value: count, loading: loadingCount, reload: reloadCount } = useLoad(async signal => {
+  if (!viewer.value) return null
+  return (await client.request<{ count: number }>('/api/notifications/unseen-count', { signal })).count
+}, () => String(identity.value))
 const authPage = computed(() => route.meta.public === true)
 const connectivity = () => { online.value = navigator.onLine }
 const onInstallPrompt = (event: Event) => { event.preventDefault(); available.value = event as InstallPrompt }
@@ -37,11 +41,14 @@ async function install() {
   await event.userChoice
 }
 function updateCount() {
-  count.value = undefined
-  if (!viewer.value) return
-  void client.request<{ count: number }>('/api/notifications/unseen-count').then(value => { count.value = value.count }).catch(() => undefined)
+  if (viewer.value) void reloadCount(true)
+}
+function pollCount() {
+  if (!loadingCount.value && navigator.onLine && document.visibilityState === 'visible') updateCount()
 }
 onMounted(() => {
+  countTimer = window.setInterval(pollCount, 60_000)
+  document.addEventListener('visibilitychange', pollCount)
   window.addEventListener('online', connectivity)
   window.addEventListener('offline', connectivity)
   window.addEventListener('beforeinstallprompt', onInstallPrompt)
@@ -49,6 +56,8 @@ onMounted(() => {
   window.addEventListener('unrolld-notifications-updated', updateCount)
 })
 onUnmounted(() => {
+  window.clearInterval(countTimer)
+  document.removeEventListener('visibilitychange', pollCount)
   window.removeEventListener('online', connectivity)
   window.removeEventListener('offline', connectivity)
   window.removeEventListener('beforeinstallprompt', onInstallPrompt)
@@ -56,7 +65,6 @@ onUnmounted(() => {
   window.removeEventListener('unrolld-notifications-updated', updateCount)
 })
 watch(identity, () => {
-  updateCount()
   if (!viewer.value && !route.meta.public) void router.replace('/login')
 })
 watch(() => route.path, async (path, previous) => {
@@ -75,8 +83,8 @@ watch(() => route.path, async (path, previous) => {
       <RouterLink class="wordmark" :to="landing()"><img src="/unrolld.svg" width="28" height="28" alt="">Unrolld</RouterLink>
       <button class="mobile-menu" type="button" :aria-expanded="menu" aria-controls="global-navigation" @click="menu = !menu">{{ t('navigation') }}</button>
       <nav id="global-navigation" :aria-label="t('mainNavigation')" :class="{ 'is-open': menu }">
-        <RouterLink v-for="[path, text] in links" :key="path" :to="path" :aria-current="route.path === path || route.path.startsWith(path + '/') ? 'page' : undefined">
-          {{ text }} <span v-if="path === '/notifications' && count" class="nav-count" :aria-label="t('unreadNotifications', { p1: count })">{{ count }}</span>
+        <RouterLink v-for="[path, text] in links" :key="path" :to="path" :aria-current="route.path === path || route.path.startsWith(path + '/') ? 'page' : undefined" :aria-label="path === '/notifications' && count ? `${text}, ${t('unreadNotifications', { p1: count })}` : undefined">
+          {{ text }} <span v-if="path === '/notifications' && count" class="nav-count" aria-hidden="true">{{ count }}</span>
         </RouterLink>
       </nav>
       <div class="rail-identity"><RouterLink class="identity" to="/account" :aria-current="route.path === '/account' ? 'page' : undefined"><ProtectedImage :file="avatar" :version="profilePictureVersion" variant="avatar" :fallback="viewer.userName.slice(0, 1)"/><strong>{{ viewer.userName }}</strong></RouterLink><small>{{ viewer.roles.map(label).join(', ') }}</small></div>

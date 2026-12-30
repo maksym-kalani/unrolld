@@ -8,7 +8,7 @@ import LoadState from '../components/LoadState.vue'
 import Pager from '../components/Pager.vue'
 import ProtectedImage from '../components/ProtectedImage.vue'
 import { linkFields, mediaTypes, readLinks, selectedFile } from '../forms.ts'
-import { client, notice, profilePictureVersion, signOut, signoutPending, viewer } from '../session.ts'
+import { client, notice, profilePictureVersion, requireSignIn, signOut, signoutPending, viewer } from '../session.ts'
 import { asId, dateTime, encodeId, label, safeExternal, same, useLoad, useQuery } from '../state.ts'
 import type { Page } from '../state.ts'
 
@@ -50,7 +50,7 @@ function changePassword() {
   openCommand({ title: t('changePassword'), submit: t('changePassword'), path: '/api/auth/change-password', method: 'POST', fields: [{ name: 'currentPassword', label: t('currentPassword'), type: 'password', required: true, max: 128 }, { name: 'newPassword', label: t('newPassword'), type: 'password', required: true, max: 128 }, { name: 'confirmation', label: t('confirmNewPassword'), type: 'password', required: true, max: 128 }], body: values => {
     if (values.newPassword !== values.confirmation) throw new RangeError(t('thePasswordsMustMatch'))
     return { currentPassword: values.currentPassword, newPassword: values.newPassword }
-  }, refreshed: () => { client.start(null); notice.value = t('passwordChangedSignInWithYour') }, reconcile: () => { client.start(null); notice.value = t('verifyAccessBySigningInWith'); return true } })
+  }, refreshed: () => { requireSignIn(); notice.value = t('passwordChangedSignInWithYour') }, reconcile: () => { requireSignIn(); notice.value = t('verifyAccessBySigningInWith'); return true } })
 }
 </script>
 

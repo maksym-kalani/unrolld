@@ -18,7 +18,7 @@ The approved round7 handoff supplies the screen inventory, visual tokens, fonts,
 | Vue 3, TypeScript, Vite, Vue Router history mode | Feature views use typed composables, with deep links and basic browser navigation. | Task request and approved implementation plan. |
 | Same-origin deployment | ASP.NET Core serves static files and API responses from one origin. | Task 317. |
 | Network-only private content | The service worker only caches the static fallback page. | Approved implementation plan. |
-| Memory-only bearer credentials | Reload, reopen, and new tabs require sign-in. A shared persistent session is outside scope. | Approved implementation plan. |
+| Browser-session cookie with memory-only bearer credentials | Restore access before routing. Do not put access or refresh tokens in browser storage. | The user selected restore after reload and in new tabs. |
 
 ## Components and data
 
@@ -27,6 +27,14 @@ The approved round7 handoff supplies the screen inventory, visual tokens, fonts,
 ## Contracts and access control
 
 Relative `/api` requests do not require CORS. The server determines permissions. The client uses issued roles to present actions and uses server errors for final results. Account-wide logout is a bodyless authorized request. Credential rotation has one in-flight operation per identity. Transport errors on writes require reconciliation before retry.
+
+### Browser session restore
+
+Reuse the ASP.NET Core Identity application cookie for web sign-in and opt-in web registration. Use a non-persistent `HttpOnly` cookie with `SameSite=Lax` and `Secure` outside Development. Do not extend the cookie lifetime on restore. Limit the ticket lifetime to the configured refresh lifetime.
+
+On startup, send `POST /api/auth/session` before the router opens a page. Require `X-Unrolld-Web: 1`, the same `Origin`, and an authenticated Identity application cookie. Check the current security stamp, deletion state, and bans before issuing credentials. Use the existing `AuthResponse` without caching it. Each successful restore issues a separate refresh credential. Tabs do not share or rotate the same refresh token. Other API routes continue to use bearer credentials.
+
+If restore fails, open the sign-in screen and retain the requested path. A non-secret browser flag enables restore after successful web sign-in or registration. Remove the flag when the user starts sign-out. This prevents restore if the sign-out request fails. Sign-out clears the Identity cookie after the server revokes access.
 
 ## Navigation, invitations, and language
 
@@ -39,8 +47,10 @@ Use the existing invitation projection and its sender visibility rules. Do not i
 Show pending invitations without a message on the current page in a separate paged block on the same screen.
 Reuse the invitation response command. Reload both lists after a response. Redirect the old UI route to Notifications.
 
+Read `/api/notifications/unseen-count` when the app establishes a signed-in session. Refresh the count every 60 seconds in a visible tab and when the tab becomes visible. Also refresh after the user marks notifications as read. Show a positive count in the Notifications menu. Keep the last count after a temporary request failure. Clear it when the signed-in identity changes.
+
 Use Vue I18n with a separate message module for each language. Keep dates and app text in the selected language.
-Save only the language code in browser storage. Use Ukrainian for an absent or unsupported preference.
+For the language preference, save only the language code in browser storage. Use Ukrainian for an absent or unsupported preference.
 Do not translate user data or change the service error contract.
 
 ## Migration and rollout
@@ -62,6 +72,8 @@ The API build uses the same Vite output for `dotnet run` and `dotnet publish`. I
 | WEB-09–11 | Navigation, invitations, and language | Check the default route, logo, account link, avatar, user list, and staff tabs. |
 | WEB-12 | Navigation, invitations, and language | Check inline and pending cards, responses, ownership, and an expired notification. |
 | WEB-13 | Navigation, invitations, and language | Check the default, switch, reload, message keys, and date format. |
+| WEB-14 | Browser session restore | Check reload, a new tab, a protected link, and rejection after expiry or revocation. |
+| WEB-15 | Navigation, invitations, and language | Check the count at start, after 60 seconds, and after an update to seen status. Check that zero hides the count. |
 
 ## Open questions and risks
 

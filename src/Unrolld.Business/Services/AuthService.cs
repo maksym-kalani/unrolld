@@ -77,7 +77,10 @@ public class AuthService(
                 if (!membership.Succeeded)
                     throw new BusinessValidationException(string.Join(", ", membership.Errors.Select(e => e.Description)));
 
-                response = await GenerateAuthResponseAsync(user, ct);
+                var issued = await GenerateAuthResponseAsync(user, ct);
+                if (authContext.IsSameOriginWebRequest)
+                    await signInManager.SignInAsync(user, isPersistent: false);
+                response = issued;
             }
             catch (DbUpdateConcurrencyException exception)
             {
@@ -148,6 +151,25 @@ public class AuthService(
     }
 
     /// <inheritdoc />
+    public async Task<AuthResponse> RestoreBrowserSessionAsync(CancellationToken ct = default)
+    {
+        logger.LogDebug("Starting auth operation {Operation}", nameof(RestoreBrowserSessionAsync));
+        ct.ThrowIfCancellationRequested();
+        if (!authContext.IsSameOriginWebRequest)
+            throw new AuthorizationException(StringConstants.InsufficientPermissions);
+
+        var principal = await authContext.AuthenticateBrowserSessionAsync();
+        var user = principal is null ? null : await signInManager.ValidateSecurityStampAsync(principal);
+        if (user is null || user.IsDeleted || await dbContext.UserBans
+                .ActiveForUser(user.Id, timeProvider.GetUtcNow().UtcDateTime).AnyAsync(ct))
+            throw new AuthenticationException(StringConstants.AuthenticationRequired);
+
+        var response = await GenerateAuthResponseAsync(user, ct);
+        logger.LogInformation("Auth operation {Operation} completed with outcome {Outcome}", nameof(RestoreBrowserSessionAsync), "Succeeded");
+        return response;
+    }
+
+    /// <inheritdoc />
     public async Task<AuthResponse> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
@@ -196,6 +218,8 @@ public class AuthService(
         ct.ThrowIfCancellationRequested();
         var user = await GetCurrentUserAsync();
         await TerminateAccessAsync(user, timeProvider.GetUtcNow().UtcDateTime, ct);
+        if (authContext.IsSameOriginWebRequest)
+            await signInManager.SignOutAsync();
         logger.LogInformation("Auth operation {Operation} completed with outcome {Outcome}", nameof(LogoutAsync), "Succeeded");
     }
 
