@@ -882,6 +882,37 @@ namespace Unrolld.Data.Migrations
                     b.ToTable("Reviews");
                 });
 
+            modelBuilder.Entity("Unrolld.Data.Entities.RoleAssignmentAudit", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("ActorUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("AssignedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<long>("TargetUserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("TargetUserId");
+
+                    b.ToTable("RoleAssignmentAudits");
+                });
+
             modelBuilder.Entity("Unrolld.Data.Entities.StoredFile", b =>
                 {
                     b.Property<long>("Id")
@@ -1003,6 +1034,7 @@ namespace Unrolld.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("NormalizedEmail")
+                        .IsUnique()
                         .HasDatabaseName("EmailIndex");
 
                     b.HasIndex("NormalizedUserName")
@@ -1555,6 +1587,21 @@ namespace Unrolld.Data.Migrations
                     b.Navigation("Author");
 
                     b.Navigation("Game");
+                });
+
+            modelBuilder.Entity("Unrolld.Data.Entities.RoleAssignmentAudit", b =>
+                {
+                    b.HasOne("Unrolld.Data.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Unrolld.Data.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("TargetUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Unrolld.Data.Entities.StoredFile", b =>

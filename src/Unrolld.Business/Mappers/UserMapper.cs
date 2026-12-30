@@ -1,3 +1,4 @@
+using Unrolld.Business.Models.Auth;
 using Unrolld.Business.Models.Users;
 using Unrolld.Data.Entities;
 
@@ -5,6 +6,13 @@ namespace Unrolld.Business.Mappers;
 
 public static class UserMapper
 {
+    public static User ToEntity(this RegisterRequest request) => new()
+    {
+        UserName = request.UserName,
+        Email = request.Email,
+        CreatedAt = DateTime.UtcNow,
+    };
+
     public static UserResponse ToDirectoryResponse(this UserDirectoryProjection projection) => new()
     {
         Id = projection.Id,

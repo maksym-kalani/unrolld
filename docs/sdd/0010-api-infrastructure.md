@@ -43,7 +43,13 @@ The [account access SDD](0002-account-access.md#v01-recovery-delivery) owns v0.1
 
 ### Configuration and key protection
 
-Credential lifetimes require positive startup validation, as specified in [account access](0002-account-access.md).
+Credential lifetimes require positive integers and usable expiry dates at startup, as specified in [account access](0002-account-access.md).
+Register `JwtSettings` through DI options with `ValidateOnStart`. Token issuance and bearer setup use the same `IOptions<JwtSettings>`.
+Semantic validation checks final values after all `Configure` and `PostConfigure` callbacks.
+Absent overrides retain the configured defaults. Date arithmetic defines the usable range; no policy cap applies.
+Binding and validation errors identify the setting and failure category. They contain no raw inputs or original binding exceptions.
+Startup requires at least 32 UTF-8 bytes of signing material for HS256 in all environments.
+Only the development-key marker guard depends on the environment: reject the marker outside Development.
 The removed session-count option must not remain as a validated setting.
 JWT signing material must come from protected configuration, not documentation or logs.
 DataProtection keys must survive API restarts. Access to signing and DataProtection keys must be restricted.
@@ -140,7 +146,13 @@ The formatter keeps application and framework categories. It masks fields in the
 
 The formatter does not scan raw URLs, request or response bodies, header text, or exception text for secrets.
 The request middleware still logs raw paths and queries at `Information`. At `Debug`, it can also log selected headers and bodies.
-The middleware still buffers responses. The formatter does not change HTTP request processing.
+The middleware masks complete sensitive values in valid JSON bodies before logging them.
+It matches decoded property names without regard to case, including `CurrentPassword`, `NewPassword`, and `Token`.
+It processes nested objects and arrays with bounded parsing.
+For requests declared as JSON, parser rejection logs only `[JSON body omitted]` for the body.
+`HasJsonContentType` identifies JSON requests. Non-JSON requests and responses retain the existing fallback.
+`SkipBodyLogging` still suppresses reset bodies. Full diagnostic exception messages and stacks remain unchanged.
+The middleware still buffers responses unless body logging is excluded. The formatter does not change HTTP request processing.
 The [disabled-email fallback](0002-account-access.md#configuration-and-logs) exempts only its named event's `Token` field from masking.
 The formatter still masks its `Email` field and structured scopes. Recovery email mode does not use the fallback.
 
@@ -153,7 +165,7 @@ Deletion privacy still applies to retained audit attribution. This design sets n
 ### Current implementation evidence
 
 - Bearer events load the account and compare its security stamp. They do not independently check ban or deletion state.
-- The production JWT guard checks 32 characters and a development-key marker. It does not establish key entropy or protected storage.
+- JWT options fail startup for invalid lifetimes or fewer than 32 UTF-8 signing-key bytes. The development-key marker is rejected outside Development. These checks do not establish key entropy or protected storage.
 - The configured limiter already permits ten requests per minute per IP, without a queue.
 - Limiter rejection, bearer events, controller errors, and middleware use the shared Problem Details contract.
 - The shared factory separates category titles from safe details and supplies the request-path instance.

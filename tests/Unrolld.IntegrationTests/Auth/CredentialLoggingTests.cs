@@ -56,6 +56,49 @@ public sealed class CredentialLoggingTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task PasswordWrites_OnDebugLogging_MasksChangeBodyAndKeepsResetBodySuppressed()
+    {
+        var actor = await Environment.CreateActorAsync("User");
+        using var bearer = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
+        using var anonymous = Environment.CreateClient();
+        const string replacement = "SyntheticPassword1!\"\\tail";
+        const string resetSentinel = "synthetic-reset-sentinel";
+        int start = Environment.Logs.Entries.Count;
+
+        using var changeBody = JsonContent.Create(new ChangePasswordRequest
+        {
+            CurrentPassword = actor.Password,
+            NewPassword = replacement
+        });
+        using var resetBody = JsonContent.Create(new ResetPasswordRequest
+        {
+            Email = actor.Email,
+            Token = resetSentinel,
+            NewPassword = replacement
+        });
+        await changeBody.LoadIntoBufferAsync();
+        await resetBody.LoadIntoBufferAsync();
+        using var change = await bearer.PostAsync("/api/auth/change-password", changeBody);
+        using var reset = await anonymous.PostAsync("/api/auth/reset-password", resetBody);
+
+        Assert.Equal(HttpStatusCode.NoContent, change.StatusCode);
+        await HttpAssert.ProblemAsync(reset, HttpStatusCode.BadRequest);
+        var logs = Environment.Logs.Entries.Skip(start).Where(entry => entry.Category.EndsWith("RequestLoggingMiddleware", StringComparison.Ordinal)).ToList();
+        var request = Assert.Single(logs, entry => entry.Message.Contains("Request body:", StringComparison.Ordinal));
+        using var body = JsonDocument.Parse(request.Message[(request.Message.IndexOf("Request body: ", StringComparison.Ordinal) + 14)..]);
+        Assert.True(body.RootElement.GetProperty("currentPassword").GetString() == "***");
+        Assert.True(body.RootElement.GetProperty("newPassword").GetString() == "***");
+        Assert.DoesNotContain(logs, entry => entry.Message.Contains("Response body:", StringComparison.Ordinal));
+        var capture = Environment.Services.GetRequiredService<FormattedLogCapture>();
+        foreach (var value in new[] { actor.Password, replacement, resetSentinel })
+        {
+            Assert.False(logs.Any(entry => entry.Message.Contains(value, StringComparison.Ordinal)), "HTTP credentials must not appear in logs.");
+            var encoded = JsonSerializer.Serialize(value)[1..^1];
+            Assert.False(capture.Lines.Any(line => line.Contains(encoded, StringComparison.Ordinal)), "Console credentials must not appear in logs.");
+        }
+    }
+
+    [Fact]
     public async Task ForgotPassword_OnDisabledBrevoWithInvalidPort_LogsUsableProofButKeepsRecipientMasked()
     {
         // Arrange

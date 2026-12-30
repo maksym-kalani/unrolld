@@ -34,12 +34,14 @@ public sealed class ServiceCollectionExtensionsTests
         }
         var values = new Dictionary<string, string?>
         {
+            ["Jwt:Key"] = new string('k', 32),
             ["Jwt:Issuer"] = "issuer",
-            ["Jwt:AccessTokenExpirationMinutes"] = "3",
             ["FileStorage:RootPath"] = "/configured/uploads",
         };
         if (overrides)
         {
+            values["Jwt:AccessTokenExpirationMinutes"] = "3";
+            values["Jwt:RefreshTokenExpirationDays"] = "10";
             values["Email:Brevo:Enabled"] = "true";
             values["Email:Brevo:Username"] = "test-user";
             values["Email:Brevo:Password"] = "test-password";
@@ -70,7 +72,8 @@ public sealed class ServiceCollectionExtensionsTests
             Assert.Equal(typeof(FileSystemHelper), fileDescriptor.ImplementationType);
         var jwt = provider.GetRequiredService<IOptions<JwtSettings>>().Value;
         Assert.Equal("issuer", jwt.Issuer);
-        Assert.Equal(3, jwt.AccessTokenExpirationMinutes);
+        Assert.Equal(overrides ? 3 : 15, jwt.AccessTokenExpirationMinutes);
+        Assert.Equal(overrides ? 10 : 7, jwt.RefreshTokenExpirationDays);
         Assert.Equal("/configured/uploads", provider.GetRequiredService<IOptions<StoredFileSettings>>().Value.RootPath);
         Dictionary<Type, Type> contracts = new()
         {

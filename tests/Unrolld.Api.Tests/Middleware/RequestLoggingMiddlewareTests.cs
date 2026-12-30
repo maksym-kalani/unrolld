@@ -55,6 +55,8 @@ public sealed class RequestLoggingMiddlewareTests
     [InlineData("apiKey")]
     [InlineData("accessToken")]
     [InlineData("refreshToken")]
+    [InlineData("currentPassword")]
+    [InlineData("NEWPASSWORD")]
     public async Task InvokeAsync_OnSensitiveRequestField_MasksLoggedValue(string field)
     {
         // Arrange
@@ -71,6 +73,80 @@ public sealed class RequestLoggingMiddlewareTests
         var log = GetBodyLog("Request body:");
         Assert.Contains("***", log);
         Assert.DoesNotContain("private-value", log);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InvokeAsync_OnNestedValidJson_StructurallyMasksCompleteCredentialValues(bool response)
+    {
+        var sentinel = "synthetic-credential-\"-\\-tail";
+        var encoded = JsonSerializer.Serialize(sentinel);
+        var json = "{\"visible\":\"kept\",\"items\":[{\"currentPass\\u0077ord\":" + encoded
+            + ",\"NEWPassword\":{\"nested\":" + encoded + "},\"Token\":[" + encoded
+            + "],\"password\":17,\"secret\":true,\"apiKey\":null,\"accessToken\":" + encoded
+            + ",\"refreshToken\":" + encoded + "}]}";
+        using var body = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        using var output = new MemoryStream();
+        var context = new DefaultHttpContext();
+        context.Request.Body = body;
+        context.Request.ContentLength = response ? 0 : body.Length;
+        context.Response.Body = output;
+        if (response)
+            next(context).Returns(call => call.Arg<HttpContext>().Response.WriteAsync(json, CancellationToken.None));
+
+        await sut.InvokeAsync(context);
+
+        var log = GetBodyLog(response ? "Response body:" : "Request body:");
+        var loggedBody = log[(log.IndexOf("body: ", StringComparison.Ordinal) + 6)..];
+        Assert.True(!loggedBody.Contains("synthetic-credential", StringComparison.Ordinal), "Synthetic credential must be absent.");
+        using var masked = JsonDocument.Parse(loggedBody);
+        Assert.True(masked.RootElement.GetProperty("visible").GetString() == "kept");
+        var fields = masked.RootElement.GetProperty("items")[0].EnumerateObject().ToArray();
+        Assert.Equal(8, fields.Length);
+        Assert.All(fields, field => Assert.True(field.Value.ValueKind == JsonValueKind.String
+            && field.Value.GetString() == "***", "Complete sensitive values must be masked."));
+        Assert.Equal(0, body.Position);
+        if (response)
+            Assert.True(json == Encoding.UTF8.GetString(output.ToArray()), "Logging must not change the HTTP body.");
+    }
+
+    [Fact]
+    public async Task InvokeAsync_OnJsonRequestBeyondParserDepth_SuppressesBodyWithoutChangingRequest()
+    {
+        var json = new string('[', 65) + "0" + new string(']', 65);
+        Assert.ThrowsAny<JsonException>(() => JsonDocument.Parse(json));
+        using var body = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        var context = new DefaultHttpContext();
+        context.Request.ContentType = "application/json";
+        context.Request.Body = body;
+        context.Request.ContentLength = body.Length;
+
+        await sut.InvokeAsync(context);
+
+        var log = GetBodyLog("Request body:");
+        Assert.True(log.EndsWith("[JSON body omitted]", StringComparison.Ordinal), "Rejected JSON body must be suppressed.");
+        Assert.False(log.Contains(json, StringComparison.Ordinal));
+        Assert.Same(body, context.Request.Body);
+        Assert.Equal(0, body.Position);
+        await next.Received(1)(context);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_OnInvalidJsonRequest_SuppressesBody()
+    {
+        const string json = "{\"name\":";
+        using var body = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        var context = new DefaultHttpContext();
+        context.Request.ContentType = "application/json";
+        context.Request.Body = body;
+        context.Request.ContentLength = body.Length;
+
+        await sut.InvokeAsync(context);
+
+        var log = GetBodyLog("Request body:");
+        Assert.EndsWith("[JSON body omitted]", log, StringComparison.Ordinal);
+        Assert.False(log.Contains(json, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -249,7 +325,7 @@ public sealed class RequestLoggingMiddlewareTests
         var context = new DefaultHttpContext();
         context.Request.Body = body;
         context.Request.ContentLength = body.Length;
-        context.Request.ContentType = "application/json";
+        context.Request.ContentType = "text/plain";
         context.Response.Body = output;
         context.SetEndpoint(routeEndpoint
             ? new RouteEndpoint(next, RoutePatternFactory.Parse("/route"), 0, new EndpointMetadataCollection(), "route")

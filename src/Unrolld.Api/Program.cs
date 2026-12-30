@@ -12,7 +12,7 @@ builder.Services
     .AddBusiness(builder.Configuration, Environment.GetEnvironmentVariable("TZ"))
     .AddJobs();
 
-builder.Services.AddJwtAuthentication(builder.Configuration, builder.Environment);
+builder.Services.AddJwtAuthentication(builder.Environment);
 builder.Services.AddAuthorizationPolicies();
 builder.Services.AddAuthRateLimiting();
 builder.Services.AddApiControllers();

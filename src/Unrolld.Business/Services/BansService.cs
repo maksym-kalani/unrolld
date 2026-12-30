@@ -21,7 +21,8 @@ public class BansService(
     UserManager<User> userManager,
     AppDbContext dbContext,
     ILogger<BansService> logger,
-    IAuthContext authContext) : IBansService
+    IAuthContext authContext,
+    TimeProvider timeProvider) : IBansService
 {
     private static readonly SortMap<UserBan> SortMap =
         new SortMap<UserBan>(nameof(UserBan.BannedAt), SortDirection.Desc, b => b.Id)
@@ -57,10 +58,7 @@ public class BansService(
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
 
-        var activeBan = await dbContext.UserBans
-            .ActiveForUser(target.Id, now)
-            .OrderByDescending(b => b.BannedAt)
-            .FirstOrDefaultAsync(ct);
+        var activeBan = await GetActiveBanAsync(target.Id, now, ct);
 
         if (activeBan is not null)
         {
@@ -78,11 +76,6 @@ public class BansService(
             BannedByUserId = actor.Id,
         });
 
-        await EnsureSucceededAsync(await userManager.SetLockoutEnabledAsync(target, true));
-        await EnsureSucceededAsync(await userManager.SetLockoutEndDateAsync(
-            target, bannedUntil is null
-                ? DateTimeOffset.MaxValue
-                : new DateTimeOffset(bannedUntil.Value)));
         await EnsureSucceededAsync(await userManager.UpdateSecurityStampAsync(target));
         await RefreshTokenHelper.RevokeAllActiveAsync(dbContext, target.Id, ct);
         await dbContext.SaveChangesAsync(ct);
@@ -107,17 +100,13 @@ public class BansService(
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
         var now = DateTime.UtcNow;
-        var activeBan = await dbContext.UserBans
-            .ActiveForUser(target.Id, now)
-            .OrderByDescending(b => b.BannedAt)
-            .FirstOrDefaultAsync(ct)
+        var activeBan = await GetActiveBanAsync(target.Id, now, ct)
             ?? throw new BusinessValidationException(StringConstants.UserNotCurrentlyBanned);
 
         activeBan.UnbannedAt = now;
         activeBan.UnbannedByUserId = actor.Id;
         activeBan.UnbanReason = request.UnbanReason;
 
-        await EnsureSucceededAsync(await userManager.SetLockoutEndDateAsync(target, null));
         await EnsureSucceededAsync(await userManager.ResetAccessFailedCountAsync(target));
         await dbContext.SaveChangesAsync(ct);
 
@@ -131,6 +120,7 @@ public class BansService(
     {
         RequestValidationHelper.Validate(request);
         logger.LogDebug("Querying user bans");
+        var now = timeProvider.GetUtcNow().UtcDateTime;
         IQueryable<UserBan> query = dbContext.UserBans
             .Include(b => b.User)
             .Include(b => b.BannedByUser)
@@ -143,9 +133,9 @@ public class BansService(
             query = query.Where(b => b.BannedByUserId == request.BannedByUserId);
 
         if (request.ActiveOnly)
-            query = query.Active(DateTime.UtcNow);
+            query = query.Active(now);
 
-        var result = await query.ToPagedResponseAsync(request, SortMap, b => b.ToResponse(), ct);
+        var result = await query.ToPagedResponseAsync(request, SortMap, b => b.ToResponse(now), ct);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Retrieved {Count} of {Total} user bans", result.Items.Count, result.TotalCount);
         return result;
@@ -160,10 +150,21 @@ public class BansService(
         var actorRoles = await userManager.GetRolesAsync(actor);
         var targetRoles = await userManager.GetRolesAsync(target);
 
-        if (AppRoles.RankOf(targetRoles) >= AppRoles.RankOf(actorRoles))
+        if ((!actorRoles.Contains(AppRoles.Moderator) && !actorRoles.Contains(AppRoles.Admin))
+            || AppRoles.RankOf(targetRoles) >= AppRoles.RankOf(actorRoles))
             throw new AuthorizationException(StringConstants.InsufficientPrivilegeToBan);
+
         if (target.IsDeleted)
             throw new ConflictException(StringConstants.UserAlreadyDeleted);
+    }
+
+    private async Task<UserBan?> GetActiveBanAsync(long userId, DateTime now, CancellationToken ct)
+    {
+        var activeBans = await dbContext.UserBans.ActiveForUser(userId, now).Take(2).ToListAsync(ct);
+        if (activeBans.Count > 1)
+            throw new ConflictException(StringConstants.MultipleActiveBans);
+
+        return activeBans.SingleOrDefault();
     }
 
     private static Task EnsureSucceededAsync(IdentityResult result)

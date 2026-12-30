@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace Unrolld.IntegrationTests.Infrastructure;
@@ -138,7 +139,7 @@ public sealed class FoundationTests : IntegrationTestBase
         };
 
         // Act
-        await Assert.ThrowsAsync<InvalidOperationException>(environment.InitializeAsync);
+        await Assert.ThrowsAsync<OptionsValidationException>(environment.InitializeAsync);
         await environment.DisposeAsync();
 
         // Assert

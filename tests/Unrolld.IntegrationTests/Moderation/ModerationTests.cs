@@ -121,6 +121,114 @@ public sealed class ModerationTests : IntegrationTestBase
     }
 
     [Theory]
+    [InlineData("temporary-ban")]
+    [InlineData("permanent-ban")]
+    [InlineData("replacement")]
+    [InlineData("lift")]
+    public async Task BanOrLift_OnIndependentPasswordLockout_PreservesDeadlineAndOnlyLiftResetsCounter(string operation)
+    {
+        // Arrange
+        var target = await Environment.CreateActorAsync("User");
+        var actor = await Environment.CreateActorAsync("Moderator");
+        using var staff = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
+        if (operation is "replacement" or "lift")
+        {
+            using var initial = await staff.PostAsJsonAsync("/api/bans", new BanUserRequest { UserId = target.Id, Reason = "original" });
+            Assert.Equal(HttpStatusCode.NoContent, initial.StatusCode);
+        }
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            var user = await arrange.Users.SingleAsync(x => x.Id == target.Id);
+            user.LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(15);
+            user.AccessFailedCount = 3;
+            await arrange.SaveChangesAsync();
+        }
+        await using var baseline = Environment.CreateDbContext();
+        var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
+        bool lift = operation == "lift";
+        DateTime? until = operation == "permanent-ban" ? null : DateTime.UtcNow.AddMinutes(5);
+
+        // Act
+        using var response = lift
+            ? await staff.PostAsJsonAsync("/api/bans/unban", new UnbanUserRequest { UserId = target.Id, UnbanReason = "reviewed" })
+            : await staff.PostAsJsonAsync("/api/bans", new BanUserRequest
+            {
+                UserId = target.Id,
+                Reason = "new restriction",
+                BannedUntil = until
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        await using var db = Environment.CreateDbContext();
+        var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
+        Assert.Equal(before.LockoutEnd, after.LockoutEnd);
+        Assert.Equal(before.LockoutEnabled, after.LockoutEnabled);
+        Assert.Equal(lift ? 0 : before.AccessFailedCount, after.AccessFailedCount);
+        Assert.Equal(before.DeletedAt, after.DeletedAt);
+        Assert.Equal(before.PasswordHash, after.PasswordHash);
+        var rows = await db.UserBans.AsNoTracking().Where(x => x.UserId == target.Id).ToListAsync();
+        Assert.Equal(operation == "replacement" ? 2 : 1, rows.Count);
+        Assert.Equal(lift ? 0 : 1, rows.Count(x => x.UnbannedAt is null && (x.BannedUntil is null || x.BannedUntil > DateTime.UtcNow)));
+        if (operation == "replacement")
+        {
+            var predecessor = Assert.Single(rows, x => x.UnbannedAt is not null);
+            Assert.Equal(actor.Id, predecessor.UnbannedByUserId);
+            Assert.Equal("Superseded by new ban.", predecessor.UnbanReason);
+            Assert.Equal(predecessor.UnbannedAt, Assert.Single(rows, x => x.UnbannedAt is null).BannedAt);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task BanOrLift_OnDeletedTargetOrMultipleActiveBans_RefusesWithoutStoredChanges(bool deleted, bool lift)
+    {
+        // Arrange
+        var target = await Environment.CreateActorAsync("User");
+        await Environment.LoginAsync(target);
+        var actor = await Environment.CreateActorAsync("Moderator");
+        using var staff = Environment.CreateBearerClient(await Environment.LoginAsync(actor));
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            var user = await arrange.Users.SingleAsync(x => x.Id == target.Id);
+            user.DeletedAt = deleted ? DateTime.UtcNow : null;
+            user.LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(15);
+            user.AccessFailedCount = 3;
+            arrange.UserBans.Add(new UserBan { UserId = target.Id, BannedByUserId = actor.Id, BannedAt = DateTime.UtcNow.AddDays(-2), Reason = "older" });
+            if (!deleted)
+                arrange.UserBans.Add(new UserBan { UserId = target.Id, BannedByUserId = actor.Id, BannedAt = DateTime.UtcNow.AddDays(-1), BannedUntil = DateTime.UtcNow.AddDays(1), Reason = "newer" });
+            await arrange.SaveChangesAsync();
+        }
+        await using var baseline = Environment.CreateDbContext();
+        var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
+        var historyBefore = await baseline.UserBans.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
+        var tokenBefore = await baseline.RefreshTokens.AsNoTracking().SingleAsync(x => x.UserId == target.Id);
+        var rolesBefore = await baseline.UserRoles.AsNoTracking().Where(x => x.UserId == target.Id).Select(x => x.RoleId).ToListAsync();
+
+        // Act
+        using var response = lift
+            ? await staff.PostAsJsonAsync("/api/bans/unban", new UnbanUserRequest { UserId = target.Id, UnbanReason = "must not write" })
+            : await staff.PostAsJsonAsync("/api/bans", new BanUserRequest { UserId = target.Id, Reason = "must not write", BannedUntil = DateTime.UtcNow.AddMinutes(5) });
+
+        // Assert
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.Conflict);
+        await using var db = Environment.CreateDbContext();
+        var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
+        Assert.Equal((before.LockoutEnd, before.LockoutEnabled, before.AccessFailedCount, before.DeletedAt, before.SecurityStamp, before.ConcurrencyStamp, before.PasswordHash),
+            (after.LockoutEnd, after.LockoutEnabled, after.AccessFailedCount, after.DeletedAt, after.SecurityStamp, after.ConcurrencyStamp, after.PasswordHash));
+        var historyAfter = await db.UserBans.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
+        Assert.Equal(historyBefore.Select(x => (x.Id, x.UserId, x.BannedAt, x.BannedUntil, x.BannedByUserId, x.Reason, x.UnbannedAt, x.UnbannedByUserId, x.UnbanReason)),
+            historyAfter.Select(x => (x.Id, x.UserId, x.BannedAt, x.BannedUntil, x.BannedByUserId, x.Reason, x.UnbannedAt, x.UnbannedByUserId, x.UnbanReason)));
+        var tokenAfter = await db.RefreshTokens.AsNoTracking().SingleAsync(x => x.UserId == target.Id);
+        Assert.Equal((tokenBefore.Id, tokenBefore.Token, tokenBefore.CreatedAt, tokenBefore.ExpiresAt, tokenBefore.RevokedAt, tokenBefore.RevokeReason),
+            (tokenAfter.Id, tokenAfter.Token, tokenAfter.CreatedAt, tokenAfter.ExpiresAt, tokenAfter.RevokedAt, tokenAfter.RevokeReason));
+        Assert.Equal(rolesBefore, await db.UserRoles.AsNoTracking().Where(x => x.UserId == target.Id).Select(x => x.RoleId).ToListAsync());
+    }
+
+    [Theory]
     [InlineData("+02:00", 2)]
     [InlineData("", 0)]
     public async Task Ban_OnExpiryWithOrWithoutOffset_PersistsExpectedUtcInstant(string offset, int offsetHours)
@@ -141,7 +249,7 @@ public sealed class ModerationTests : IntegrationTestBase
         var user = await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
         Assert.Equal(expectedEnd, row.BannedUntil);
         Assert.Equal(DateTimeKind.Utc, row.BannedUntil?.Kind);
-        Assert.Equal(new DateTimeOffset(expectedEnd), user.LockoutEnd);
+        Assert.Null(user.LockoutEnd);
     }
 
     [Theory]
@@ -181,8 +289,8 @@ public sealed class ModerationTests : IntegrationTestBase
             if (temporary)
                 Assert.InRange((row.BannedUntil!.Value - until!.Value).Duration(), TimeSpan.Zero, TimeSpan.FromMilliseconds(1));
             Assert.Null(row.UnbannedAt);
-            Assert.True(user.LockoutEnabled);
-            Assert.NotNull(user.LockoutEnd);
+            Assert.Equal(before.LockoutEnabled, user.LockoutEnabled);
+            Assert.Equal(before.LockoutEnd, user.LockoutEnd);
             Assert.False(before.SecurityStamp == user.SecurityStamp);
             Assert.True(before.PasswordHash == user.PasswordHash);
             var credentials = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == target.Id).ToListAsync();
@@ -282,6 +390,48 @@ public sealed class ModerationTests : IntegrationTestBase
         Assert.Equal(predecessor.UnbannedAt, current.BannedAt);
     }
 
+    [Fact]
+    public async Task Ban_OnExpiredHistory_AddsOneActiveBanWithoutChangingLockoutOrExpiredRows()
+    {
+        // Arrange
+        var target = await Environment.CreateActorAsync("User");
+        using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            var user = await arrange.Users.SingleAsync(x => x.Id == target.Id);
+            user.LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(15);
+            user.AccessFailedCount = 3;
+            arrange.UserBans.AddRange(
+                new UserBan { UserId = target.Id, BannedAt = DateTime.UtcNow.AddDays(-4), BannedUntil = DateTime.UtcNow.AddDays(-3), Reason = "older expired" },
+                new UserBan { UserId = target.Id, BannedAt = DateTime.UtcNow.AddDays(-2), BannedUntil = DateTime.UtcNow.AddDays(-1), Reason = "newer expired" });
+            await arrange.SaveChangesAsync();
+        }
+        await using var baseline = Environment.CreateDbContext();
+        var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
+        var historyBefore = await baseline.UserBans.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
+
+        // Act
+        using var response = await staff.PostAsJsonAsync("/api/bans", new BanUserRequest { UserId = target.Id, Reason = "new restriction" });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        await using var db = Environment.CreateDbContext();
+        var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
+        Assert.Equal(before.LockoutEnd, after.LockoutEnd);
+        Assert.Equal(before.AccessFailedCount, after.AccessFailedCount);
+        var rows = await db.UserBans.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
+        Assert.Equal(3, rows.Count);
+        Assert.Equal("new restriction", Assert.Single(rows, x => x.BannedUntil is null).Reason);
+        Assert.Equal(historyBefore.Select(x => (x.Id, x.Reason, x.BannedAt, x.BannedUntil)),
+            rows.Where(x => x.BannedUntil is not null).Select(x => (x.Id, x.Reason, x.BannedAt, x.BannedUntil)));
+        Assert.All(rows, row =>
+        {
+            Assert.Null(row.UnbannedAt);
+            Assert.Null(row.UnbannedByUserId);
+            Assert.Null(row.UnbanReason);
+        });
+    }
+
     [Theory]
     [InlineData("blank-reason")]
     [InlineData("missing-target")]
@@ -332,16 +482,28 @@ public sealed class ModerationTests : IntegrationTestBase
     }
 
     [Theory]
-    [InlineData("save")]
-    [InlineData("commit")]
-    public async Task Ban_OnMultiwriteFailure_RollsBackHistoryIdentityAndCredentials(string failure)
+    [InlineData("save", false)]
+    [InlineData("commit", false)]
+    [InlineData("save", true)]
+    [InlineData("commit", true)]
+    public async Task Ban_OnMultiwriteFailure_RollsBackHistoryIdentityAndCredentials(string failure, bool replacement)
     {
         // Arrange
         var target = await Environment.CreateActorAsync("User");
         await Environment.LoginAsync(target);
         using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            var user = await arrange.Users.SingleAsync(x => x.Id == target.Id);
+            user.LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(15);
+            user.AccessFailedCount = 3;
+            if (replacement)
+                arrange.UserBans.Add(new UserBan { UserId = target.Id, BannedAt = DateTime.UtcNow.AddDays(-1), Reason = "original" });
+            await arrange.SaveChangesAsync();
+        }
         await using var baseline = Environment.CreateDbContext();
         var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
+        var historyBefore = await baseline.UserBans.AsNoTracking().ToListAsync();
         _save.BeforeSave = db => failure == "save" && db.ChangeTracker.Entries<RefreshToken>().Any(x => x.State == EntityState.Modified)
             ? throw new InvalidOperationException("injected-ban-credential-failure") : Task.CompletedTask;
         _commit.Fail = failure == "commit";
@@ -357,7 +519,10 @@ public sealed class ModerationTests : IntegrationTestBase
         var after = await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
         Assert.True(before.SecurityStamp == after.SecurityStamp);
         Assert.Equal(before.LockoutEnd, after.LockoutEnd);
-        Assert.Empty(await db.UserBans.AsNoTracking().ToListAsync());
+        Assert.Equal(before.AccessFailedCount, after.AccessFailedCount);
+        var historyAfter = await db.UserBans.AsNoTracking().ToListAsync();
+        Assert.Equal(historyBefore.Select(x => (x.Id, x.Reason, x.BannedAt, x.UnbannedAt, x.UnbannedByUserId, x.UnbanReason)),
+            historyAfter.Select(x => (x.Id, x.Reason, x.BannedAt, x.UnbannedAt, x.UnbannedByUserId, x.UnbanReason)));
         Assert.Null((await db.RefreshTokens.AsNoTracking().SingleAsync(x => x.UserId == target.Id)).RevokedAt);
     }
 
@@ -373,6 +538,7 @@ public sealed class ModerationTests : IntegrationTestBase
         {
             var user = await arrange.Users.SingleAsync(x => x.Id == target.Id);
             user.AccessFailedCount = 3;
+            user.LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(15);
             await arrange.SaveChangesAsync();
         }
         await using var baseline = Environment.CreateDbContext();
@@ -415,10 +581,9 @@ public sealed class ModerationTests : IntegrationTestBase
             var arrangedBan = await arrange.UserBans.SingleAsync(x => x.UserId == target.Id);
             var user = await arrange.Users.SingleAsync(x => x.Id == target.Id);
             Assert.Null(arrangedBan.UnbannedAt);
-            Assert.True(user.LockoutEnd > DateTimeOffset.UtcNow);
+            Assert.Null(user.LockoutEnd);
             end = DateTime.UtcNow.AddSeconds(1);
             arrangedBan.BannedUntil = end;
-            user.LockoutEnd = new DateTimeOffset(end);
             await arrange.SaveChangesAsync();
         }
         var remaining = end - DateTime.UtcNow + TimeSpan.FromMilliseconds(100);
@@ -452,6 +617,6 @@ public sealed class ModerationTests : IntegrationTestBase
         Assert.Null(row.UnbannedByUserId);
         Assert.Null(row.UnbanReason);
         var storedUser = await db.Users.AsNoTracking().SingleAsync(x => x.Id == target.Id);
-        Assert.Equal(new DateTimeOffset(end), storedUser.LockoutEnd!.Value, TimeSpan.FromMilliseconds(1));
+        Assert.Null(storedUser.LockoutEnd);
     }
 }

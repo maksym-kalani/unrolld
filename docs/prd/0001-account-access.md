@@ -29,6 +29,9 @@ Registration, login, sliding access renewal, account-wide logout, password chang
 Restriction effects follow the linked deletion and moderation stories.
 [Task #32](https://todo.laufin.xyz/tasks/193) covers v0.1 recovery delivery and eligibility checks before delivery.
 It does not change reset completion or password changes.
+The user-approved [task #38](https://todo.laufin.xyz/tasks/264) covers those operations and valid JSON credential masking.
+It uses single-attempt atomic writes without automatic retries or stronger cross-request ordering.
+The later task #32 background email design and disabled-email log fallback remain unchanged.
 
 ## Non-goals
 
@@ -44,7 +47,7 @@ It does not change reset completion or password changes.
 
 - Registration requires an independent username, an email address, and a password.
 - Usernames and email addresses must be unique, including during simultaneous registration.
-- Duplicate usernames and duplicate email addresses have separate registration errors.
+- Duplicate usernames and duplicate email addresses have separate registration errors, including simultaneous requests. The username error takes precedence when both conflicts are known.
 - No account or password is seeded. Migrations seed only the Admin, Moderator, and User roles.
 - The first successfully registered account receives only Admin membership. Later registrations receive only User membership.
 - Any existing account prevents this initial Admin assignment, including deleted or disabled accounts and accounts without an Admin.
@@ -54,6 +57,9 @@ It does not change reset completion or password changes.
 - Registration makes one attempt, without automatic retries. The client can submit a new request after a conflict.
 - Failed registration does not consume the initial Admin assignment.
 - Login uses the username, without a separate email-login option.
+- Successful login changes and renewal-credential storage commit together before credentials or cookies reach the client.
+- A required login write failure leaves no partial successful change. A failed Identity result prevents credential issuance.
+- A wrong-password response preserves its intended failed-password count or lockout change.
 - Passwords contain 8–128 characters, with uppercase, lowercase, a digit, and a special character.
 - Apply this password policy consistently. Never truncate passwords.
 - Five failed password attempts cause a 15-minute failed-password lockout.
@@ -70,6 +76,8 @@ It does not change reset completion or password changes.
 - Password changes require the current password.
 - Successful password changes and resets end all account sessions, including the current session. The user must sign in again.
 - Password changes, reset effects, and credential termination succeed together or leave no partial successful change.
+- A failed password-change write preserves the earlier failed-password count. A wrong current password still counts as a failed attempt.
+- Reset password-policy errors do not depend on account eligibility or recovery-token validity.
 - When recovery email is enabled, send a code to the eligible account's email address. Provide an HTML message and a plain-text alternative. Do not include a link or page address.
 - Save the email for later delivery. The request does not wait for the send, and success does not guarantee mailbox receipt.
 - If the account already has a pending recovery email with an unexpired code, keep it unchanged. A later request can replace an expired email with a fresh one.
@@ -89,8 +97,8 @@ It does not change reset completion or password changes.
 | ID | Given / when | Expected observable result |
 |---|---|---|
 | US-0001-AC-01 | A new user submits valid registration information. | The product creates the account, Admin membership if no account exists or User membership otherwise, and credentials together. The username can differ from the email address. |
-| US-0001-AC-02 | Registration has a duplicate username, duplicate email address, or invalid password. | Registration fails. Duplicate username and duplicate email have separate errors. A concurrent state conflict can return HTTP 409 before duplicate checks. |
-| US-0001-AC-03 | A user submits login information. | Correct username and password permit eligible-account login. Incorrect information produces a generic failure. |
+| US-0001-AC-02 | Registration has a duplicate username, duplicate email address, or invalid password. | Registration fails. Duplicate username and duplicate email have separate HTTP 409 errors, including simultaneous requests. The username error takes precedence when both conflicts are known. Independent concurrent requests can return the generic state conflict. |
+| US-0001-AC-03 | A user submits login information. | Correct username and password permit eligible-account login after related writes commit. Incorrect information produces a generic failure without erasing its intended failed-password count or lockout change. |
 | US-0001-AC-04 | A locked, banned, or deleted account attempts login. | The product refuses login. Only a correct password permits lockout or ban details. |
 | US-0001-AC-05 | A user renews access or submits an unusable renewal credential. | Valid renewal returns replacement credentials. Unusable renewal fails. Reuse within the original lifetime ends all account access. |
 | US-0001-AC-06 | An account starts a sixth or later concurrent login. | Valid login succeeds without count-based rejection or eviction of earlier credentials. |
@@ -106,7 +114,7 @@ It does not change reset completion or password changes.
 | US-0001-AC-16 | A user registers or uses emailed recovery information. | No separate email confirmation is required. Valid recovery information establishes mailbox control for that reset and expires after one hour. |
 | US-0001-AC-17 | Termination, ban, or deletion completes during conflicting access operations. | Subsequent authentication and renewal cannot bypass the completed transition. Already executing requests are not cancelled. |
 | US-0001-AC-18 | Account operations produce logs or public errors. | Passwords and email-service credentials remain secret. Recovery codes appear in logs only in the disabled-email fallback. Public errors disclose no credentials or internal details. |
-| US-0001-AC-19 | A required registration, password-change, reset, or credential write fails. | The operation leaves no partial successful change. Maintenance failure cannot hide an already completed successful renewal. |
+| US-0001-AC-19 | A required registration, login, password-change, reset, or credential write fails. | The operation leaves no partial successful change. Maintenance failure cannot hide an already completed successful renewal. |
 | US-0001-AC-20 | A send succeeds, fails, or is cancelled, or the account is deleted. | Success and account deletion remove pending email. Send failure and cancellation leave it pending for a later attempt and do not activate the log fallback. Public responses do not disclose delivery details. |
 | US-0001-AC-21 | A replaced renewal credential is reused at or after its original expiry. | Renewal fails without ending later account access. Retained history does not extend the termination window. |
 | US-0001-AC-22 | A database has no accounts, including during concurrent registration or after a failed registration. | Exactly one successful first registration receives Admin membership. Concurrent state conflicts return HTTP 409 without automatic retries or partial accounts. A separate later request can create a User account. No seeded account or password exists. |
@@ -118,17 +126,18 @@ It does not change reset completion or password changes.
 | Decision | User-confirmed answer or explicitly adopted source section |
 |---|---|
 | Replace the seeded account with first-registration Admin assignment. | Explicit user bootstrap decision, 2026-12-29. Supersedes only the TECH-14 seed-password policy. |
+| Keep login atomicity within one attempt, without stronger cross-request ordering or automatic retries. | Accepted [task #35](https://todo.laufin.xyz/tasks/261) login scope. |
 | Make one registration attempt and return HTTP 409 on a concurrent state conflict. | Explicit user registration simplification decision, 2026-12-29. The client can submit a new request; no automatic retry applies. |
 | Define target behavior and retain Draft status. | [Review register](../specification-review.md), DEC-01 and REVIEW-01. |
 | Keep one account-access story and separate role administration. | Existing confirmed story grouping; [Role administration](0002-role-administration.md). |
 | Use account-wide logout, sliding lifetimes, and no count limit. | Register DEC-03–DEC-05a, DEC-13–DEC-15; AUTH-07–AUTH-09; TECH-01–TECH-03. |
 | Apply consistent passwords and explicit registration conflicts. | Register DEC-06 and AUTH-05. |
 | Send a code without a link, use background delivery, and keep a disabled-email log fallback. | [Task #32](https://todo.laufin.xyz/tasks/193) replaces the earlier link and synchronous-delivery requirements. The user confirmed that an unset setting selects the fallback. |
-| Limit v0.1 eligibility changes to the recovery request. | The user selected ban and deletion checks before delivery. [Task #38](https://todo.laufin.xyz/tasks/264) retains reset completion and other account corrections. |
+| Limit v0.1 eligibility changes to the recovery request. | The user selected ban and deletion checks before delivery. [Task #38](https://todo.laufin.xyz/tasks/264) separately covers reset completion and password changes with single-attempt atomic writes and structural JSON masking. |
 | Preserve atomic writes, concurrency safety, and secret protection. | Register TECH-04, TECH-09–TECH-11, TECH-15. |
 | Enforce moderation and deletion access boundaries. | Register MOD-02 and MOD-03; linked moderation and deletion PRDs. |
 
 ## Open questions
 
 - No product question remains for the v0.1 recovery delivery scope. The account access SDD will specify its technical design.
-- The full account access PRD remains Draft. Approval applies only to v0.1 recovery delivery.
+- The full account access PRD remains Draft. Approval covers v0.1 recovery delivery and the narrow task #38 changes stated above.

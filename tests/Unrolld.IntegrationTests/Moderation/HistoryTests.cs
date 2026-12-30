@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Unrolld.Business.Models.Bans;
 using Unrolld.Business.Models.Common;
 using Unrolld.Data.Entities;
@@ -12,9 +14,14 @@ namespace Unrolld.IntegrationTests.Moderation;
 public sealed class HistoryTests : IntegrationTestBase
 {
     private readonly QueryProbe _probe = new();
+    private readonly HistoryClock _clock = new();
 
     /// <inheritdoc />
-    protected override void ConfigureEnvironment() => Environment.Interceptors.Add(_probe);
+    protected override void ConfigureEnvironment()
+    {
+        Environment.Interceptors.Add(_probe);
+        Environment.ConfigureServices = services => services.AddSingleton<TimeProvider>(_clock);
+    }
 
     [Theory]
     [InlineData("target", 2)]
@@ -174,6 +181,189 @@ public sealed class HistoryTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task Query_OnStaffCreatedBan_ReturnsStoredIdsAndCurrentParticipantDetails()
+    {
+        // Arrange
+        var target = await Environment.CreateActorAsync("User");
+        var issuer = await Environment.CreateActorAsync("Moderator");
+        var lifter = await Environment.CreateActorAsync("Admin");
+        using var issuerClient = Environment.CreateBearerClient(await Environment.LoginAsync(issuer));
+        using var lifterClient = Environment.CreateBearerClient(await Environment.LoginAsync(lifter));
+        using var created = await issuerClient.PostAsJsonAsync("/api/bans",
+            new BanUserRequest { UserId = target.Id, Reason = "retained synthetic reason" });
+        Assert.Equal(HttpStatusCode.NoContent, created.StatusCode);
+
+        // Act
+        using var initial = await issuerClient.GetFromJsonAsync<JsonDocument>("/api/bans?UserId=" + target.Id);
+
+        // Assert
+        Assert.NotNull(initial);
+        var active = Assert.Single(initial.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal(target.Id, active.GetProperty("userId").GetInt64());
+        Assert.True(active.TryGetProperty("bannedByUserId", out var issuerId));
+        Assert.Equal(issuer.Id, issuerId.GetInt64());
+        Assert.Equal(target.UserName, active.GetProperty("userName").GetString());
+        Assert.Equal(issuer.UserName, active.GetProperty("bannedByUserName").GetString());
+        Assert.Equal(JsonValueKind.Null, active.GetProperty("unbannedByUserId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, active.GetProperty("unbannedByUserName").ValueKind);
+        Assert.Equal(JsonValueKind.Null, active.GetProperty("unbannedByEmail").ValueKind);
+        using var lifted = await lifterClient.PostAsJsonAsync("/api/bans/unban",
+            new UnbanUserRequest { UserId = target.Id, UnbanReason = "retained synthetic lift" });
+        Assert.Equal(HttpStatusCode.NoContent, lifted.StatusCode);
+        await Environment.WithIdentityAsync(async manager =>
+        {
+            foreach (var actor in new[] { target, issuer, lifter })
+            {
+                var user = await manager.FindByIdAsync(actor.Id.ToString(CultureInfo.InvariantCulture));
+                Assert.NotNull(user);
+                Assert.True((await manager.SetUserNameAsync(user, "current_" + actor.UserName)).Succeeded);
+                Assert.True((await manager.SetEmailAsync(user, "current_" + actor.Email)).Succeeded);
+            }
+        });
+        using var currentClient = Environment.CreateBearerClient(await Environment.LoginAsync(
+            new TestActor(issuer.Id, "current_" + issuer.UserName, "current_" + issuer.Email, issuer.Password)));
+        using var current = await currentClient.GetFromJsonAsync<JsonDocument>("/api/bans?UserId=" + target.Id);
+        Assert.NotNull(current);
+        var item = Assert.Single(current.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal(active.GetProperty("id").GetInt64(), item.GetProperty("id").GetInt64());
+        Assert.Equal(target.Id, item.GetProperty("userId").GetInt64());
+        Assert.Equal(issuer.Id, item.GetProperty("bannedByUserId").GetInt64());
+        Assert.Equal(lifter.Id, item.GetProperty("unbannedByUserId").GetInt64());
+        Assert.Equal("current_" + target.UserName, item.GetProperty("userName").GetString());
+        Assert.Equal("current_" + target.Email, item.GetProperty("userEmail").GetString());
+        Assert.Equal("current_" + issuer.UserName, item.GetProperty("bannedByUserName").GetString());
+        Assert.Equal("current_" + issuer.Email, item.GetProperty("bannedByEmail").GetString());
+        Assert.Equal("current_" + lifter.UserName, item.GetProperty("unbannedByUserName").GetString());
+        Assert.Equal("current_" + lifter.Email, item.GetProperty("unbannedByEmail").GetString());
+        Assert.Equal("retained synthetic reason", item.GetProperty("reason").GetString());
+        Assert.Equal("retained synthetic lift", item.GetProperty("unbanReason").GetString());
+        Assert.False(item.GetProperty("isActive").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(7)]
+    public async Task Query_OnDeletedParticipants_RetainsFilteredIdsAndRedactsEachEmail(int deletedParticipants)
+    {
+        // Arrange
+        var actors = new[]
+        {
+            await Environment.CreateActorAsync("Admin"),
+            await Environment.CreateActorAsync("Moderator"),
+            await Environment.CreateActorAsync("Admin")
+        };
+        using var client = await Environment.CreateAuthenticatedClientAsync("Moderator");
+        var ban = new UserBan
+        {
+            UserId = actors[0].Id,
+            BannedByUserId = actors[1].Id,
+            UnbannedByUserId = actors[2].Id,
+            BannedAt = DateTime.UnixEpoch,
+            UnbannedAt = DateTime.UnixEpoch.AddDays(1),
+            Reason = "retained synthetic text@example.test",
+            UnbanReason = "retained lift text"
+        };
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            arrange.UserBans.Add(ban);
+            arrange.UserBans.Add(new UserBan { UserId = actors[0].Id, Reason = "absent actors" });
+            for (int i = 0; i < actors.Length; i++)
+            {
+                if ((deletedParticipants & (1 << i)) == 0)
+                    continue;
+                var user = await arrange.Users.SingleAsync(user => user.Id == actors[i].Id);
+                user.DeletedAt = DateTime.UnixEpoch;
+                user.UserName = $"deleted-user-aaaaaaa{i}";
+            }
+            await arrange.SaveChangesAsync();
+        }
+
+        // Act
+        using var result = await client.GetFromJsonAsync<JsonDocument>(
+            $"/api/bans?UserId={actors[0].Id}&BannedByUserId={actors[1].Id}&PageSize=1");
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Equal(1, result.RootElement.GetProperty("totalCount").GetInt32());
+        Assert.Equal(1, result.RootElement.GetProperty("pageSize").GetInt32());
+        var item = Assert.Single(result.RootElement.GetProperty("items").EnumerateArray());
+        string[] emails = ["userEmail", "bannedByEmail", "unbannedByEmail"];
+        for (int i = 0; i < actors.Length; i++)
+        {
+            var hiddenEmail = i == 0 ? string.Empty : null;
+            var expectedEmail = (deletedParticipants & (1 << i)) == 0 ? actors[i].Email : hiddenEmail;
+            Assert.Equal(expectedEmail, item.GetProperty(emails[i]).GetString());
+        }
+        string[] names = ["userName", "bannedByUserName", "unbannedByUserName"];
+        string[] ids = ["userId", "bannedByUserId", "unbannedByUserId"];
+        for (int i = 0; i < actors.Length; i++)
+        {
+            bool deleted = (deletedParticipants & (1 << i)) != 0;
+            Assert.True(item.TryGetProperty(ids[i], out var participantId));
+            Assert.Equal(actors[i].Id, participantId.GetInt64());
+            Assert.Equal(deleted ? $"deleted-user-aaaaaaa{i}" : actors[i].UserName,
+                item.GetProperty(names[i]).GetString());
+        }
+        Assert.Equal(ban.Id, item.GetProperty("id").GetInt64());
+        Assert.Equal(ban.Reason, item.GetProperty("reason").GetString());
+        Assert.Equal(ban.UnbanReason, item.GetProperty("unbanReason").GetString());
+        Assert.Equal(ban.BannedAt, item.GetProperty("bannedAt").GetDateTime());
+        Assert.Equal(ban.UnbannedAt, item.GetProperty("unbannedAt").GetDateTime());
+        await using var db = Environment.CreateDbContext();
+        var stored = await db.UserBans.AsNoTracking().SingleAsync(row => row.Id == ban.Id);
+        Assert.Equal((ban.UserId, ban.BannedByUserId, ban.UnbannedByUserId),
+            (stored.UserId, stored.BannedByUserId, stored.UnbannedByUserId));
+        Assert.Equal(2, await db.UserBans.CountAsync());
+    }
+
+    [Fact]
+    public async Task Query_OnExpiryDuringItemRead_UsesOneEvaluationTimeAndStrictEnd()
+    {
+        // Arrange
+        var target = await Environment.CreateActorAsync("User");
+        using var client = await Environment.CreateAuthenticatedClientAsync("Moderator");
+        var end = new DateTime(2025, 1, 1, 0, 0, 1, DateTimeKind.Utc);
+        _clock.Now = new DateTimeOffset(end.AddSeconds(-1));
+        var ban = new UserBan { UserId = target.Id, BannedAt = end.AddDays(-1), BannedUntil = end, Reason = "boundary" };
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            arrange.UserBans.Add(ban);
+            await arrange.SaveChangesAsync();
+        }
+        _probe.BeforeRead = sql =>
+        {
+            if (sql.Contains("\"UserBans\"", StringComparison.Ordinal) && sql.Contains("LIMIT", StringComparison.Ordinal))
+                _clock.Now = new DateTimeOffset(end);
+            return Task.CompletedTask;
+        };
+
+        // Act
+        var crossing = await client.GetFromJsonAsync<PagedResponse<UserBanResponse>>(
+            $"/api/bans?UserId={target.Id}&ActiveOnly=true");
+        var atEnd = await client.GetFromJsonAsync<PagedResponse<UserBanResponse>>(
+            $"/api/bans?UserId={target.Id}&ActiveOnly=true");
+        var history = await client.GetFromJsonAsync<PagedResponse<UserBanResponse>>("/api/bans?UserId=" + target.Id);
+
+        // Assert
+        Assert.NotNull(crossing);
+        Assert.Equal(1, crossing.TotalCount);
+        Assert.True(Assert.Single(crossing.Items).IsActive);
+        Assert.NotNull(atEnd);
+        Assert.Equal(0, atEnd.TotalCount);
+        Assert.Empty(atEnd.Items);
+        Assert.NotNull(history);
+        Assert.False(Assert.Single(history.Items).IsActive);
+        await using var db = Environment.CreateDbContext();
+        var stored = await db.UserBans.AsNoTracking().SingleAsync(row => row.Id == ban.Id);
+        Assert.Equal(end, stored.BannedUntil);
+        Assert.Null(stored.UnbannedAt);
+        Assert.Null(stored.UnbannedByUserId);
+        Assert.Null(stored.UnbanReason);
+    }
+
+    [Fact]
     public async Task Query_OnInterleavedBanWrite_ReturnsEarlierCountAndLaterItems()
     {
         // Arrange
@@ -255,6 +445,14 @@ public sealed class HistoryTests : IntegrationTestBase
         db.UserBans.AddRange(rows);
         await db.SaveChangesAsync();
         return new HistoryData(target, staff, await db.UserBans.AsNoTracking().OrderBy(x => x.Id).ToListAsync());
+    }
+
+    private sealed class HistoryClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+        /// <inheritdoc />
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private sealed class HistoryData(TestActor target, TestActor staff, List<UserBan> rows)

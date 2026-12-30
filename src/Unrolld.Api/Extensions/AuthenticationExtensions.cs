@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Unrolld.Api.Auth;
 using Unrolld.Business.Configuration;
@@ -13,26 +14,23 @@ public static class AuthenticationExtensions
 {
     public static IServiceCollection AddJwtAuthentication(
         this IServiceCollection services,
-        IConfiguration configuration,
         IWebHostEnvironment environment)
     {
-        var jwtSettings = configuration.GetSection(JwtSettings.SectionName).Get<JwtSettings>()!;
-
-        if (!environment.IsDevelopment())
-        {
-            if (jwtSettings.Key.Length < 32)
-                throw new InvalidOperationException(StringConstants.JwtKeyTooShort);
-            if (jwtSettings.Key.Contains("dev-key", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException(StringConstants.DevJwtKeyInProduction);
-        }
+        services.AddOptions<JwtSettings>()
+            .Validate(settings => environment.IsDevelopment()
+                || !settings.Key.Contains("dev-key", StringComparison.OrdinalIgnoreCase),
+                $"Jwt:Key: {StringConstants.DevJwtKeyInProduction}");
 
         services.AddAuthentication(options =>
             {
                 options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
                 options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
             })
-            .AddJwtBearer(options =>
+            .AddJwtBearer();
+        services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+            .Configure<IOptions<JwtSettings>>((options, jwtOptions) =>
             {
+                var jwtSettings = jwtOptions.Value;
                 options.MapInboundClaims = false;
                 options.TokenValidationParameters = new TokenValidationParameters
                 {

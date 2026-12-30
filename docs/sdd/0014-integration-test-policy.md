@@ -127,7 +127,7 @@ The logout and renewal change verifies sequential behavior. The broader concurre
 | PRD criterion | Design section | Target check |
 |---|---|---|
 | US-0001-AC-01 | Registration and login; account concurrency and atomic writes. | Verify that real Identity registration writes username, email, selected Admin or User membership, and credentials in one PostgreSQL transaction. |
-| US-0001-AC-02 | Settings and validation; registration and login. | Check distinct sequential duplicate errors, normalized-name and email races, strength limits, and safe HTTP 409 on concurrent state conflicts before duplicate checks. |
+| US-0001-AC-02 | Settings and validation; registration and login. | Check distinct sequential and concurrent normalized-name and email conflicts, username precedence, database uniqueness, and strength limits. Check that independent contenders retain the generic HTTP 409. Verify a clean migration upgrade and data preservation when duplicates stop the migration. |
 | US-0001-AC-03 | Registration and login. | Check real username normalization, successful login claims, wrong passwords, and absence of a separate email-login option. |
 | US-0001-AC-04 | Registration and login; JWT validation. | Check failed-password lockout, permanent and temporary bans, deletion, and disclosure only after correct password proof through HTTP. |
 | US-0001-AC-05 | Renewal and revocation. | Check rotation, invalid records, replay stamp persistence, and termination commit before replay failure. Concurrent use remains deferred. |
@@ -279,8 +279,8 @@ Source: [SDD 0010](0010-api-infrastructure.md#requirements-coverage-and-verifica
 
 ## Open questions and risks
 
-- Cross-request account-write coordination and atomic reset remain product gaps. The logout and replay tests cover sequential cutoff.
-- Role audit and independent moderation restrictions still need coverage. See [SDD 0007](0007-user-deletion.md#requirements-coverage-and-verification) for account deletion coverage.
+- Cross-request account-write coordination remains a product gap. Password-change and reset tests check single-attempt rollback and failed-password state. The logout and replay tests cover sequential cutoff.
+- See [SDD 0003](0003-role-administration.md), [SDD 0007](0007-user-deletion.md#requirements-coverage-and-verification), and [SDD 0008](0008-user-moderation.md) for role audit, account deletion, and independent moderation coverage.
 - Barriers, database failure injection, real expiry, migrations, and host restart have tests. They do not establish the missing product guarantees.
 - Exact `BannedUntil == now` validation at the private ban-write clock instant is unverified. Query-time equality and neighboring expiry cases have tests.
 - Abrupt process termination, live HTTPS, trusted proxy configuration, and delivery through Brevo remain separate from the automated checks.

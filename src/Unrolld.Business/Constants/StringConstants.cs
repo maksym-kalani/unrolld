@@ -29,7 +29,7 @@ public static class StringConstants
     // Authorization / JWT
     public const string AuthenticationRequired = "Authentication required.";
     public const string InsufficientPermissions = "Insufficient permissions.";
-    public const string JwtKeyTooShort = "JWT key must be at least 32 bytes in production.";
+    public const string JwtKeyTooShort = "JWT key must contain at least 32 UTF-8 bytes for HS256.";
     public const string DevJwtKeyInProduction = "Development JWT key must not be used in production.";
     public const string SecurityStampClaim = "stamp";
 
@@ -48,11 +48,16 @@ public static class StringConstants
     public static readonly CompositeFormat UnsupportedSortField = CompositeFormat.Parse("Sort field '{0}' is not supported. Supported fields: {1}.");
     public const string PageTooLarge = "Requested page is too large.";
 
+    // Role assignment
+    public const string CannotAssignRoleToSelf = "You cannot assign roles to your own account.";
+    public const string RoleAssignmentFailed = "The role could not be assigned.";
+
     // Bans
     public const string CannotBanSelf = "You cannot ban yourself.";
     public const string InsufficientPrivilegeToBan = "You don't have privileges to ban or unban this user.";
     public const string BannedUntilMustBeFuture = "BannedUntil must be a future UTC date.";
     public const string UserNotCurrentlyBanned = "User is not currently banned.";
+    public const string MultipleActiveBans = "The account has multiple active bans. No changes were made.";
     public const string SupersededByNewBan = "Superseded by new ban.";
 
     // Reviews

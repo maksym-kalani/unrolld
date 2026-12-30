@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 using Unrolld.Business.Configuration;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
@@ -36,55 +37,69 @@ public class AuthService(
     private readonly JwtSettings _jwtSettings = jwtSettings.Value;
 
     /// <inheritdoc />
-    public async Task<AuthResponse> RegisterAsync(RegisterRequest request)
+    public async Task<AuthResponse> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.UserName), nameof(request.UserName));
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeEmail(request.Email), nameof(request.Email));
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
-        AuthResponse response;
-        try
+        logger.LogDebug("Starting auth operation {Operation}", nameof(RegisterAsync));
+        ct.ThrowIfCancellationRequested();
+        AuthResponse? response = null;
+        await using (var transaction = await dbContext.Database.BeginTransactionAsync(ct))
         {
-            var adminRole = await dbContext.Roles.SingleAsync(role => role.Name == AppRoles.Admin);
-            adminRole.ConcurrencyStamp = Guid.NewGuid().ToString();
-            await dbContext.SaveChangesAsync();
-            var role = await dbContext.Users.AnyAsync() ? AppRoles.User : AppRoles.Admin;
-            var user = new User
+            try
             {
-                UserName = request.UserName,
-                Email = request.Email,
-                CreatedAt = DateTime.UtcNow
-            };
+                var adminRole = await dbContext.Roles.SingleAsync(role => role.Name == AppRoles.Admin, ct);
+                adminRole.ConcurrencyStamp = Guid.NewGuid().ToString();
+                await dbContext.SaveChangesAsync(ct);
+                var role = await dbContext.Users.AnyAsync(ct) ? AppRoles.User : AppRoles.Admin;
+                var user = request.ToEntity();
 
-            var result = await userManager.CreateAsync(user, request.Password);
-            if (!result.Succeeded)
+                ct.ThrowIfCancellationRequested();
+                var result = await userManager.CreateAsync(user, request.Password);
+                if (!result.Succeeded)
+                {
+                    if (result.Errors.Any(e => e.Code == "DuplicateUserName"))
+                        throw new ConflictException(StringConstants.UsernameAlreadyInUse);
+                    if (result.Errors.Any(e => e.Code == "DuplicateEmail"))
+                        throw new ConflictException(StringConstants.EmailAlreadyInUse);
+
+                    var hasPasswordErrors = result.Errors.Any(e =>
+                        e.Code.StartsWith("Password", StringComparison.Ordinal));
+                    if (hasPasswordErrors)
+                        throw new PasswordValidationException(result.Errors.Select(e => e.Description));
+
+                    throw new BusinessValidationException(string.Join(" ", result.Errors.Select(e => e.Description)));
+                }
+
+                ct.ThrowIfCancellationRequested();
+                var membership = await userManager.AddToRoleAsync(user, role);
+                if (!membership.Succeeded)
+                    throw new BusinessValidationException(string.Join(", ", membership.Errors.Select(e => e.Description)));
+
+                response = await GenerateAuthResponseAsync(user, ct);
+            }
+            catch (DbUpdateConcurrencyException exception)
             {
-                if (result.Errors.Any(e => e.Code == "DuplicateUserName"))
-                    throw new ConflictException(StringConstants.UsernameAlreadyInUse);
-                if (result.Errors.Any(e => e.Code == "DuplicateEmail"))
-                    throw new ConflictException(StringConstants.EmailAlreadyInUse);
-
-                var hasPasswordErrors = result.Errors.Any(e =>
-                    e.Code.StartsWith("Password", StringComparison.Ordinal));
-                if (hasPasswordErrors)
-                    throw new PasswordValidationException(result.Errors.Select(e => e.Description));
-
-                throw new BusinessValidationException(string.Join(" ", result.Errors.Select(e => e.Description)));
+                logger.LogWarning(exception, "Registration encountered a concurrent account change");
             }
 
-            var membership = await userManager.AddToRoleAsync(user, role);
-            if (!membership.Succeeded)
-                throw new BusinessValidationException(string.Join(", ", membership.Errors.Select(e => e.Description)));
-
-            response = await GenerateAuthResponseAsync(user);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            throw new ConflictException(StringConstants.AccountChangedConcurrently);
+            if (response is not null)
+            {
+                ct.ThrowIfCancellationRequested();
+                await transaction.CommitAsync(ct);
+                logger.LogInformation("Auth operation {Operation} completed with outcome {Outcome}", nameof(RegisterAsync), "Succeeded");
+                return response;
+            }
         }
 
-        await transaction.CommitAsync();
-        return response;
+        var normalizedName = userManager.NormalizeName(request.UserName);
+        if (await dbContext.Users.AsNoTracking().AnyAsync(user => user.NormalizedUserName == normalizedName, ct))
+            throw new ConflictException(StringConstants.UsernameAlreadyInUse);
+        var normalizedEmail = userManager.NormalizeEmail(request.Email);
+        if (await dbContext.Users.AsNoTracking().AnyAsync(user => user.NormalizedEmail == normalizedEmail, ct))
+            throw new ConflictException(StringConstants.EmailAlreadyInUse);
+        throw new ConflictException(StringConstants.AccountChangedConcurrently);
     }
 
     /// <inheritdoc />
@@ -92,6 +107,8 @@ public class AuthService(
     {
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.UserName), nameof(request.UserName));
+        logger.LogDebug("Starting auth operation {Operation}", nameof(LoginAsync));
+        ct.ThrowIfCancellationRequested();
         var user = await userManager.FindByNameAsync(request.UserName);
         if (user is null || user.IsDeleted)
             throw new AuthenticationException(StringConstants.InvalidUsernameOrPassword);
@@ -101,6 +118,7 @@ public class AuthService(
             .FirstOrDefaultAsync(ct);
         if (activeBan is not null)
         {
+            ct.ThrowIfCancellationRequested();
             if (!await userManager.CheckPasswordAsync(user, request.Password))
                 throw new AuthenticationException(StringConstants.InvalidUsernameOrPassword);
 
@@ -109,21 +127,31 @@ public class AuthService(
                 : StringConstants.BannedTemporarily.Format(activeBan.BannedUntil, activeBan.Reason));
         }
 
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+        ct.ThrowIfCancellationRequested();
         var result = await signInManager.PasswordSignInAsync(
             user, request.Password, isPersistent: false, lockoutOnFailure: true);
-        if (result.IsLockedOut && await userManager.CheckPasswordAsync(user, request.Password))
-            throw new AuthenticationException(StringConstants.AccountLockedOut);
-
         if (!result.Succeeded)
-            throw new AuthenticationException(StringConstants.InvalidUsernameOrPassword);
+        {
+            var discloseLockout = result.IsLockedOut && await userManager.CheckPasswordAsync(user, request.Password);
+            await transaction.CommitAsync(CancellationToken.None);
+            throw new AuthenticationException(discloseLockout
+                ? StringConstants.AccountLockedOut
+                : StringConstants.InvalidUsernameOrPassword);
+        }
 
-        return await GenerateAuthResponseAsync(user, ct);
+        var response = await GenerateAuthResponseAsync(user, ct);
+        ct.ThrowIfCancellationRequested();
+        await transaction.CommitAsync(ct);
+        logger.LogInformation("Auth operation {Operation} completed with outcome {Outcome}", nameof(LoginAsync), "Succeeded");
+        return response;
     }
 
     /// <inheritdoc />
     public async Task<AuthResponse> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
+        logger.LogDebug("Starting auth operation {Operation}", nameof(RefreshTokenAsync));
         var tokenHash = HashToken(request.RefreshToken);
         var storedToken = await dbContext.RefreshTokens
             .Include(r => r.User)
@@ -152,41 +180,101 @@ public class AuthService(
             storedToken.RevokeReason = RevokeReason.Rotated;
             await dbContext.SaveChangesAsync(ct);
             response = await GenerateAuthResponseAsync(storedToken.User, ct);
+            ct.ThrowIfCancellationRequested();
             await transaction.CommitAsync(ct);
         }
 
         await CleanStaleRefreshTokensAsync(storedToken.UserId, ct);
+        logger.LogInformation("Auth operation {Operation} completed with outcome {Outcome}", nameof(RefreshTokenAsync), "Succeeded");
         return response;
     }
 
     /// <inheritdoc />
     public async Task LogoutAsync(CancellationToken ct = default)
     {
+        logger.LogDebug("Starting auth operation {Operation}", nameof(LogoutAsync));
+        ct.ThrowIfCancellationRequested();
         var user = await GetCurrentUserAsync();
         await TerminateAccessAsync(user, timeProvider.GetUtcNow().UtcDateTime, ct);
+        logger.LogInformation("Auth operation {Operation} completed with outcome {Outcome}", nameof(LogoutAsync), "Succeeded");
     }
 
     /// <inheritdoc />
-    public async Task<bool> AssignRoleAsync(AssignRoleRequest request)
+    public async Task<bool> AssignRoleAsync(AssignRoleRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.Role), nameof(request.Role));
-        var user = await userManager.FindByIdAsync(request.UserId.ToString(CultureInfo.InvariantCulture))
-            ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
-
-        if (user.IsDeleted)
-            throw new ConflictException(StringConstants.UserAlreadyDeleted);
-        if (await userManager.IsInRoleAsync(user, request.Role))
-            return false;
-
-        var result = await userManager.AddToRoleAsync(user, request.Role);
-        if (!result.Succeeded)
+        logger.LogDebug("Starting auth operation {Operation}", nameof(AssignRoleAsync));
+        ct.ThrowIfCancellationRequested();
+        try
         {
-            var errors = string.Join(", ", result.Errors.Select(e => e.Description));
-            throw new BusinessValidationException(errors);
-        }
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+            ct.ThrowIfCancellationRequested();
+            var actor = await GetCurrentUserAsync();
+            if (actor.IsDeleted)
+                throw new AuthenticationException(StringConstants.UserIdNotFoundInToken);
+            ct.ThrowIfCancellationRequested();
+            if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireAdmin)
+                || !await userManager.IsInRoleAsync(actor, AppRoles.Admin))
+                throw new AuthorizationException(StringConstants.InsufficientPermissions);
 
-        return true;
+            ct.ThrowIfCancellationRequested();
+            var user = await userManager.FindByIdAsync(request.UserId.ToString(CultureInfo.InvariantCulture))
+                ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
+            if (actor.Id == user.Id)
+                throw new AuthorizationException(StringConstants.CannotAssignRoleToSelf);
+            if (user.IsDeleted)
+                throw new ConflictException(StringConstants.UserAlreadyDeleted);
+            ct.ThrowIfCancellationRequested();
+            if (await userManager.IsInRoleAsync(user, request.Role))
+            {
+                logger.LogInformation("Auth operation {Operation} completed with outcome {Outcome}", nameof(AssignRoleAsync), "Unchanged");
+                return false;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            var result = await userManager.AddToRoleAsync(user, request.Role);
+            if (!result.Succeeded)
+            {
+                if (result.Errors.Any(error => error.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure)))
+                    throw new ConflictException(StringConstants.AccountChangedConcurrently);
+                if (result.Errors.Any(error => error.Code == nameof(IdentityErrorDescriber.UserAlreadyInRole)))
+                {
+                    logger.LogInformation("Auth operation {Operation} completed with outcome {Outcome}", nameof(AssignRoleAsync), "Unchanged");
+                    return false;
+                }
+
+                if (logger.IsEnabled(LogLevel.Warning))
+                    logger.LogWarning("Role assignment failed with Identity error codes {ErrorCodes}",
+                        string.Join(", ", result.Errors.Select(error => error.Code)));
+                throw new BusinessValidationException(StringConstants.RoleAssignmentFailed);
+            }
+
+            ct.ThrowIfCancellationRequested();
+            dbContext.RoleAssignmentAudits.Add(new RoleAssignmentAudit
+            {
+                ActorUserId = actor.Id,
+                TargetUserId = user.Id,
+                Role = request.Role,
+                AssignedAt = timeProvider.GetUtcNow().UtcDateTime
+            });
+            await dbContext.SaveChangesAsync(ct);
+            ct.ThrowIfCancellationRequested();
+            await transaction.CommitAsync(ct);
+            logger.LogInformation("Auth operation {Operation} completed with outcome {Outcome}", nameof(AssignRoleAsync), "Succeeded");
+            return true;
+        }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException || ex.IsPostgresDeadlock()
+            || StoredFileWriteHelper.IsSerializationFailure(ex)
+            || ex.GetBaseException() is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "PK_AspNetUserRoles"
+            })
+        {
+            logger.LogWarning(ex, "Role assignment encountered a concurrent account change");
+            throw new ConflictException(StringConstants.AccountChangedConcurrently);
+        }
     }
 
     /// <inheritdoc />
@@ -194,25 +282,39 @@ public class AuthService(
     {
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeEmail(request.Email), nameof(request.Email));
+        logger.LogDebug("Starting auth operation {Operation}", nameof(ForgotPasswordAsync));
+        ct.ThrowIfCancellationRequested();
         var user = await userManager.FindByEmailAsync(request.Email);
         if (user is null || user.IsDeleted || await dbContext.UserBans.Active(DateTime.UtcNow)
             .AnyAsync(ban => ban.UserId == user.Id, ct))
+        {
+            logger.LogInformation("Auth operation {Operation} completed with outcome {Outcome}", nameof(ForgotPasswordAsync), "Accepted");
             return;
+        }
 
+        ct.ThrowIfCancellationRequested();
         var expiresAt = timeProvider.GetUtcNow().UtcDateTime + tokenOptions.Value.TokenLifespan;
         var token = await userManager.GeneratePasswordResetTokenAsync(user);
         await passwordResetTokenSender.SendPasswordResetTokenAsync(user, token, expiresAt, ct);
+        logger.LogInformation("Auth operation {Operation} completed with outcome {Outcome}", nameof(ForgotPasswordAsync), "Accepted");
     }
 
     /// <inheritdoc />
-    public async Task ResetPasswordAsync(ResetPasswordRequest request)
+    public async Task ResetPasswordAsync(ResetPasswordRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeEmail(request.Email), nameof(request.Email));
+        logger.LogDebug("Starting auth operation {Operation}", nameof(ResetPasswordAsync));
+        ct.ThrowIfCancellationRequested();
+        await ValidateNewPasswordAsync(new User(), request.NewPassword, ct);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+        ct.ThrowIfCancellationRequested();
         var user = await userManager.FindByEmailAsync(request.Email);
-        if (user is null || user.IsDeleted)
+        if (user is null || user.IsDeleted || await dbContext.UserBans.Active(DateTime.UtcNow)
+            .AnyAsync(ban => ban.UserId == user.Id, ct))
             throw new BusinessValidationException(StringConstants.PasswordResetFailed);
 
+        ct.ThrowIfCancellationRequested();
         var result = await userManager.ResetPasswordAsync(user, request.Token, request.NewPassword);
         if (!result.Succeeded)
         {
@@ -225,46 +327,69 @@ public class AuthService(
             throw new BusinessValidationException(StringConstants.PasswordResetFailed);
         }
 
-        await RefreshTokenHelper.RevokeAllActiveAsync(dbContext, user.Id);
+        ct.ThrowIfCancellationRequested();
+        if (!(await userManager.ResetAccessFailedCountAsync(user)).Succeeded)
+            throw new InvalidOperationException("Could not reset the failed-password count.");
+        ct.ThrowIfCancellationRequested();
+        if (!(await userManager.SetLockoutEndDateAsync(user, null)).Succeeded)
+            throw new InvalidOperationException("Could not clear the failed-password lockout.");
+
+        await RefreshTokenHelper.RevokeAllActiveAsync(dbContext, user.Id, ct);
+        ct.ThrowIfCancellationRequested();
+        await transaction.CommitAsync(ct);
+        logger.LogInformation("Auth operation {Operation} completed with outcome {Outcome}", nameof(ResetPasswordAsync), "Succeeded");
     }
 
     /// <inheritdoc />
-    public async Task ChangePasswordAsync(ChangePasswordRequest request)
+    public async Task ChangePasswordAsync(ChangePasswordRequest request, CancellationToken ct = default)
     {
         RequestValidationHelper.Validate(request);
+        logger.LogDebug("Starting auth operation {Operation}", nameof(ChangePasswordAsync));
+        ct.ThrowIfCancellationRequested();
         var user = await GetCurrentUserAsync();
 
-        var passwordErrors = new List<string>();
-        foreach (var validator in userManager.PasswordValidators)
-        {
-            var validation = await validator.ValidateAsync(userManager, user, request.NewPassword);
-            if (!validation.Succeeded)
-                passwordErrors.AddRange(validation.Errors.Select(e => e.Description));
-        }
+        await ValidateNewPasswordAsync(user, request.NewPassword, ct);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
 
-        if (passwordErrors.Count > 0)
-            throw new PasswordValidationException(passwordErrors);
-
+        ct.ThrowIfCancellationRequested();
         var signInResult = await signInManager.CheckPasswordSignInAsync(
             user, request.CurrentPassword, lockoutOnFailure: true);
 
-        if (signInResult.IsLockedOut)
-            throw new AuthenticationException(StringConstants.AccountLockedOut);
-
         if (!signInResult.Succeeded)
-            throw new AuthenticationException(StringConstants.IncorrectCurrentPassword);
+        {
+            await transaction.CommitAsync(CancellationToken.None);
+            throw new AuthenticationException(signInResult.IsLockedOut
+                ? StringConstants.AccountLockedOut
+                : StringConstants.IncorrectCurrentPassword);
+        }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
-
+        ct.ThrowIfCancellationRequested();
         var result = await userManager.ChangePasswordAsync(
             user, request.CurrentPassword, request.NewPassword);
 
         if (!result.Succeeded)
             throw new PasswordValidationException(result.Errors.Select(e => e.Description));
 
-        await RefreshTokenHelper.RevokeAllActiveAsync(dbContext, user.Id);
+        await RefreshTokenHelper.RevokeAllActiveAsync(dbContext, user.Id, ct);
 
-        await transaction.CommitAsync();
+        ct.ThrowIfCancellationRequested();
+        await transaction.CommitAsync(ct);
+        logger.LogInformation("Auth operation {Operation} completed with outcome {Outcome}", nameof(ChangePasswordAsync), "Succeeded");
+    }
+
+    private async Task ValidateNewPasswordAsync(User user, string password, CancellationToken ct)
+    {
+        var passwordErrors = new List<string>();
+        foreach (var validator in userManager.PasswordValidators)
+        {
+            ct.ThrowIfCancellationRequested();
+            var validation = await validator.ValidateAsync(userManager, user, password);
+            if (!validation.Succeeded)
+                passwordErrors.AddRange(validation.Errors.Select(e => e.Description));
+        }
+
+        if (passwordErrors.Count > 0)
+            throw new PasswordValidationException(passwordErrors);
     }
 
     private async Task<User> GetCurrentUserAsync() =>
@@ -274,11 +399,13 @@ public class AuthService(
     private async Task TerminateAccessAsync(User user, DateTime now, CancellationToken ct)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+        ct.ThrowIfCancellationRequested();
         var result = await userManager.UpdateSecurityStampAsync(user);
         if (!result.Succeeded)
             throw new InvalidOperationException("Could not update the account security stamp.");
 
         await RefreshTokenHelper.RevokeAllActiveAsync(dbContext, user.Id, now, ct);
+        ct.ThrowIfCancellationRequested();
         await transaction.CommitAsync(ct);
     }
 
@@ -308,6 +435,7 @@ public class AuthService(
 
     private async Task<AuthResponse> GenerateAuthResponseAsync(User user, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var token = await GenerateAccessTokenAsync(user);
         var accessToken = new JwtSecurityTokenHandler().WriteToken(token);
         var refreshToken = await GenerateRefreshTokenAsync(user, ct);

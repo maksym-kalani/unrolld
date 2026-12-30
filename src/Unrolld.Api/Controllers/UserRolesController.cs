@@ -11,9 +11,9 @@ namespace Unrolld.Controllers;
 public class UserRolesController(IAuthService authService) : ControllerBase
 {
     [HttpPut("{role}")]
-    public async Task<IActionResult> AssignRole([FromRoute] AssignRoleRequest request)
+    public async Task<IActionResult> AssignRole([FromRoute] AssignRoleRequest request, CancellationToken ct = default)
     {
-        var created = await authService.AssignRoleAsync(request);
+        var created = await authService.AssignRoleAsync(request, ct);
         return created
             ? CreatedAtAction(nameof(AssignRole), new { userId = request.UserId, role = request.Role }, null)
             : NoContent();

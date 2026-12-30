@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Unrolld.Api.Attributes;
 
@@ -12,6 +13,11 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
     private static readonly HashSet<string> SensitiveHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
         "Authorization", "Cookie", "Set-Cookie", "X-Api-Key", "X-Auth-Token"
+    };
+
+    private static readonly HashSet<string> SensitiveBodyFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "password", "currentPassword", "newPassword", "token", "secret", "apiKey", "accessToken", "refreshToken"
     };
 
     private static readonly Regex SensitiveBodyFieldsPattern = new(
@@ -93,14 +99,53 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
         var body = await reader.ReadToEndAsync();
         request.Body.Seek(0, SeekOrigin.Begin);
 
-        var sanitizedBody = SanitizeBody(body);
+        var sanitizedBody = SanitizeBody(body, suppressRejectedJson: request.HasJsonContentType());
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("[{TraceId}] Request body: {Body}", traceId, sanitizedBody);
     }
 
-    private static string SanitizeBody(string body)
+    private static string SanitizeBody(string body, bool suppressRejectedJson = false)
     {
-        return SensitiveBodyFieldsPattern.Replace(body, @"""***""");
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            using var output = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(output))
+                WriteSanitizedJson(document.RootElement, writer);
+            return Encoding.UTF8.GetString(output.ToArray());
+        }
+        catch (JsonException)
+        {
+            return suppressRejectedJson ? "[JSON body omitted]" : SensitiveBodyFieldsPattern.Replace(body, @"""***""");
+        }
+    }
+
+    private static void WriteSanitizedJson(JsonElement element, Utf8JsonWriter writer)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var property in element.EnumerateObject())
+                {
+                    writer.WritePropertyName(property.Name);
+                    if (SensitiveBodyFields.Contains(property.Name))
+                        writer.WriteStringValue("***");
+                    else
+                        WriteSanitizedJson(property.Value, writer);
+                }
+                writer.WriteEndObject();
+                break;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in element.EnumerateArray())
+                    WriteSanitizedJson(item, writer);
+                writer.WriteEndArray();
+                break;
+            default:
+                element.WriteTo(writer);
+                break;
+        }
     }
 
     private async Task LogResponseBody(MemoryStream responseBody, string traceId)

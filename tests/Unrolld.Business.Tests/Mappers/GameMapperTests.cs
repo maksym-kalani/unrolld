@@ -6,6 +6,74 @@ namespace Unrolld.Business.Tests.Mappers;
 
 public class GameMapperTests
 {
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void ToEntity_OnCreate_MapsExactContentAndNewLinks(int linkCount)
+    {
+        // Arrange
+        var links = Enumerable.Range(0, Math.Max(0, linkCount)).Select(index =>
+            new GameLinkRequest { Name = $" Link {index} ", Url = $"https://example.test/{index}" }).ToArray();
+        var request = new CreateGameRequest { Name = " Game ", Description = " Description ", Links = linkCount < 0 ? null : links };
+        var before = DateTime.UtcNow;
+
+        // Act
+        var result = request.ToEntity();
+
+        // Assert
+        Assert.Equal(request.Name, result.Name);
+        Assert.Equal(request.Description, result.Description);
+        Assert.InRange(result.CreatedAt, before, DateTime.UtcNow);
+        Assert.Equal(0L, result.Id);
+        Assert.Equal(links.Select(link => (link.Name, link.Url)), result.Links.Select(link => (link.Name, link.Url)));
+        Assert.All(result.Links, link => Assert.Equal(0L, link.Id));
+        Assert.Empty(result.Tags);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void ApplyContent_OnReplacement_ReplacesLinksAndPreservesIdentityTagsAndPictures(int linkCount)
+    {
+        // Arrange
+        var entity = new Game
+        {
+            Id = 216L,
+            Name = "Old",
+            Description = "Clear",
+            CreatedAt = DateTime.UnixEpoch,
+            Links = [new() { Id = 217L, Name = "Old", Url = "https://old.test" }],
+            Tags = [new() { Id = 218L, Value = "Keep" }],
+            LogoId = 219L,
+            ArtworkId = 220L,
+        };
+        var tags = entity.Tags;
+        var links = entity.Links;
+        var request = new UpdateGameRequest
+        {
+            Name = " New ",
+            Links = linkCount < 0 ? null : Enumerable.Range(0, linkCount).Select(index =>
+                new GameLinkRequest { Name = $" Link {index} ", Url = $"https://example.test/{index}" }).ToArray(),
+        };
+
+        // Act
+        entity.ApplyContent(request);
+
+        // Assert
+        Assert.Equal(" New ", entity.Name);
+        Assert.Null(entity.Description);
+        Assert.Equal((216L, DateTime.UnixEpoch, (long?)219L, (long?)220L),
+            (entity.Id, entity.CreatedAt, entity.LogoId, entity.ArtworkId));
+        Assert.Same(tags, entity.Tags);
+        Assert.Equal(218L, Assert.Single(entity.Tags).Id);
+        Assert.Same(links, entity.Links);
+        Assert.Equal((request.Links ?? []).Select(link => (link!.Name, link.Url)),
+            entity.Links.Select(link => (link.Name, link.Url)));
+        Assert.All(entity.Links, link => Assert.Equal(0L, link.Id));
+    }
+
     [Fact]
     public void ToResponse_OnEntity_MapsAllFields()
     {

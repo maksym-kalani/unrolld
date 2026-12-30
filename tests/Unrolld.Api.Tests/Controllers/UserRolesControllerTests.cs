@@ -20,11 +20,13 @@ public class UserRolesControllerTests
     public async Task AssignRole_OnNewMembership_ReturnsCreatedAtMembership()
     {
         // Arrange
+        using var cancellation = new CancellationTokenSource();
+        var ct = cancellation.Token;
         var request = new AssignRoleRequest { UserId = 21L, Role = AppRoles.Admin };
-        authService.AssignRoleAsync(request).Returns(true);
+        authService.AssignRoleAsync(request, ct).Returns(true);
 
         // Act
-        var result = await sut.AssignRole(request);
+        var result = await sut.AssignRole(request, ct);
 
         // Assert
         var created = Assert.IsType<CreatedAtActionResult>(result);
@@ -32,21 +34,23 @@ public class UserRolesControllerTests
         Assert.Equal(request.UserId, created.RouteValues!["userId"]);
         Assert.Equal(request.Role, created.RouteValues["role"]);
         Assert.Null(created.Value);
-        await authService.Received(1).AssignRoleAsync(request);
+        await authService.Received(1).AssignRoleAsync(request, ct);
     }
 
     [Fact]
     public async Task AssignRole_OnExistingMembership_ReturnsNoContent()
     {
         // Arrange
+        using var cancellation = new CancellationTokenSource();
+        var ct = cancellation.Token;
         var request = new AssignRoleRequest { UserId = 21L, Role = AppRoles.Admin };
-        authService.AssignRoleAsync(request).Returns(false);
+        authService.AssignRoleAsync(request, ct).Returns(false);
 
         // Act
-        var result = await sut.AssignRole(request);
+        var result = await sut.AssignRole(request, ct);
 
         // Assert
         Assert.IsType<NoContentResult>(result);
-        await authService.Received(1).AssignRoleAsync(request);
+        await authService.Received(1).AssignRoleAsync(request, ct);
     }
 }

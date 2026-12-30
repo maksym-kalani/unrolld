@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Unrolld.Business.Mappers;
+using Unrolld.Business.Models.Auth;
 using Unrolld.Business.Models.Users;
 using Unrolld.Data.Entities;
 
@@ -7,6 +8,27 @@ namespace Unrolld.Business.Tests.Mappers;
 
 public sealed class UserMapperTests
 {
+    [Fact]
+    public void ToEntity_OnRegistration_MapsOnlyProfileFieldsAndCreationTime()
+    {
+        // Arrange
+        var request = new RegisterRequest { UserName = "Member", Email = "Member@Example.test", Password = "Valid123!" };
+        var before = DateTime.UtcNow;
+
+        // Act
+        var result = request.ToEntity();
+
+        // Assert
+        Assert.Equal(request.UserName, result.UserName);
+        Assert.Equal(request.Email, result.Email);
+        Assert.InRange(result.CreatedAt, before, DateTime.UtcNow);
+        Assert.Equal(0L, result.Id);
+        Assert.Null(result.PasswordHash);
+        Assert.Null(result.NormalizedUserName);
+        Assert.Null(result.NormalizedEmail);
+        Assert.Empty(result.UserRoles);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
