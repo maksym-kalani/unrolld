@@ -21,7 +21,8 @@ public class BansService(
     UserManager<User> userManager,
     AppDbContext dbContext,
     ILogger<BansService> logger,
-    IAuthContext authContext) : IBansService
+    IAuthContext authContext,
+    TimeProvider timeProvider) : IBansService
 {
     private static readonly SortMap<UserBan> SortMap =
         new SortMap<UserBan>(nameof(UserBan.BannedAt), SortDirection.Desc, b => b.Id)
@@ -131,6 +132,7 @@ public class BansService(
     {
         RequestValidationHelper.Validate(request);
         logger.LogDebug("Querying user bans");
+        var now = timeProvider.GetUtcNow().UtcDateTime;
         IQueryable<UserBan> query = dbContext.UserBans
             .Include(b => b.User)
             .Include(b => b.BannedByUser)
@@ -143,9 +145,9 @@ public class BansService(
             query = query.Where(b => b.BannedByUserId == request.BannedByUserId);
 
         if (request.ActiveOnly)
-            query = query.Active(DateTime.UtcNow);
+            query = query.Active(now);
 
-        var result = await query.ToPagedResponseAsync(request, SortMap, b => b.ToResponse(), ct);
+        var result = await query.ToPagedResponseAsync(request, SortMap, b => b.ToResponse(now), ct);
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Retrieved {Count} of {Total} user bans", result.Items.Count, result.TotalCount);
         return result;

@@ -28,8 +28,8 @@ Ban creation closes the latest active entry, inserts another entry, sets Identit
 Lifting closes the latest active entry, clears Identity lockout, and resets the failed-access count.
 Transactions exist, but no shared account-write protocol orders all conflicting operations.
 [UserBanConfiguration](../../src/Unrolld.Data/Configurations/UserBanConfiguration.cs) has a non-unique filtered lookup index, not a single-active-ban constraint.
-[UserBanMapper](../../src/Unrolld.Business/Mappers/UserBanMapper.cs) displays current emails and omits issuer and lift-actor IDs.
-History filtering and [UserBan.IsActive](../../src/Unrolld.Data/Entities/UserBan.cs) can use different clock readings.
+[UserBanMapper](../../src/Unrolld.Business/Mappers/UserBanMapper.cs) returns stored participant IDs and current usernames.
+It omits each deleted participant's email. History filtering and mapping use one UTC time from `TimeProvider`.
 Those source facts do not establish the selected target's concurrency, privacy, or complete access cutoff.
 
 ## Decisions and alternatives
@@ -185,7 +185,10 @@ Concurrency participation must not introduce a new role-assignment stamp rotatio
 ### History mapping and deletion privacy
 
 Staff history returns stable target, issuer, and lift-actor IDs with current details for non-deleted participants.
-The target must add actor IDs that the current response omits.
+`UserId`, `BannedByUserId`, and `UnbannedByUserId` come from the stored foreign keys.
+`UserName`, `BannedByUserName`, and `UnbannedByUserName` come from the current accounts.
+`UserEmail` is empty for a deleted target. `BannedByEmail` and `UnbannedByEmail` are null for deleted actors.
+Optional actor IDs and details remain null when no actor is stored.
 No old-email snapshots are stored for attribution.
 Check `DeletedAt` separately for the target, issuer, and lift actor when present.
 Return the original ID for a deleted participant. Use the stored replacement in username fields. Do not return former profile details.
@@ -195,7 +198,8 @@ Ban identifiers, reasons, action times, and state remain available under existin
 Retained content is not inspected or changed for PII; reason text can therefore retain embedded personal information.
 
 Match supplied IDs against the stored foreign keys before counting and selecting items. Do not exclude deleted participants.
-[UserBanMapper](../../src/Unrolld.Business/Mappers/UserBanMapper.cs) currently exposes target ID and current emails without this privacy contract.
+[UserBanMapper](../../src/Unrolld.Business/Mappers/UserBanMapper.cs) applies this contract to each participant.
+`BansService.QueryAsync` captures one UTC time before history reads and passes it to the filter and mapper.
 
 ## Contracts and access control
 
@@ -298,11 +302,11 @@ Verify unchanged participant IDs in storage and responses. Check matching histor
 ## Open questions and risks
 
 - No moderation question remains open. The user approved this question-free document under REVIEW-01.
-- Deleted-target checks, actor IDs, deleted-participant mapping, and one-time response evaluation remain implementation gaps.
+- Deleted-target write checks remain an implementation gap.
 - Shared writer participation and its finite retry bound need implementation detail and provider verification.
 - Independent lockout, ban, and deletion state cannot safely depend on blind replacement of one Identity lockout field.
 - Existing duplicate active bans require reviewed repair before the target invariant can be claimed.
-- The current response can expose ID-derived replacement email addresses. It lacks issuer and lift actor IDs.
+- History uses stored replacement usernames. Account cleanup and replacement-name generation remain separate work.
 - Current refresh has no independent restriction gate, and issuance/revocation races remain unverified.
 - Limiter configuration exists; complete HTTP enforcement and trusted proxy behavior remain unproven.
 - PostgreSQL timestamp, null, Unicode, numeric ID, rollback, and concurrent-request behavior remain planned verification.

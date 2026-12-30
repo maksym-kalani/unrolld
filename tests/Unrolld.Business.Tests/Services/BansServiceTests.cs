@@ -26,7 +26,7 @@ public sealed class BansServiceTests
 
     public BansServiceTests()
     {
-        sut = new BansService(userManager, context, logger, authContext);
+        sut = new BansService(userManager, context, logger, authContext, TimeProvider.System);
     }
 
     public static TheoryData<long, string?> InvalidBanText => new()
