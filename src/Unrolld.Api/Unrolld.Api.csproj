@@ -23,4 +23,23 @@
       <ProjectReference Include="..\Unrolld.Jobs\Unrolld.Jobs.csproj" />
     </ItemGroup>
 
+    <PropertyGroup>
+      <BuildFrontend Condition="'$(BuildFrontend)' == ''">true</BuildFrontend>
+      <FrontendRoot>$(MSBuildProjectDirectory)/../Unrolld.Web</FrontendRoot>
+      <FrontendDist Condition="'$(FrontendDist)' == ''">$(FrontendRoot)/dist</FrontendDist>
+    </PropertyGroup>
+
+    <Target Name="PublishFrontend" BeforeTargets="ComputeFilesToPublish">
+      <Exec Command="npm ci --no-fund" WorkingDirectory="$(FrontendRoot)" Condition="'$(BuildFrontend)' == 'true'" />
+      <Exec Command="npm run build" WorkingDirectory="$(FrontendRoot)" Condition="'$(BuildFrontend)' == 'true'" />
+      <Error Text="The Unrolld frontend build is missing." Condition="!Exists('$(FrontendDist)/index.html')" />
+      <ItemGroup>
+        <FrontendFiles Include="$(FrontendDist)/**/*" />
+        <ResolvedFileToPublish Include="@(FrontendFiles)">
+          <RelativePath>wwwroot/%(RecursiveDir)%(Filename)%(Extension)</RelativePath>
+          <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+        </ResolvedFileToPublish>
+      </ItemGroup>
+    </Target>
+
 </Project>

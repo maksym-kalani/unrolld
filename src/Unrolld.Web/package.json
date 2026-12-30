@@ -1,0 +1,15 @@
+{
+  "name": "unrolld-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/*.test.ts",
+    "build": "npm run typecheck && vite build"
+  },
+  "dependencies": { "lossless-json": "4.3.4", "vue": "3.5.48", "vue-router": "4.6.5" },
+  "devDependencies": { "@vitejs/plugin-vue": "6.0.7", "typescript": "5.9.3", "vite": "7.3.8", "vue-tsc": "3.4.5" }
+}

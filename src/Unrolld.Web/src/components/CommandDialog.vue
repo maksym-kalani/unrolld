@@ -1,0 +1,165 @@
+<script setup lang="ts">
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { ApiError } from '../api/client.ts'
+import { createWriteGate } from '../api/writeGate.ts'
+import { action } from '../commands.ts'
+import type { LinkDraft, Values } from '../commands.ts'
+import { client, identity } from '../session.ts'
+import { errorText } from '../state.ts'
+
+const route = useRoute()
+const dialog = ref<HTMLDialogElement>()
+const summary = ref<HTMLElement>()
+const values = ref<Values>({})
+const pending = ref(false)
+const unknown = ref(false)
+const lockedKey = ref('')
+const gate = createWriteGate()
+const revision = ref(0)
+const recovery = new Map<string, () => boolean | Promise<boolean>>()
+const busyElsewhere = computed(() => { void revision.value; return gate.pending(lockedKey.value) })
+const error = ref('')
+const errors = ref<Record<string, string[]>>({})
+const preview = ref('')
+let invoker: HTMLElement | null = null
+function fieldError(name: string) { return Object.entries(errors.value).filter(([key]) => key.toLowerCase() === name.toLowerCase()).flatMap(([, messages]) => messages).join(' ') }
+function close() { dialog.value?.close(); action.value = undefined }
+function onClose() { if (!action.value && invoker?.isConnected) invoker.focus(); invoker = null }
+function cancel(event: Event) { event.preventDefault(); if (!pending.value) close() }
+function clearPreview() { if (preview.value) URL.revokeObjectURL(preview.value); preview.value = '' }
+onScopeDispose(clearPreview)
+function file(event: Event, name: string) {
+  clearPreview()
+  const chosen = (event.target as HTMLInputElement).files?.item(0) ?? null
+  values.value[name] = chosen
+  if (chosen && chosen.size <= 10485760 && ['image/jpeg', 'image/png', 'image/webp'].includes(chosen.type)) preview.value = URL.createObjectURL(chosen)
+}
+function links(name: string) { return values.value[name] as LinkDraft[] }
+function moveLink(name: string, index: number, next: number) {
+  const rows = links(name)
+  if (next >= 0 && next < rows.length) {
+    const row = rows.splice(index, 1)[0]
+    rows.splice(next, 0, row)
+  }
+}
+watch(action, async next => {
+  clearPreview()
+  if (!next) { dialog.value?.close(); values.value = {}; errors.value = {}; error.value = ''; return }
+  invoker = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  pending.value = false
+  lockedKey.value = typeof next.path === 'string' ? `${next.method} ${next.path}` : ''
+  unknown.value = gate.blocked(lockedKey.value)
+  error.value = ''
+  errors.value = {}
+  values.value = Object.fromEntries((next.fields ?? []).map(field => [field.name, field.value ?? (field.type === 'checkbox' ? false : field.type === 'multi' ? [] : '')]))
+  await nextTick()
+  if (action.value === next && dialog.value && !dialog.value.open) dialog.value.showModal()
+})
+watch(identity, () => { gate.clear(); recovery.clear(); revision.value++; close() })
+watch(() => route.path, close)
+async function submit() {
+  const current = action.value
+  if (!current || pending.value || unknown.value) return
+  pending.value = true
+  error.value = ''
+  errors.value = {}
+  const epoch = identity.value
+  let key = ''
+  let finish: (() => void) | undefined
+  let reconcileWrite: (() => boolean | Promise<boolean>) | undefined
+  try {
+    const path = typeof current.path === 'string' ? current.path : current.path(values.value)
+    key = `${current.method} ${path}`
+    lockedKey.value = key
+    if (gate.blocked(key)) { unknown.value = true; return }
+    const body = current.body?.(values.value)
+    reconcileWrite = current.reconcileFor?.(values.value) ?? current.reconcile
+    finish = gate.begin(key)
+    if (!finish) return
+    revision.value++
+    const result = await client.request<unknown>(path, { method: current.method, body })
+    if (action.value === current) {
+      close()
+      await current.refreshed?.(result)
+    } else if (reconcileWrite && epoch === identity.value) {
+      gate.hold(key)
+      recovery.set(key, reconcileWrite)
+      if (lockedKey.value === key) unknown.value = true
+    }
+  } catch (failure) {
+    const uncertain = failure instanceof ApiError && (failure.unknownOutcome || failure.status === 409)
+    if (key && uncertain && epoch === identity.value) {
+      gate.hold(key)
+      if (reconcileWrite) recovery.set(key, reconcileWrite)
+      if (lockedKey.value === key) unknown.value = true
+    }
+    if (action.value !== current) return
+    error.value = errorText(failure)
+    if (failure instanceof ApiError) {
+      errors.value = failure.problem.errors ?? {}
+      lockedKey.value = key
+      unknown.value = uncertain
+    }
+    await nextTick()
+    summary.value?.focus()
+  } finally {
+    if (finish) { finish(); revision.value++ }
+    if (action.value === current) pending.value = false
+  }
+}
+async function reconcile() {
+  const current = action.value
+  const key = lockedKey.value
+  const confirm = recovery.get(key) ?? current?.reconcile
+  if (!confirm || pending.value) return
+  pending.value = true
+  try {
+    if (await gate.reconcile(key, confirm)) {
+      recovery.delete(key)
+      if (action.value === current) close()
+    } else if (action.value === current) error.value = 'Не вдалося перевірити зміни. Повторіть оновлення даних.'
+  } finally { if (action.value === current) pending.value = false }
+}
+</script>
+
+<template>
+  <dialog ref="dialog" class="task-dialog" aria-labelledby="command-title" @cancel="cancel" @close="onClose">
+    <form v-if="action" class="dialog-body" :aria-busy="pending" @submit.prevent="submit">
+      <h2 id="command-title">{{ action.title }}</h2>
+      <p v-if="action.description">{{ action.description }}</p>
+      <div v-if="error || unknown" ref="summary" class="error-panel" role="alert" tabindex="-1">{{ error }} <p v-if="unknown">Перевірте актуальний стан перед повторною дією.</p></div>
+      <div v-for="field in action.fields" :key="field.name" class="auth-field">
+        <fieldset v-if="field.type === 'links'">
+          <legend>{{ field.label }}</legend>
+          <div v-for="(item, index) in links(field.name)" :key="index" class="task-group">
+            <label :for="`link-name-${index}`">Назва посилання {{ index + 1 }}</label>
+            <input :id="`link-name-${index}`" v-model="item.name" maxlength="200">
+            <label :for="`link-url-${index}`">Адреса посилання {{ index + 1 }}</label>
+            <input :id="`link-url-${index}`" v-model="item.url" type="url" maxlength="2000">
+            <div class="actions"><button type="button" :aria-label="`Підняти посилання ${index + 1}`" :disabled="index === 0" @click="moveLink(field.name,index,index - 1)">Вище</button><button type="button" :aria-label="`Опустити посилання ${index + 1}`" :disabled="index === links(field.name).length - 1" @click="moveLink(field.name,index,index + 1)">Нижче</button><button type="button" :aria-label="`Прибрати посилання ${index + 1}`" @click="links(field.name).splice(index,1)">Прибрати</button></div>
+          </div>
+          <button v-if="links(field.name).length < (field.max ?? Infinity)" type="button" @click="links(field.name).push({ name: '', url: '' })">Додати посилання</button>
+        </fieldset>
+        <fieldset v-else-if="field.type === 'multi'" class="weekday-options">
+          <legend>{{ field.label }}</legend>
+          <label v-for="option in field.options" :key="option.value"><input v-model="values[field.name]" type="checkbox" :value="option.value">{{ option.label }}</label>
+        </fieldset>
+        <template v-else>
+          <label :for="`command-${field.name}`">{{ field.label }}</label>
+          <textarea v-if="field.type === 'textarea'" :id="`command-${field.name}`" :value="String(values[field.name] ?? '')" @input="values[field.name] = ($event.target as HTMLTextAreaElement).value" :required="field.required" :maxlength="field.max" :aria-invalid="!!fieldError(field.name) || undefined" :aria-describedby="fieldError(field.name) ? `command-error-${field.name}` : undefined" />
+          <select v-else-if="field.type === 'select'" :id="`command-${field.name}`" :value="String(values[field.name] ?? '')" :required="field.required" @change="values[field.name] = ($event.target as HTMLSelectElement).value"><option v-for="option in field.options" :key="option.value" :value="option.value">{{ option.label }}</option></select>
+          <input v-else-if="field.type === 'file'" :id="`command-${field.name}`" type="file" :accept="field.accept" :required="field.required" @change="file($event, field.name)">
+          <input v-else :id="`command-${field.name}`" v-model="values[field.name]" :type="field.type ?? 'text'" :required="field.required" :maxlength="field.type === 'number' ? undefined : field.max" :min="field.min" :max="field.type === 'number' ? field.max : undefined" :aria-invalid="!!fieldError(field.name) || undefined" :aria-describedby="fieldError(field.name) ? `command-error-${field.name}` : undefined">
+          <img v-if="field.type === 'file' && preview" class="file-preview" :src="preview" alt="Попередній вигляд обраного зображення" @error="clearPreview">
+        </template>
+        <small v-if="fieldError(field.name)" :id="`command-error-${field.name}`" role="alert">{{ fieldError(field.name) }}</small>
+      </div>
+      <div class="dialog-actions">
+        <button v-if="unknown" class="primary" type="button" :disabled="pending" @click="reconcile">Оновити дані</button>
+        <button v-else class="primary" type="submit" :disabled="pending || busyElsewhere">{{ pending || busyElsewhere ? 'Надсилання…' : action.submit }}</button>
+        <button type="button" :disabled="pending" @click="close">Закрити</button>
+      </div>
+    </form>
+  </dialog>
+</template>
