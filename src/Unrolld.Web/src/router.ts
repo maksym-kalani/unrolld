@@ -24,6 +24,7 @@ export const router = createRouter({
     { path: '/users', component: () => import('./views/UsersPage.vue') },
     { path: '/users/:id(\\d+)/:section(statistics|reviews|favorites|wishlist)?', component: profile },
     { path: '/account', component: profile },
+    { path: '/recaps/:year(\\d+)', component: () => import('./views/RecapPage.vue') },
     ...['/feed','/notifications'].map(path => ({ path, component: social })),
     { path: '/invitations', redirect: '/notifications' },
     { path: '/staff', redirect: '/staff/users' },
@@ -36,7 +37,7 @@ export const router = createRouter({
   scrollBehavior(to, from, saved) { return saved ?? (to.path !== from.path ? { top: 0 } : false) },
 })
 
-const safeQuery = new Set(['name','status','page','tags','state','sortBy','sortDirection','search','id','role','isBanned','isDeleted','activeOnly','bannedByUserId','userId','filter','invitationPage','relation','authorId','sessionPage','sessionStatus','pastPage','gameId'])
+const safeQuery = new Set(['recapPage','name','status','page','tags','state','sortBy','sortDirection','search','id','role','isBanned','isDeleted','activeOnly','bannedByUserId','userId','filter','invitationPage','relation','authorId','sessionPage','sessionStatus','pastPage','gameId'])
 function safeFrom(value: unknown) {
   if (typeof value !== 'string' || value.length > 2048 || !value.startsWith('/') || value.startsWith('//') || /[\\#\u0000-\u001f]/.test(value)) return undefined
   const origin = router.resolve(value)
@@ -47,7 +48,8 @@ export function rememberPage(to: RouteLocationNormalized) {
   if (to.meta.notFound || to.meta.public) return
   const query = Object.fromEntries(Object.entries(to.query).filter(([key]) => safeQuery.has(key)))
   const from = safeFrom(to.query.from)
-  keepReturn(router.resolve({ path: to.path, query: { ...query, from } }).fullPath)
+  const source = /^\/recaps\/\d+$/.test(to.path) && to.query.source === 'notifications' ? 'notifications' : undefined
+  keepReturn(router.resolve({ path: to.path, query: { ...query, from, source } }).fullPath)
 }
 
 router.beforeEach(to => {

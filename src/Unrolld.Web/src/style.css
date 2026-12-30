@@ -440,8 +440,10 @@ code {overflow-wrap:anywhere;font-size:.85em}
 .star-picker input:focus-visible+span {outline:3px solid var(--focus);outline-offset:1px}
 .star-picker label:hover span {background:var(--tint)}
 .campaign-tabs {display:flex;flex-wrap:wrap}
-.campaign-overview {display:grid;gap:2rem;align-items:start}
-.campaign-overview :is(section,aside) {min-width:0}
+.campaign-overview,.profile-statistics {display:grid;gap:2rem;align-items:start}
+.campaign-overview :is(section,aside),.profile-statistics>section {min-width:0}
+.profile-statistics {row-gap:0}
+.profile-statistics>.task-section+.task-section {margin-top:1.4rem}
 .campaign-overview .section-heading {align-items:center;flex-direction:row;flex-wrap:wrap}
 .campaign-overview .section-heading select {font-size:.9rem}
 .past-sessions {margin:0 0 .75rem}
@@ -467,6 +469,8 @@ code {overflow-wrap:anywhere;font-size:.85em}
 @media (min-width:1060px) {
   .campaign-overview {grid-template-columns:minmax(0,1.6fr) minmax(19rem,1fr);grid-template-rows:auto 1fr}
   .campaign-side {grid-column:2;grid-row:1/3}
+  .profile-statistics {grid-template-columns:minmax(13rem,max-content) minmax(19rem,30rem)}
+  .profile-statistics .facts {grid-template-columns:minmax(0,max-content) max-content;justify-content:space-between}
 }
 label>input:not([type=checkbox]),label>select,.auth-field input:not([type=checkbox]),.auth-field select,.auth-field textarea {min-height:2.75rem;padding:.48rem .65rem;border:1px solid var(--line);border-radius:.15rem;background:var(--paper);color:var(--ink);max-width:100%}
 .auth-field>label {display:block;font-weight:600;margin-bottom:.25rem}

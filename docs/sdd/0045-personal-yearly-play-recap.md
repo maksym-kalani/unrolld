@@ -1,7 +1,7 @@
 # Personal yearly play recap — SDD 0045
 
 - Feature: `personal-yearly-play-recap`
-- Status: Approved
+- Status: Approved baseline with user-selected v3 web viewer and responsive list placement.
 - Approved design: The user approved draft Git blob `330b8662914f65bb6c401453b3d130414c40cf5d` and authorized implementation.
 - Task: [Unrolld #80 (Vikunja 309)](https://todo.laufin.xyz/tasks/309).
 - PRD: [Personal yearly play recap](../prd/0034-personal-yearly-play-recap.md).
@@ -107,6 +107,14 @@ Extend `NotificationKind`, `NotificationContext`, the notification entity and ma
 
 Use the existing inbox text limits and notification retention. The stored kind name fits the existing limit. No new notification route or delivery channel applies. The client can open `GET /api/recaps?year=<year>` from the notification context.
 
+### Web list and viewer
+
+Reuse `ProfilePage`, `LoadState`, `Pager`, and the responsive column pattern in `CampaignPage`. On wide screens, size the statistics column to its content and limit the recap column width. Mount the list only on the owner's Statistics tab. Load its page separately from the statistics. A recap list error must not hide the statistics.
+
+Open `/recaps/:year` from the list and the recap-ready notification. Request `GET /api/recaps?year=<year>` through the shared authenticated client. Keep the return targets local: Statistics or Notifications. Give the back arrow an accessible name. Render the card counter as text, not as a control. Use the saved period boundaries. Display the last included date, not the exclusive end.
+
+Use artwork from the v3 handoff without demo data. Render the stored metrics in Vue. Keep all ranked entries, including ties that need more than one card. Resolve display names and images through the existing protected reads. Use an unavailable label and neutral art when the resources cannot be read. Do not cache private results or protected media. Use SVG for the displayed card and export only that card to a 1080 × 1800 PNG in the browser. Do not add an upload or sharing route.
+
 ## Migration and rollout
 
 Generate an additive migration with the local `dotnet-ef` tool. Add the recap and progress tables and two nullable notification columns. Keep current rows and notification kinds unchanged. Do not backfill, copy application data, or seed any recap.
@@ -127,6 +135,7 @@ Reuse PostgreSQL, authenticated HTTP, and `ScheduledJobClock` tests under [SDD 0
 | US-0034-AC-12 | Atomic save and deletion; Recap-ready notification | Fail the save after inserting a recap but before commit. Verify neither row commits. Repeat with the same issue and verify one recap and one notification with only the expected context. |
 | US-0034-AC-13 | Recap list | Check owner isolation, year filter, sorting, pages, empty results, invalid controls, authentication, and `no-store`. Correct source data after publication and verify that the response does not change. |
 | US-0034-AC-14 | Atomic save and deletion | Delete an owner and verify that their rows and notifications are gone. Check that another owner's shared credit is unchanged. |
+| US-0034-AC-16, US-0034-AC-17 | Web list and viewer | Check the wide and phone layouts, owner-only list, empty and unavailable results, both entry points, card navigation, ties, and PNG export. |
 
 Verify query translation with PostgreSQL. Run the solution tests and format verification in devenv. Check the list and notification link on a separate local API with disposable data. These checks are planned, not run.
 
