@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
@@ -11,7 +12,8 @@ export default defineConfig({
     transformIndexHtml(html, context) {
       if (context.path !== '/offline.html') return
       const messages = JSON.stringify(offlineMessages).replace(/</g, '\\u003c')
-      return { html, tags: [{ tag: 'script', injectTo: 'body', children: `
+      const logo = readFileSync(new URL('./public/unrolld.svg', import.meta.url), 'utf8')
+      return { html: html.replace('{{Logo}}', logo), tags: [{ tag: 'script', injectTo: 'body', children: `
         const offlineMessages = ${messages};
         let language = ${JSON.stringify(defaultLanguage)};
         try {

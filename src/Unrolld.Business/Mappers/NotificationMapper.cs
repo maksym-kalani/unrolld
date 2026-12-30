@@ -1,4 +1,4 @@
-using Unrolld.Business.Models.Campaign;
+using NodaTime;
 using Unrolld.Business.Models.Notifications;
 using Unrolld.Data.Entities;
 
@@ -24,8 +24,8 @@ public static class NotificationMapper
         CreatedAt = createdAt,
     };
 
-    public static NotificationResponse ToResponse(this Notification notification,
-        CampaignInvitationResponse? pendingInvitation = null) => new()
+    internal static NotificationResponse ToResponse(this Notification notification, DateTimeZone zone,
+        NotificationQueryRow? row = null) => new()
         {
             Id = notification.Id,
             Title = notification.Title,
@@ -45,6 +45,12 @@ public static class NotificationMapper
             },
             CreatedAt = notification.CreatedAt,
             IsSeen = notification.SeenAt.HasValue,
-            PendingInvitation = pendingInvitation,
+            CreatedAtLocal = Instant.FromDateTimeUtc(notification.CreatedAt).InZone(zone).ToDateTimeOffset(),
+            Actor = row?.Actor,
+            Participant = row?.Participant,
+            NewMaster = row?.NewMaster,
+            CampaignName = row?.CampaignName,
+            GameLogoId = row?.GameLogoId,
+            PendingInvitation = row?.PendingInvitation?.WithLocalTime(zone),
         };
 }

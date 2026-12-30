@@ -1,11 +1,10 @@
 import { createI18n } from 'vue-i18n'
 import { defaultLanguage, languages, languageStorageKey, loadLanguage, resolveLanguage } from './languages.ts'
 import type uk from './uk.ts'
-import type { Notification } from '../api/model.ts'
 
 export { languages }
 
-type Message = Exclude<keyof typeof uk, 'notificationKinds'>
+type Message = Exclude<keyof typeof uk, 'notificationKinds' | 'feedKinds'>
 const dates = {
   calendar: { dateStyle: 'long', timeZone: 'UTC' },
   timestamp: { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' },
@@ -29,7 +28,7 @@ export function setLanguage(value: unknown) {
   try { globalThis.localStorage?.setItem(languageStorageKey, language) } catch { }
 }
 
-export function notificationText(item: Notification, type: 'title' | 'description') {
-  const key = `notificationKinds.${item.kind}.${type}`
-  return i18n.global.te(key) ? i18n.global.t(key) : item[type]
+export function eventKey(group: 'feedKinds' | 'notificationKinds', kind: string) {
+  const key = `${group}.${kind}`
+  return i18n.global.te(key) ? key : undefined
 }

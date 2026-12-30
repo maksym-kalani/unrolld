@@ -24,22 +24,47 @@ export function readLinks(values: Values): GameLink[] {
   return items
 }
 
-export function editGame(game: Game | undefined, refreshed: (result?: unknown) => unknown, reconcile: () => boolean | Promise<boolean>) {
+export type GameImage = { slot: 'logo' | 'artwork'; label: string; body: FormData }
+
+export function editGame(game: Game | undefined, refreshed: (result: Game, images: GameImage[]) => unknown, reconcile: () => boolean | Promise<boolean>) {
   const title = game ? t('editGame') : t('addGame')
+  const media = [{ name: 'logo', label: t('gameLogo') }, { name: 'artwork', label: t('gameCover') }] as const
+  let images: GameImage[] = []
   openCommand({ title, submit: game ? t('saveGame') : t('addGame'), method: game ? 'PUT' : 'POST', path: game ? `/api/games/${wireId(game.id)}` : '/api/games',
-    fields: [{ name: 'name', label: t('gameName'), required: true, max: 200, value: game?.name }, { name: 'description', label: t('description'), type: 'textarea', max: 5000, value: game?.description }, ...linkFields(game?.links ?? [])],
-    body: values => ({ name: values.name, description: values.description || null, links: readLinks(values) }), refreshed, reconcile,
+    fields: [{ name: 'name', label: t('gameName'), required: true, max: 200, value: game?.name }, { name: 'description', label: t('description'), type: 'textarea', max: 5000, value: game?.description },
+      ...(!game ? [{ name: 'tags', label: t('commaSeparatedTags') },
+        ...media.map(field => ({ ...field, type: 'file' as const, accept: mediaTypes }))] : []), ...linkFields(game?.links ?? [])],
+    body: values => {
+      const fields = { name: values.name, description: values.description || null, links: readLinks(values) }
+      if (game) return fields
+      images = media.filter(field => values[field.name]).map(({ name, label }) => ({
+        slot: name, label, body: selectedFile({ file: values[name] }, 10, 'image'),
+      }))
+      return { ...fields, tags: text(values, 'tags').split(',').map(value => value.trim()).filter(Boolean) }
+    },
+    refreshed: result => refreshed(result as Game, images), reconcile,
   })
 }
 
-export function createCampaign(game: Game, open: (campaign: Campaign) => void, reconcile: (name: string) => Promise<boolean>, oneshot: boolean) {
-  openCommand({ title: oneshot ? t('newOneShot') : t('newCampaign'), description: game.name, submit: oneshot ? t('createOneShot') : t('createCampaign'), method: 'POST', path: '/api/campaigns',
-    fields: [{ name: 'name', label: t('name'), required: true, max: 200 }, ...(oneshot ? [{ name: 'date', label: t('oneShotDate'), type: 'date' as const }] : [{ name: 'weekdays', label: t('scheduledWeekdays'), type: 'multi' as const, value: ['Monday'], options: options(weekdays, label) }, { name: 'date', label: t('trackingStartDate'), type: 'date' as const }])],
+export function createCampaign(game: Game, open: (campaign: Campaign, picture?: FormData) => Promise<void>, reconcile: (name: string) => Promise<boolean>) {
+  let picture: FormData | undefined
+  openCommand({ title: t('newCampaign'), description: game.name, logoId: game.logoId, submit: t('createCampaign'), method: 'POST', path: '/api/campaigns',
+    fields: [
+      { name: 'name', label: t('name'), required: true, max: 200 },
+      { name: 'isOneshot', label: t('oneShot2'), type: 'checkbox' },
+      { name: 'oneshotSessionDate', label: t('oneShotDate'), type: 'date', visible: values => !!values.isOneshot },
+      { name: 'weekdays', label: t('scheduledWeekdays'), type: 'multi', value: ['Monday'], options: options(weekdays, label), visible: values => !values.isOneshot },
+      { name: 'trackingStartDate', label: t('trackingStartDate'), type: 'date', visible: values => !values.isOneshot },
+      { name: 'file', label: t('campaignImage'), type: 'file', accept: mediaTypes },
+    ],
     body: values => {
-      if (!oneshot && (!Array.isArray(values.weekdays) || !values.weekdays.length)) throw new RangeError(t('selectTheScheduledWeekdays'))
-      return { name: values.name, gameId: wireId(game.id), isOneshot: oneshot, ...(oneshot ? { oneshotSessionDate: values.date || null } : { schedule: { weekdays: values.weekdays, trackingStartDate: values.date || null } }) }
+      if (!values.isOneshot && (!Array.isArray(values.weekdays) || !values.weekdays.length)) throw new RangeError(t('selectTheScheduledWeekdays'))
+      picture = values.file ? selectedFile(values, 10, 'image') : undefined
+      const format = values.isOneshot ? { oneshotSessionDate: values.oneshotSessionDate || null }
+        : { schedule: { weekdays: values.weekdays, trackingStartDate: values.trackingStartDate || null } }
+      return { name: values.name, gameId: wireId(game.id), isOneshot: values.isOneshot, ...format }
     },
-    refreshed: result => { if (result && typeof result === 'object' && 'id' in result) open(result as Campaign) },
+    refreshed: result => { if (result && typeof result === 'object' && 'id' in result) return open(result as Campaign, picture) },
     reconcileFor: values => { const name = text(values, 'name'); return () => reconcile(name) },
   })
 }

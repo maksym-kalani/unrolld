@@ -1,12 +1,12 @@
 # Activity feed for followed users — SDD 0044
 
 - Feature: `followed-user-activity-feed`
-- Status: Approved
+- Status: Approved. The user approved Git blob `886d2bdaa0420b8e212548fd6c468daae1b8fa85` for US-0033-AC-13.
 - Approved design: The user approved draft Git blob `86bb3bfb5c7e19efabc98759bbfd761832cb5eaf` and authorized implementation.
 - Task: [Unrolld #66 (Vikunja 292)](https://todo.laufin.xyz/tasks/292).
 - PRD: [Activity feed for followed users](../prd/0033-followed-user-activity-feed.md).
-- PRD source revision: Working Git blob `3ff7b128751efd0c56bb5a0fc8312bcabbb2af1e`. It records approval of the baseline and the profile picture revision.
-- Codebase inspected at: `d0de833e9b621cb021b532a14fb4a1c6acc21216`.
+- PRD source revision: Git blob `a16fcc44f63db5d666fe57a2b13d680b40496a98`.
+- Codebase inspected at: `493947952260bc355dc915367a345fbafe9b11ff` with the current feed changes.
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md), [shared list queries](0009-shared-list-queries.md), [notifications](0027-notifications.md), [user profiles](0021-user-profiles.md), [instance time zone](0029-instance-time-zone.md), [user follows](0030-user-follows.md), [campaign history](0032-campaign-history.md), [session accounting](0039-automatic-campaign-session-accounting.md), and [profile statistics](0042-profile-statistics.md).
 
 ## Context and constraints
@@ -43,6 +43,8 @@ Use the visible accounts that match `UserFollow.FollowerId` for the viewer and `
 | Campaign completions | Read `ManualCompletion` records. For each followed participant in that campaign, require a period with `StartedAt <= RecordedAt` and no end or `EndedAt > RecordedAt`. Use an existence check so one participant matches a completion only once. Use the completion ID and its `RecordedAt`. |
 | First plays | Use the shared session projection. Keep `Held` sessions where the participant is in `CoveredUserIds`. Require a visible catalog game. Group by user and game ID and select the minimum session date. |
 
+For joins and completions, project the visible game's optional logo into `FeedEventRow.GameLogoId` before combining queries.
+Use a nullable lookup by campaign game ID. Do not require a matching game or load game details per event.
 Campaign sources do not require the linked game to be visible. Campaign names come from current campaign records. Use the current username and `ProfilePictureId` from the same visible user row for each followed account. Reuse the profile response convention. Do not load the file, its metadata, or a separate profile. Do not return old profile values or review content.
 
 ### Shared session accounting
@@ -71,8 +73,9 @@ Return `200` and `PagedResponse<FeedItemResponse>` even for an empty result. Use
 | `userId`, `userName` | The followed account ID and current username. For a completion, this is the followed participant, not necessarily the person who completed it. |
 | `profilePictureId` | The followed account's current numeric profile picture reference. Return `null` without a picture, as in the ordinary profile. File access uses the existing route and rules. |
 | `recordedAt` | UTC posting, join, or completion timestamp. Omit it for a first play. |
+| `recordedAtLocal` | Convert `recordedAt` in `FeedMapper` with the instance `DateTimeZone` as in `NotificationMapper`. Include the offset. Omit this field for a first play. |
 | `playedOn` | Instance calendar date for a first play only. Omit it for timed items. |
-| `context` | For a review: `reviewId`, `gameId`, `gameName`. For a join or completion: `campaignId`, `campaignName`. For a first play: `gameId`, `gameName`. Omit fields that do not apply. |
+| `context` | For a review: `reviewId`, `gameId`, `gameName`. For a join or completion: `campaignId`, `campaignName`. For a first play: `gameId`, `gameName`. Include `gameLogoId` for each kind when the game is visible and has a logo. Omit fields that do not apply. |
 
 Use the existing campaign history context pattern for fields that do not apply. Keep identifiers numeric and update the generated API contract through the new action and DTOs.
 
@@ -90,9 +93,10 @@ Use the existing PostgreSQL fixture and fixed clock. Follow [SDD 0013](0013-unit
 | US-0033-AC-03, US-0033-AC-04 | Access and source projection. | Check bans, account deletion, review edits and removal, and game soft deletion and restoration. Verify hidden events do not count. |
 | US-0033-AC-05 | Access and source projection. | Check invitation-based joins, return, and the exclusion of the initial creation period. |
 | US-0033-AC-06, US-0033-AC-07 | Access and source projection. | Check participant attribution before and after membership changes. Check equal start and end timestamps, multiple manual completions, and exclusion of automatic closure. |
-| US-0033-AC-08 | Ordering and page selection; Contracts and access control. | Check mixed pages, tied timestamps, a local date boundary, date-only placement, invalid paging, and an empty result. Check current names and applicable fields. |
+| US-0033-AC-08, WEB-41 | Ordering and page selection; Contracts and access control. | Check mixed pages, tied timestamps, a local date boundary, date-only placement, invalid paging, and an empty result. Check current names, UTC instants and local offsets. |
 | US-0033-AC-09, US-0033-AC-10, US-0033-AC-11 | Shared session accounting; Access and source projection. | Check credited master and player sessions across campaigns for one game. Change credit to move or remove the item. Soft-delete and restore the game. |
 | US-0033-AC-12 | Access and source projection; Contracts and access control. | Verify the current picture reference and explicit `null` on items. Replace and remove the picture, then read existing items again. |
+| US-0033-AC-13 | Access and source projection; Contracts and access control. | Check join and completion logos for both modes. Hide the game and verify unchanged campaign events without logos. |
 
 Verify SQL translation and the query plan with local PostgreSQL. Run the applicable solution checks in the project devenv shell. Exercise representative feed requests on a separate local API with disposable data. These checks are planned, not run.
 

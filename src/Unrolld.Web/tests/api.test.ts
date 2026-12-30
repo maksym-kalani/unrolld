@@ -37,6 +37,21 @@ test('refreshes only once for overlapping unauthorized reads', async () => {
   assert.equal(refreshes, 1)
 })
 
+test('a bare 401 on a protected read gets one refresh and then requires sign-in', async () => {
+  const calls: string[] = []
+  const expired: boolean[] = []
+  const client = createClient(async url => {
+    calls.push(url)
+    return url === '/api/auth/refresh' ? session('new-access', 'new-refresh') : json('{}', 401)
+  })
+  client.subscribe((credentials, lost) => { if (!credentials) expired.push(lost) })
+  client.start(credentials('access', 'refresh'))
+  await assert.rejects(client.request('/api/games'), { status: 401 })
+  assert.deepEqual(calls, ['/api/games', '/api/auth/refresh', '/api/games'])
+  assert.deepEqual(expired, [true])
+  assert.equal(client.active(), false)
+})
+
 test('does not replay a write after a transport failure', async () => {
   let attempts = 0
   const client = createClient(async () => { attempts++; throw new TypeError('Offline') })

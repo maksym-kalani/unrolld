@@ -13,6 +13,8 @@ public sealed class CampaignConfiguration : IEntityTypeConfiguration<Campaign>
         builder.Property(campaign => campaign.Name).HasMaxLength(200).IsRequired();
         builder.Property(campaign => campaign.Status).HasConversion<string>().HasMaxLength(7);
         builder.Property(campaign => campaign.Version).IsRowVersion();
+        builder.HasOne<StoredFile>().WithMany().HasForeignKey(campaign => campaign.PictureId)
+            .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Game>().WithMany().HasForeignKey(campaign => campaign.GameId)
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<User>().WithMany().HasForeignKey(campaign => campaign.CreatorUserId)

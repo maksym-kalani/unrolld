@@ -1,14 +1,14 @@
 # Notifications — SDD 0027
 
 - Feature: `notifications`
-- Status: Approved
+- Status: Approved. The user approved Git blob `f371cbe20895950d1b1fa6b223043ac11063bb19` for US-0018-AC-13.
 - Approved kind and context revision: The user approved draft Git blob `69b857e44944b9730efa0a4a9cb99cfac476c11a`.
 - Approved inbox baseline: The user approved draft Git blob `82f98be627d73343d65e6743f8e1dcbf5ea603b9` and authorized implementation.
 - Cleanup service revision: The user directed the job to reuse `NotificationsService`.
 - Naming revision: The user approved seen terminology, campaign kind names, and empty-database creation with a 26-character string kind.
 - PRD: [Notifications](../prd/0018-notifications.md).
-- PRD source revision: Approved draft Git blob `dd5bd1f834fdf951048d5f4799145cf75bba3460`.
-- Codebase inspected at: `8a3c8aaab2a52cbc3f57a09625b1d2849e32f6be` and the current notification changes.
+- PRD source revision: Git blob `155c67508ff97dd2d1fa00cc6527be109a17c072`.
+- Codebase inspected at: `493947952260bc355dc915367a345fbafe9b11ff` with the current notification changes.
 - Related SDDs: [Project standards](0001-project-standards.md), [user deletion](0007-user-deletion.md), [shared list queries](0009-shared-list-queries.md), [API infrastructure](0010-api-infrastructure.md), [HTTP response caching](0023-http-response-caching.md), and [scheduled jobs](0028-scheduled-jobs.md).
 
 - Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
@@ -91,6 +91,11 @@ The update statement uses a correlated count of the requested IDs available to t
 If the update changes no rows, succeed only if all selected IDs match available seen rows for the recipient. Otherwise use the same not-found result for the entire request.
 This preserves the original timestamp on retries and overlapping requests. Do not include individual IDs in rejection details.
 
+The web mark-all action uses the existing selection contract. Do not add a bulk endpoint.
+Read page 1 of `unseen` with `pageSize=100`. Submit those IDs to `POST /api/notifications/seen`.
+Repeat from page 1 while unread rows remain. Bound the work by the initial count. Stop on failure or identity change.
+Each batch commits separately. On a failure, retain saved batches, refresh the count and allow a retry for remaining items.
+
 ### Scheduled cleanup
 
 Run the cleanup under [SDD 0028](0028-scheduled-jobs.md). Add `NotificationCleanupJob` to its own file in `Unrolld.Jobs`.
@@ -113,7 +118,15 @@ All actions require `RequireUser`. Apply `no-store` on successful list and count
 For `InvitationReceived`, include `pendingInvitation` only if the same recipient can still find that invitation in their pending list.
 Use [the campaign invitation projection](0034-campaign-invitations.md#storage-and-reads). Do not change notification context or counting.
 
-Each list item contains `id`, `title`, `description`, `createdAt`, `isSeen`, `kind`, and `context`. Do not expose the recipient ID or `SeenAt`.
+Each list item contains `id`, `title`, `description`, `createdAt`, `createdAtLocal`, `isSeen`, `kind`, and `context`.
+Keep `createdAt` in UTC. Use the registered `DateTimeZone` to return `createdAtLocal` with the offset at that instant.
+Extend the existing `NewFollower` projection to all events with an actor. Use `VisibleDirectoryUsers` at the same query instant.
+Return optional `actor`, `participant` for removal, and `newMaster` for transfer as `UserResponse` outside `context`.
+Omit each unavailable user separately. Never use a stored name or a staff lookup as a fallback.
+For campaign events, project the current `campaignName` and the visible game's optional `gameLogoId` outside `context`.
+Use `NotificationQueryRow` and `NotificationMapper`. Do not require a matching user, campaign or game to return the notification.
+Keep the existing title, description, stored context and creation rules. Do not expose the recipient ID or `SeenAt`.
+These optional list fields need no migration. Use [SDD 0046](0046-mobile-web-frontend.md#event-sentences-and-list-controls) for presentation.
 `kind` is a string with the exact name in the PRD kind table. `context` is one `NotificationContext` object for all kinds.
 Use `long?` for all context identifiers in that DTO.
 Use the existing camelCase JSON names. Omit null context fields with local `JsonIgnore` conditions, as in `StaffUserResponse`.
@@ -149,6 +162,8 @@ Keep the public scenarios on real HTTP. Do not add a test endpoint.
 | US-0018-AC-09 | Reads and seen status; Contracts and access control. | Request the count without loading a page. Verify recipient scope, seen status changes, and zero when no unseen rows remain. |
 | US-0018-AC-10 | Contracts and access control. | Read a saved notification through HTTP. Check the exact kind string, camelCase context names, required values, and omitted null fields. |
 | US-0018-AC-11 | Storage and internal creation. | Check valid and invalid context combinations for all ten kinds. Check unknown kind, missing context, and invalid IDs before database access. |
+| US-0018-AC-12 | Reads and seen status. | Check more than 100 messages, another recipient, a failed batch, retry and an empty inbox. |
+| US-0018-AC-13 | Contracts and access control. | Check visible names, pictures, campaign logos, hidden accounts, hidden games and absent targets. Verify unchanged context keys and recipient isolation. |
 
 Verify all ten kind strings against the fresh schema, including `CampaignParticipantRemoved`.
 Check exact `isSeen` JSON, new routes, and unavailable former routes.

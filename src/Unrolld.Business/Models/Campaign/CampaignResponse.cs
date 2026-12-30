@@ -5,6 +5,8 @@ public sealed class CampaignResponse
     public long Id { get; set; }
     public string Name { get; set; } = default!;
     public long GameId { get; set; }
+    public long? GameLogoId { get; init; }
+    public long? PictureId { get; init; }
     public bool IsOneshot { get; set; }
     public string Status { get; set; } = default!;
     public DateTime CreatedAt { get; set; }

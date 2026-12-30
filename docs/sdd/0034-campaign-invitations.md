@@ -1,12 +1,12 @@
 # Campaign invitations — SDD 0034
 
 - Feature: `campaign-invitations`
-- Status: Approved
+- Status: Approved. The user approved Git blob `4025b18e55f3691b5405321ea8fbbffc848c9dc3` for WEB-48–49.
 - Approved design: Draft Git blob `3e37d450620c6615b5bb9d0750e99af07b240728`, approved by the user.
 - Task: [Unrolld #55](https://todo.laufin.xyz/tasks/281)
 - PRD: [Campaign invitations](../prd/0024-campaign-invitations.md).
 - PRD source revision: Git blob `9dbbe4c02c2f5e055eba0e5eab4702e1db1a9e4c`, which records the approval and links to this design.
-- Codebase inspected at: `f729210de17c7b59bbbc8418ab5baae1e9232ec3`, with the user-approved limit of 25 active participants in the working tree.
+- Codebase inspected at: `493947952260bc355dc915367a345fbafe9b11ff` with the current invitation changes.
 - Related SDDs: [Project standards](0001-project-standards.md), [user deletion](0007-user-deletion.md), [notifications](0027-notifications.md), [user follows](0030-user-follows.md), and [campaign participation](0033-campaign-participation-and-master-transfer.md).
 
 - Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
@@ -35,7 +35,9 @@ Add `CampaignInvitation`, its EF configuration, and `AppDbContext.CampaignInvita
 
 Store a nullable `Decision` as a bounded string enum with values `Accepted` and `Declined`. A null decision is pending. Use PostgreSQL `xmin` for tracked response updates, as for campaign writes. Add a unique filtered index on campaign and recipient for pending rows. Index the pending list by recipient, creation time descending, and ID ascending.
 
-The list uses the signed-in recipient ID and a pending-row predicate. Reuse `ToPagedResponseAsync` with no tracking and the notification sort order. Project only the fields in the contract. Read the sender username through `VisibleDirectoryUsers` at one UTC instant. Keep an invitation in the results if that query does not return its sender.
+The list uses the signed-in recipient ID and a pending-row predicate. Reuse `ToPagedResponseAsync` with no tracking and the notification sort order. Project only the fields in the contract. Read the sender username and picture ID through `VisibleDirectoryUsers` at one UTC instant. Keep an invitation in the results if that query does not return its sender.
+Extend `CampaignInvitationMapper.Project` for the pending list and embedded invitations. Project the optional logo from visible games by campaign game ID.
+A hidden game must not remove the invitation. These read changes require no migration.
 
 ### Sending
 
@@ -63,7 +65,8 @@ In `UsersService.DeleteAsync`, use `ExecuteDeleteAsync` to remove pending invita
 | `GET /api/users/me/invitations` | Accept `page` and `pageSize`. Return `200` with `PagedResponse<CampaignInvitationResponse>`. Do not accept an invitation ID or a different recipient ID as a selector. |
 | `PUT /api/users/me/campaign-invitations/{id:long}/response` | Accept `{ "decision": "accept" }` or `{ "decision": "decline" }`. Return `204 No Content` after the first successful response. |
 
-A list item contains `id`, `campaignId`, `campaignName`, `campaignStatus`, `senderUserId`, `senderUsername`, and `createdAt`. Use the existing campaign status names and omit `senderUsername` when the sender profile is not visible. Do not return decisions, recipient IDs, or other account data. Use the default and maximum page sizes from `PagedRequest`.
+A list item contains `id`, `campaignId`, `campaignName`, `campaignStatus`, `senderUserId`, `senderUsername`, `createdAt` and `createdAtLocal`. Keep the UTC instant and add its instance-local value with offset as in [notifications](0027-notifications.md#contracts-and-access-control). Include optional `senderProfilePictureId` and `gameLogoId` for [WEB-48–49](0046-mobile-web-frontend.md#event-sentences-and-list-controls).
+Use the existing campaign status names. Omit `senderUsername` and `senderProfilePictureId` when the sender profile is not visible. Do not return decisions, recipient IDs, or other account data. Use the default and maximum page sizes from `PagedRequest`.
 
 Use `RequireUser`, `no-store`, and shared Problem Details. Use a positive-ID range for the numeric target ID, and `[Required]` and `[AllowedValues]` for the decision. Apply `RequestValidationHelper.Validate` at the service entry points. Account IDs are positive `long` values.
 
@@ -85,7 +88,7 @@ Use [SDD 0013](0013-unit-test-policy.md) and [SDD 0014](0014-integration-test-po
 |---|---|---|
 | US-0024-AC-01 | Sending | Send as active creator and current master. Cover both modes and sending to a full Paused campaign. Check pending state and unchanged membership. |
 | US-0024-AC-02 | Sending; contracts | Check staff without authority, an active target, and missing, deleted, or banned targets. Check unchanged invitations and notifications. |
-| US-0024-AC-03 | Storage and reads; contracts | Check recipient-only pagination and sender projection. Expire the notification and verify the invitation remains accessible. Check `404` for another recipient's response. |
+| US-0024-AC-03, WEB-48–49 | Storage and reads; contracts | Check recipient-only pagination, visible and hidden senders, pictures and logo visibility in both lists. Expire the notification and verify the invitation remains accessible. Check `404` for another recipient's response. |
 | US-0024-AC-04 | Sending | Race two campaign managers for the same recipient. Check one pending invitation and one received notification. |
 | US-0024-AC-05 | Responding | Accept, leave, receive another invitation, and accept again. Check the stable participant, both periods, and the instance date near midnight. |
 | US-0024-AC-06 | Responding | Check a full campaign at 25 and an already active recipient. Verify the invitation stays pending and no response notification appears. |

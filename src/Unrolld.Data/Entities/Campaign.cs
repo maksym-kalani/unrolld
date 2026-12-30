@@ -5,6 +5,7 @@ public sealed class Campaign
     public long Id { get; init; }
     public string Name { get; set; } = default!;
     public long GameId { get; init; }
+    public long? PictureId { get; set; }
     public long CreatorUserId { get; init; }
     public bool IsOneshot { get; set; }
     public CampaignStatus Status { get; set; }

@@ -64,6 +64,7 @@ public static class StringConstants
     public const string EditExistingReview = "Edit your existing review.";
     public const string GameNotFound = "Game not found.";
     public const string GameTagAlreadyAssigned = "The game already has this tag.";
+    public const string InvalidGameSelection = "Select one user list for active games only.";
     public const string GameTagsRequireActiveState = "Tag filters require active games.";
     public const string ReviewNotFound = "Review not found.";
 

@@ -28,12 +28,15 @@ internal sealed class BrevoEmailService(IOptionsMonitor<BrevoEmailSettings> sett
         var message = new MimeMessage();
         message.From.Add(MailboxAddress.Parse(sender));
         message.To.Add(MailboxAddress.Parse(recipient));
-        message.Subject = "Unrolld password recovery";
-        message.Body = new BodyBuilder
-        {
-            TextBody = token,
-            HtmlBody = RecoveryTemplate.Replace("{{RecoveryCode}}", WebUtility.HtmlEncode(token), StringComparison.Ordinal),
-        }.ToMessageBody();
+        message.Subject = "Відновлення доступу до Unrolld";
+        var body = new BodyBuilder { TextBody = token };
+        using var image = typeof(BrevoEmailService).Assembly
+            .GetManifestResourceStream("Unrolld.Business.Templates.unrolld.png")!;
+        var logo = body.LinkedResources.Add("unrolld.png", image, new ContentType("image", "png"));
+        logo.ContentId = MimeKit.Utils.MimeUtils.GenerateMessageId();
+        body.HtmlBody = RecoveryTemplate.Replace("{{LogoId}}", logo.ContentId, StringComparison.Ordinal)
+            .Replace("{{RecoveryCode}}", WebUtility.HtmlEncode(token), StringComparison.Ordinal);
+        message.Body = body.ToMessageBody();
         return message;
     }
 

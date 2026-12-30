@@ -11,6 +11,27 @@ namespace Unrolld.IntegrationTests.Games;
 public sealed class GameTagTests : IntegrationTestBase
 {
     [Fact]
+    public async Task Create_OnInitialTags_SavesExactValuesOrRejectsTheWholeGame()
+    {
+        using var staff = await Environment.CreateAuthenticatedClientAsync("Moderator");
+        var request = new CreateGameRequest { Name = "Tagged", Tags = ["RPG", "rpg"] };
+        using var result = await staff.PostAsJsonAsync("/api/games", request);
+        Assert.Equal(HttpStatusCode.Created, result.StatusCode);
+        var game = await result.Content.ReadFromJsonAsync<GameResponse>();
+        Assert.Equal(request.Tags, game!.Tags);
+        foreach (var invalid in new[] { "RPG", " ", new string('x', 65) })
+        {
+            request.Name = "Rejected";
+            request.Tags = ["RPG", invalid];
+            using var rejected = await staff.PostAsJsonAsync("/api/games", request);
+            await HttpAssert.ProblemAsync(rejected, HttpStatusCode.BadRequest);
+        }
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(game.Id, await db.Games.Select(item => item.Id).SingleAsync());
+        Assert.Equal(2, await db.GameTags.CountAsync());
+    }
+
+    [Fact]
     public async Task AddTag_OnReservedCharacters_ReturnsLocationThatRemovesExactValue()
     {
         // Arrange

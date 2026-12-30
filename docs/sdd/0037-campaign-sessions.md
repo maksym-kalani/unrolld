@@ -54,7 +54,7 @@ Add the internal `ICampaignService.RecordSessionAsync` operation for #52. It tak
 
 ### Reads, session status, and master attribution
 
-Build the queries in `CampaignService`. Scope them to the specified campaign. Use EF Core no-tracking projections and `CampaignMapper` for response mapping. Use the shared `ToPagedResponseAsync` with the existing order: dated sessions first, newest date first, then `Id` ascending.
+Build the queries in `CampaignService`. Scope them to the specified campaign. Use EF Core no-tracking projections and `CampaignMapper` for response mapping. Use the shared `ToPagedResponseAsync`. Without a period, keep dated sessions first, newest date first, then `Id` ascending. For period filters, use the [web revision](0046-mobile-web-frontend.md#web-review-api-additions).
 
 Capture one instant from `TimeProvider` for status evaluation in each list or date response. Convert it with `InstanceCalendarHelper`. Pass that date to the session projection. Do not read the clock inside a projection or mapper.
 

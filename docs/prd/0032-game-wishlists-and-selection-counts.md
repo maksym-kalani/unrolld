@@ -31,7 +31,7 @@ As a user, I want a wishlist and per-game selection counts so that I can track m
 ## Non-goals
 
 - Client interface changes, new profile visibility settings, and wishlist results in user directories.
-- Bulk changes, wishlist pages, and custom wishlist order.
+- Bulk changes, pages in the profile response, and manual changes to the wishlist order.
 - Changes to favorite writes, catalog access, or the default catalog order.
 
 ## Business rules
@@ -40,7 +40,7 @@ As a user, I want a wishlist and per-game selection counts so that I can track m
 2. An owner can add an active catalog game once. The product rejects repeated additions, removals of absent entries, and changes for missing or soft-deleted games.
 3. A wishlist entry and a favorite for the same game are independent. Changing one selection does not change the other.
 4. The existing profile visibility rules also apply to the wishlist. Anonymous visitors cannot read it. An owner and other permitted readers see the same list.
-5. The wishlist shows all visible entries without pages or a fixed limit. An empty wishlist shows no entries.
+5. The profile response contains all visible wishlist entries without pages or a fixed limit. The separate [web tab](0035-mobile-web-frontend.md#acceptance-criteria) uses catalog pages and sorting. An empty wishlist shows no entries.
 6. Each entry shows the current catalog name, game reference, and logo reference if available. Show the newest additions first. Use ascending game ID for equal addition times.
 7. Soft deletion of a game hides its wishlist entry but keeps the selection. Restoration makes the entry visible again in its original order.
 8. A ban hides the profile but keeps its selections. Account deletion removes both favorites and wishlist entries.

@@ -8,12 +8,14 @@ namespace Unrolld.Business.Mappers;
 public static class CampaignMapper
 {
     public static CampaignResponse ToResponse(this Campaign campaign, long? masterUserId, IReadOnlyList<long> userIds,
-        IReadOnlyList<string>? weekdays = null) =>
+        IReadOnlyList<string>? weekdays = null, long? gameLogoId = null) =>
         new()
         {
             Id = campaign.Id,
             Name = campaign.Name,
             GameId = campaign.GameId,
+            GameLogoId = gameLogoId,
+            PictureId = campaign.PictureId,
             IsOneshot = campaign.IsOneshot,
             Status = campaign.Status.ToString(),
             CreatedAt = campaign.CreatedAt,

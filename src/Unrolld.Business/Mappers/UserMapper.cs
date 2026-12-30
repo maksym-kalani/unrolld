@@ -40,6 +40,7 @@ public static class UserMapper
         CreatedAt = entity.CreatedAt,
         Email = entity.IsDeleted ? null : entity.Email ?? string.Empty,
         Roles = entity.IsDeleted ? null : entity.UserRoles.Select(ur => ur.Role.Name!).ToList(),
+        ProfilePictureId = entity.IsDeleted || isBanned ? null : entity.ProfilePictureId,
         IsBanned = isBanned,
         IsDeleted = entity.IsDeleted,
         Links = entity.IsDeleted ? null : entity.ProfileLinks.OrderBy(link => link.Position)

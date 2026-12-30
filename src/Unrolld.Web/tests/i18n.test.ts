@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { d, locale, notificationText, setLanguage, t } from '../src/i18n/index.ts'
+import { d, eventKey, i18n, locale, setLanguage, t } from '../src/i18n/index.ts'
 import { languages, languageStorageKey, loadLanguage } from '../src/i18n/languages.ts'
-import type { Notification } from '../src/api/model.ts'
+import { instanceTime } from '../src/state.ts'
 
 function keys(value: Record<string, unknown>): string[] {
   return Object.entries(value).flatMap(([key, item]) => typeof item === 'object' && item
@@ -40,8 +40,16 @@ test('the language defaults to Ukrainian, survives a new load and changes text a
   }
 })
 
-test('known notification text is localized and unknown kinds keep the server text', () => {
-  const notice: Notification = { id: 1, title: 'Server title', description: 'Server text', kind: 'InvitationReceived', context: {}, createdAt: '', isSeen: false }
-  assert.equal(notificationText(notice, 'title'), 'Запрошення до кампанії')
-  assert.equal(notificationText({ ...notice, kind: 'FutureKind' }, 'description'), notice.description)
+test('feed and notification times keep the instance clock across local midnight', () => {
+  assert.equal(instanceTime('2026-12-30T16:01:00+02:00'), '16:01 30.12.2026')
+  assert.equal(instanceTime('2026-07-01T00:09:00+03:00'), '00:09 01.07.2026')
+  assert.equal(instanceTime('2026-01-02T22:00:00-05:00'), '22:00 02.01.2026')
+})
+
+test('sentences distinguish participation from completion and allow unknown events to fall back', () => {
+  const data = { actor: 'laufin', campaign: 'Туман' }
+  const sentence = (group: 'feedKinds' | 'notificationKinds', kind: string) => i18n.global.t(eventKey(group, kind)!, data)
+  assert.equal(sentence('feedKinds', 'CampaignJoined'), 'laufin приєднався до кампанії Туман.')
+  assert.notEqual(sentence('feedKinds', 'CampaignCompleted'), sentence('notificationKinds', 'CampaignCompleted'))
+  assert.equal(eventKey('notificationKinds', 'FutureKind'), undefined)
 })

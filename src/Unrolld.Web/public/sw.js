@@ -1,4 +1,4 @@
-const cacheName = 'unrolld-offline-v2'
+const cacheName = 'unrolld-offline-v3'
 const offlineUrl = new URL('/offline.html', self.location.origin).href
 const excluded = /^\/(api|swagger|openapi|assets|fonts|reference-art)(\/|$)/i
 

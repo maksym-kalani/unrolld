@@ -51,6 +51,11 @@ public sealed class UserFollowsTests : IntegrationTestBase
         var context = Assert.Single(notification.GetProperty("context").EnumerateObject());
         Assert.Equal("actorUserId", context.Name);
         Assert.Equal(follower.Id, context.Value.GetInt64());
+        var actor = notification.GetProperty("actor");
+        Assert.Equal(follower.Id, actor.GetProperty("id").GetInt64());
+        Assert.Equal(follower.UserName, actor.GetProperty("userName").GetString());
+        Assert.Equal(["id", "profilePictureId", "userName"], actor.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(notification.GetProperty("createdAt").GetDateTime(), notification.GetProperty("createdAtLocal").GetDateTimeOffset().UtcDateTime);
         Assert.Equal(follower.Id, (await ProfileAsync(targetClient, follower.Id)).Id);
         Assert.Empty((await staff.GetFromJsonAsync<PagedResponse<NotificationResponse>>("/api/notifications"))!.Items);
 

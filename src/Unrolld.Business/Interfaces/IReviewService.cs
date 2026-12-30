@@ -6,11 +6,11 @@ namespace Unrolld.Business.Interfaces;
 /// <summary>Reads and changes reviews.</summary>
 public interface IReviewService
 {
-    /// <summary>Returns a sorted page of visible reviews.</summary>
+    /// <summary>Returns reviews with their game and visible author details.</summary>
     /// <param name="request">The filters, page, and sort controls.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The requested review page.</returns>
-    Task<PagedResponse<ReviewResponse>> QueryAsync(ReviewQueryRequest request,
+    Task<PagedResponse<ReviewListItemResponse>> QueryAsync(ReviewQueryRequest request,
         CancellationToken ct = default);
 
     /// <summary>Creates a review for the authenticated author.</summary>

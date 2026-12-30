@@ -65,6 +65,8 @@ public sealed class FeedTests : IntegrationTestBase
         await using var db = Environment.CreateDbContext();
         var game = await AddGameAsync(db);
         var campaign = await AddCampaignAsync(db, game.Id, manager.Id, oneshot: true);
+        var logo = await AddPictureAsync(db, manager.Id);
+        game.LogoId = logo.Id;
         db.UserFollows.AddRange(new UserFollow { FollowerId = viewer.Id, FollowedId = joined.Id },
             new UserFollow { FollowerId = viewer.Id, FollowedId = departed.Id });
         db.CampaignParticipants.AddRange(Participant(campaign.Id, joined.Id, EventDay, EventTime, invited: true),
@@ -87,10 +89,18 @@ public sealed class FeedTests : IntegrationTestBase
         Assert.Equal(["ReviewPosted", "CampaignJoined", "CampaignCompleted"], first.Items.Select(item => item.Kind));
         Assert.All(first.Items, item => Assert.Equal(joined.Id, item.UserId));
         Assert.Equal(EventTime, first.Items[2].RecordedAt);
+        Assert.All(first.Items, item =>
+        {
+            var local = Assert.IsType<DateTimeOffset>(item.RecordedAtLocal);
+            Assert.Equal(item.RecordedAt, local.UtcDateTime);
+            Assert.Equal(TimeSpan.FromHours(-5), local.Offset);
+            Assert.Equal(EventDay, DateOnly.FromDateTime(local.DateTime));
+        });
         Assert.Equal(game.Id, first.Items[0].Context.GameId);
         Assert.Equal(game.Name, first.Items[0].Context.GameName);
         Assert.Equal(campaign.Id, first.Items[2].Context.CampaignId);
         Assert.Equal(campaign.Name, first.Items[2].Context.CampaignName);
+        Assert.All(first.Items, item => Assert.Equal(logo.Id, item.Context.GameLogoId));
         var plays = second.Items.Take(2).ToArray();
         Assert.Equal(new[] { joined.Id, departed.Id }.Order(), plays.Select(item => item.UserId));
         Assert.All(plays, item =>
@@ -98,10 +108,17 @@ public sealed class FeedTests : IntegrationTestBase
             Assert.Equal("GameFirstPlayed", item.Kind);
             Assert.Equal(EventDay, item.PlayedOn);
             Assert.Null(item.RecordedAt);
+            Assert.Null(item.RecordedAtLocal);
         });
         Assert.Equal(olderGame.Id, second.Items[2].Context.GameId);
         Assert.Equal("ReviewPosted", second.Items[2].Kind);
         Assert.Empty(outsiders.Items);
+
+        game.DeletedAt = EventTime;
+        await db.SaveChangesAsync();
+        var retained = (await ReadAsync(reader)).Items.Where(item => item.Context.CampaignId == campaign.Id).ToArray();
+        Assert.Equal(2, retained.Length);
+        Assert.All(retained, item => Assert.Null(item.Context.GameLogoId));
     }
 
     [Fact]
@@ -127,22 +144,14 @@ public sealed class FeedTests : IntegrationTestBase
             Assert.False(item.TryGetProperty("playedOn", out _));
         }
 
-        var picture = new StoredFile
-        {
-            Kind = StoredFileKind.Picture,
-            UploaderId = author.Id,
-            BlobKey = Guid.NewGuid(),
-            FileName = "avatar.png",
-            MediaType = "image/png",
-            Size = 1,
-            CreatedAt = EventTime,
-        };
-        db.StoredFiles.Add(picture);
-        await db.SaveChangesAsync();
+        var picture = await AddPictureAsync(db, author.Id);
         var user = await db.Users.SingleAsync(item => item.Id == author.Id);
         user.ProfilePictureId = picture.Id;
+        game.LogoId = picture.Id;
         await db.SaveChangesAsync();
-        Assert.Equal(picture.Id, Assert.Single((await ReadAsync(client)).Items).ProfilePictureId);
+        var review = Assert.Single((await ReadAsync(client)).Items);
+        Assert.Equal(picture.Id, review.ProfilePictureId);
+        Assert.Equal(picture.Id, review.Context.GameLogoId);
 
         user.ProfilePictureId = null;
         game.DeletedAt = EventTime;
@@ -203,6 +212,23 @@ public sealed class FeedTests : IntegrationTestBase
         db.Games.Add(game);
         await db.SaveChangesAsync();
         return game;
+    }
+
+    private static async Task<StoredFile> AddPictureAsync(AppDbContext db, long uploaderId)
+    {
+        var picture = new StoredFile
+        {
+            Kind = StoredFileKind.Picture,
+            UploaderId = uploaderId,
+            BlobKey = Guid.NewGuid(),
+            FileName = "avatar.png",
+            MediaType = "image/png",
+            Size = 1,
+            CreatedAt = EventTime,
+        };
+        db.StoredFiles.Add(picture);
+        await db.SaveChangesAsync();
+        return picture;
     }
 
     private static async Task<Campaign> AddCampaignAsync(AppDbContext db, long gameId, long creatorId, bool oneshot)

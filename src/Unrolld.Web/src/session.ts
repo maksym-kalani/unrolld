@@ -1,12 +1,13 @@
 import { t } from './i18n/index.ts'
 import { shallowRef } from 'vue'
-import { createClient, wireId } from './api/client.ts'
+import { ApiError, createClient, wireId } from './api/client.ts'
 import type { Credentials } from './api/client.ts'
 
 export type Viewer = { id: string; userName: string; roles: string[] }
 export const client = createClient()
 export const viewer = shallowRef<Viewer | null>(null)
 export const identity = shallowRef(0)
+export const sessionExpired = shallowRef(false)
 export const profilePictureVersion = shallowRef(0)
 export const notice = shallowRef('')
 export const signoutPending = shallowRef(false)
@@ -28,7 +29,9 @@ export function claims(accessToken: string): Viewer {
   return { id: String(wireId(body.sub)), userName: typeof body.username === 'string' ? body.username : '', roles: Array.isArray(roles) ? roles.filter(role => typeof role === 'string') : [roles].filter(role => typeof role === 'string') }
 }
 
-client.subscribe(credentials => {
+client.subscribe((credentials, expired) => {
+  sessionExpired.value = expired
+  if (expired) setBrowserSession(false)
   const next = credentials ? claims(credentials.accessToken) : null
   if (next?.id !== viewer.value?.id) identity.value++
   viewer.value = next
@@ -54,7 +57,9 @@ export async function restoreSession() {
     if (!hasBrowserSession()) return
     claims(credentials.accessToken)
     client.start(credentials)
-  } catch { }
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) client.start(null, true)
+  }
 }
 
 export async function authenticate(form: 'login' | 'register', values: Record<string, string>, signal: AbortSignal) {

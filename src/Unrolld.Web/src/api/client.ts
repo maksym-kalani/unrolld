@@ -9,16 +9,14 @@ export type Problem = { title?: string; detail?: string; traceId?: string; error
 export class ApiError extends Error {
   readonly status: number
   readonly unknownOutcome: boolean
-  readonly authChallenge: boolean
   readonly problem: Problem
 
-  constructor(status: number, problem: Problem = {}, unknownOutcome = false, authChallenge = false) {
+  constructor(status: number, problem: Problem = {}, unknownOutcome = false) {
     super(problem.detail || problem.title || (status ? t('requestFailed', { p1: status }) : t('couldNotConnectToUnrolld')))
     this.name = 'ApiError'
     this.status = status
     this.problem = problem
     this.unknownOutcome = unknownOutcome
-    this.authChallenge = authChallenge
   }
 }
 
@@ -54,14 +52,15 @@ export function createClient(send: (url: string, init: RequestInit) => Promise<R
   let renewal: Promise<void> | null = null
   let rotating: Promise<Credentials> | null = null
   let termination: Promise<void> | null = null
-  const listeners = new Set<(credentials: Credentials | null) => void>()
-  const publish = () => listeners.forEach(listener => listener(current))
-  const start = (credentials: Credentials | null) => {
+  type Listener = (credentials: Credentials | null, expired: boolean) => void
+  const listeners = new Set<Listener>()
+  const publish = (expired = false) => listeners.forEach(listener => listener(current, expired))
+  const start = (credentials: Credentials | null, expired = false) => {
     generation++
     renewal = null
     rotating = null
     current = credentials
-    publish()
+    publish(expired)
   }
   const check = (epoch: number) => { if (epoch !== generation) throw identityChanged() }
 
@@ -96,8 +95,7 @@ export function createClient(send: (url: string, init: RequestInit) => Promise<R
           if (value && typeof value === 'object') problem = value
         } catch { problem = {} }
       }
-      throw new ApiError(response.status, problem, method !== 'GET' && response.status >= 500,
-        response.status === 401 && /^Bearer(?:\s|$)/i.test(response.headers.get('WWW-Authenticate') ?? ''))
+      throw new ApiError(response.status, problem, method !== 'GET' && response.status >= 500)
     }
     if (response.status === 204) return undefined as T
     try {
@@ -120,7 +118,7 @@ export function createClient(send: (url: string, init: RequestInit) => Promise<R
       rotating = attempt
       const operation = attempt
         .then(next => { check(epoch); current = next; publish() })
-        .catch(error => { if (epoch === generation) start(null); throw error })
+        .catch(error => { if (epoch === generation) start(null, true); throw error })
         .finally(() => { if (renewal === operation) { renewal = null; rotating = null } })
       renewal = operation
     }
@@ -145,7 +143,7 @@ export function createClient(send: (url: string, init: RequestInit) => Promise<R
       return result
     } catch (error) {
       check(epoch)
-      if (!(error instanceof ApiError) || !error.authChallenge || options.signal?.aborted) throw error
+      if (!(error instanceof ApiError) || error.status !== 401 || options.signal?.aborted) throw error
       if ((options.method ?? 'GET') !== 'GET') throw error
       await refresh(epoch, used)
       check(epoch)
@@ -155,7 +153,7 @@ export function createClient(send: (url: string, init: RequestInit) => Promise<R
         return result
       } catch (retryError) {
         check(epoch)
-        if (retryError instanceof ApiError && retryError.authChallenge) start(null)
+        if (retryError instanceof ApiError && retryError.status === 401 && !options.signal?.aborted) start(null, true)
         throw retryError
       }
     }
@@ -177,7 +175,7 @@ export function createClient(send: (url: string, init: RequestInit) => Promise<R
     finally { if (termination === operation) termination = null }
   }
 
-  function subscribe(listener: (credentials: Credentials | null) => void) {
+  function subscribe(listener: Listener) {
     listeners.add(listener)
     return () => listeners.delete(listener)
   }

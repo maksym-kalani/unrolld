@@ -4,9 +4,11 @@ import { useRoute, useRouter } from 'vue-router'
 import type { Profile } from './api/model.ts'
 import CommandDialog from './components/CommandDialog.vue'
 import ProtectedImage from './components/ProtectedImage.vue'
-import { locale, languages, setLanguage, t } from './i18n/index.ts'
-import { client, identity, landing, notice, profilePictureVersion, staff, viewer } from './session.ts'
-import { label, useLoad } from './state.ts'
+import LanguagePicker from './components/LanguagePicker.vue'
+import { t } from './i18n/index.ts'
+import { rememberPage } from './router.ts'
+import { admin, client, identity, landing, notice, profilePictureVersion, sessionExpired, staff, viewer } from './session.ts'
+import { useLoad } from './state.ts'
 
 interface InstallPrompt extends Event { prompt: () => Promise<unknown>; userChoice: Promise<{ outcome: string }> }
 const route = useRoute()
@@ -65,7 +67,9 @@ onUnmounted(() => {
   window.removeEventListener('unrolld-notifications-updated', updateCount)
 })
 watch(identity, () => {
-  if (!viewer.value && !route.meta.public) void router.replace('/login')
+  if (viewer.value || route.meta.public) return
+  if (sessionExpired.value) rememberPage(route)
+  void router.replace('/login')
 })
 watch(() => route.path, async (path, previous) => {
   menu.value = false
@@ -80,22 +84,32 @@ watch(() => route.path, async (path, previous) => {
   <a class="skip-link" href="#main-content" @click.prevent="focusTarget?.focus()">{{ t('skipToContent') }}</a>
   <div class="app-shell" :class="{ 'auth-mode': authPage }">
     <header v-if="!authPage && viewer" class="global-rail">
-      <RouterLink class="wordmark" :to="landing()"><img src="/unrolld.svg" width="28" height="28" alt="">Unrolld</RouterLink>
+      <RouterLink class="wordmark" :to="landing()"><img src="/unrolld.svg" width="136" height="32" alt="Unrolld"></RouterLink>
       <button class="mobile-menu" type="button" :aria-expanded="menu" aria-controls="global-navigation" @click="menu = !menu">{{ t('navigation') }}</button>
       <nav id="global-navigation" :aria-label="t('mainNavigation')" :class="{ 'is-open': menu }">
         <RouterLink v-for="[path, text] in links" :key="path" :to="path" :aria-current="route.path === path || route.path.startsWith(path + '/') ? 'page' : undefined" :aria-label="path === '/notifications' && count ? `${text}, ${t('unreadNotifications', { p1: count })}` : undefined">
           {{ text }} <span v-if="path === '/notifications' && count" class="nav-count" aria-hidden="true">{{ count }}</span>
         </RouterLink>
       </nav>
-      <div class="rail-identity"><RouterLink class="identity" to="/account" :aria-current="route.path === '/account' ? 'page' : undefined"><ProtectedImage :file="avatar" :version="profilePictureVersion" variant="avatar" :fallback="viewer.userName.slice(0, 1)"/><strong>{{ viewer.userName }}</strong></RouterLink><small>{{ viewer.roles.map(label).join(', ') }}</small></div>
+      <div class="rail-identity">
+        <LanguagePicker />
+        <RouterLink class="identity" to="/account" :aria-current="route.path === '/account' ? 'page' : undefined">
+          <ProtectedImage :file="avatar" :version="profilePictureVersion" variant="avatar" :fallback="viewer.userName.slice(0, 1)"/>
+          <strong>{{ viewer.userName }}<svg v-if="staff()" class="role-mark" role="img" :aria-label="admin() ? t('administrator') : t('moderator')" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+            <title>{{ admin() ? t('administrator') : t('moderator') }}</title>
+            <path v-if="admin()" d="M4 17 2 6l6 5 4-8 4 8 6-5-2 11H4Zm0 4h16"/>
+            <path v-else d="M12 2 3 6v6q1 6 9 10 8-4 9-10V6L12 2Zm-4 9 3 3 5-6"/>
+          </svg></strong>
+        </RouterLink>
+      </div>
     </header>
     <div class="page-column">
       <p v-if="notice" class="message" role="status">{{ notice }} <button type="button" @click="notice = ''">{{ t('close') }}</button></p>
       <p v-if="!online" class="message" role="status">{{ t('youAreOfflineTryAgainWhen') }}</p>
       <main id="main-content" ref="focusTarget" tabindex="-1">
-        <RouterView v-slot="{ Component }"><component :is="Component" :key="identity" /></RouterView>
+        <RouterView v-if="authPage || viewer || route.meta.notFound" v-slot="{ Component }"><component :is="Component" :key="identity" v-bind="route.path === '/notifications' ? { unreadCount: count } : {}" /></RouterView>
       </main>
-      <footer class="product-footer"><span>Unrolld</span><div class="language-picker"><label for="app-language">{{ t('language') }}</label><select id="app-language" :value="locale" @change="setLanguage(($event.target as HTMLSelectElement).value)"><option v-for="language in languages" :key="language.code" :value="language.code" :lang="language.code">{{ language.name }}</option></select></div><button v-if="available" type="button" @click="install">{{ t('installUnrolld') }}</button></footer>
+      <footer v-if="authPage || available" class="product-footer"><LanguagePicker v-if="authPage" /><button v-if="available" type="button" @click="install">{{ t('installUnrolld') }}</button></footer>
     </div>
   </div>
   <CommandDialog v-if="viewer" />

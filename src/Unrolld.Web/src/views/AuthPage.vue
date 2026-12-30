@@ -4,7 +4,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../api/client.ts'
 import { allowedReturn } from '../router.ts'
-import { authenticate, client, notice, signoutPending, takeReturn } from '../session.ts'
+import { authenticate, client, notice, sessionExpired, signoutPending, takeReturn } from '../session.ts'
 import { errorText } from '../state.ts'
 
 const route = useRoute()
@@ -19,7 +19,6 @@ const errorHeading = ref<HTMLElement>()
 let operation: AbortController | undefined
 const kind = computed(() => route.path === '/register' ? 'register' : route.path === '/password/forgot' ? 'forgot' : route.path === '/password/reset' ? 'reset' : 'login')
 const title = computed(() => ({ login: t('signIn'), register: t('createAnAccount'), forgot: t('getACode'), reset: t('changePassword') })[kind.value])
-const caption = computed(() => ({ login: t('campaignsGamesAndPeopleAroundThe'), register: t('keepARecordOfTheGames'), forgot: t('recoverYourAccount'), reset: t('newPassword') })[kind.value])
 const fields = computed(() => {
   const userName = { key: 'userName', text: t('username'), type: 'text', autocomplete: 'username', max: 256 } as const
   const email = { key: 'email', text: t('emailAddress'), type: 'email', autocomplete: 'email', max: 256 } as const
@@ -85,14 +84,12 @@ async function submit() {
 
 <template>
   <section class="auth-page">
-    <header class="auth-intro">
-      <RouterLink class="wordmark auth-wordmark" to="/login"><img src="/unrolld.svg" width="32" height="32" alt="">Unrolld</RouterLink>
-      <h1>{{ caption }}</h1>
-    </header>
+    <RouterLink class="wordmark auth-wordmark" to="/login"><img src="/unrolld.svg" width="288" height="68" alt="Unrolld"></RouterLink>
     <div class="auth-card">
-      <h2>{{ title }}</h2>
+      <h1>{{ title }}</h1>
+      <p v-if="kind === 'login' && sessionExpired" class="session-prompt" role="status">{{ t('signInAgain') }}</p>
       <div v-if="acknowledged" class="auth-ack">
-        <p role="status">{{ t('ifTheAccountIsEligibleWe') }}</p>
+        <p role="status">{{ t('recoveryCodeSent') }}</p>
         <RouterLink class="button primary" to="/password/reset">{{ t('enterCode') }}</RouterLink>
       </div>
       <form v-else :aria-busy="pending" @submit.prevent="submit">

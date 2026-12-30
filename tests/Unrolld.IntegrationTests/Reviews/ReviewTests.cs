@@ -278,6 +278,18 @@ public sealed class ReviewTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task Query_OnActiveAuthorBan_KeepsReviewWithoutDirectoryDetails()
+    {
+        var review = await SeedReviewAsync();
+        using var reader = await Environment.CreateAuthenticatedClientAsync("Moderator");
+        await using var db = Environment.CreateDbContext();
+        db.UserBans.Add(new UserBan { UserId = review.AuthorId, BannedAt = DateTime.UnixEpoch, Reason = "Test" });
+        await db.SaveChangesAsync();
+
+        await AssertVisibleAsync(reader, review, authorVisible: false);
+    }
+
+    [Fact]
     public async Task Query_OnAuthorDeletion_KeepsOriginalAuthorIdWithoutProfileFields()
     {
         // Arrange
@@ -291,13 +303,13 @@ public sealed class ReviewTests : IntegrationTestBase
 
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        await AssertVisibleAsync(reader, review);
+        await AssertVisibleAsync(reader, review, authorVisible: false);
         var general = await reader.GetFromJsonAsync<PagedResponse<JsonElement>>($"/api/reviews?authorId={review.AuthorId}");
         Assert.NotNull(general);
         Assert.Equal(1, general.TotalCount);
         var generalItem = Assert.Single(general.Items);
         Assert.Equal(review.AuthorId, generalItem.GetProperty("authorId").GetInt64());
-        Assert.Equal(["authorId", "createdAt", "id", "rating", "text"],
+        Assert.Equal(["authorId", "createdAt", "gameId", "gameLogoId", "gameName", "id", "rating", "text"],
             generalItem.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
         await using var db = Environment.CreateDbContext();
         Assert.NotNull((await db.Users.AsNoTracking().SingleAsync(u => u.Id == review.AuthorId)).DeletedAt);
@@ -511,15 +523,26 @@ public sealed class ReviewTests : IntegrationTestBase
         Assert.Equal(visible, retainedWithParent.Game.DeletedAt is null);
     }
 
-    private static async Task AssertVisibleAsync(HttpClient client, Review review)
+    private static async Task AssertVisibleAsync(HttpClient client, Review review, bool authorVisible = true)
     {
         var page = await client.GetFromJsonAsync<PagedResponse<JsonElement>>(
             $"/api/reviews?gameId={review.GameId}&authorId={review.AuthorId}");
         Assert.NotNull(page);
         Assert.Equal(1, page.TotalCount);
         var item = Assert.Single(page.Items);
-        string[] fields = ["authorId", "createdAt", "id", "rating", "text"];
-        Assert.Equal(fields, item.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(review.GameId, item.GetProperty("gameId").GetInt64());
+        Assert.Equal(review.Game.Name, item.GetProperty("gameName").GetString());
+        Assert.Equal(authorVisible, item.TryGetProperty("author", out var author));
+        if (authorVisible)
+        {
+            Assert.Equal(["id", "profilePictureId", "userName"],
+                author.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+            Assert.Equal(review.AuthorId, author.GetProperty("id").GetInt64());
+            Assert.False(string.IsNullOrWhiteSpace(author.GetProperty("userName").GetString()));
+        }
+        string[] fields = ["authorId", "createdAt", "gameId", "gameLogoId", "gameName", "id", "rating", "text"];
+        Assert.Equal(authorVisible ? ["author", .. fields] : fields,
+            item.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal(review.AuthorId, item.GetProperty("authorId").GetInt64());
         Assert.Equal(review.Id, item.GetProperty("id").GetInt64());
         Assert.Equal(review.CreatedAt, item.GetProperty("createdAt").GetDateTime());

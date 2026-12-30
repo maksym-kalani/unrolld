@@ -5,7 +5,7 @@
 - Approved design: The user approved draft Git blob `6d41f8c032477be547517fe62952de406952d15b` and authorized implementation.
 - Task: [Unrolld #90 (Vikunja 319)](https://todo.laufin.xyz/tasks/319).
 - PRD: [Game wishlists and selection counts](../prd/0032-game-wishlists-and-selection-counts.md).
-- PRD source revision: Git blob `5b7abaa0c945a92abd5e62041bddef0cc90b4401`, which records approval of draft blob `ac47da7071029aa3b649b43f11fd0140fe1184c5`.
+- PRD source revision: Git blob `636889b9cf9a1395edfe54d45a0a82759a033153`.
 - Codebase inspected at: `2c2902741163408e95ddc0538d3abb52473766c3`.
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md), [account deletion](0007-user-deletion.md#deletion-inventory-and-invariants), [shared list queries](0009-shared-list-queries.md), [catalog rating summary](0017-game-system-rating-summary.md), and [profile favorite games](0022-profile-favorite-games.md).
 
@@ -78,6 +78,13 @@ The `wishlist` array contains objects with `gameId`, `name`, and `logoId`. Retur
 Use the existing Problem Details pipeline. Invalid add input returns `400`. Missing or invalid authentication returns `401`. Missing permission returns `403`. Missing or soft-deleted games and removal of an absent wishlist entry return `404`. Map the unique violation for `PK_UserWishlistGames` to a safe `409`.
 
 The two counts are nonnegative JSON integers, including zero. Use nullable 64-bit response fields with per-field null omission. Omit both fields for deleted recovery entries and catalog write responses. An active entry in `State=All` still includes both counts.
+
+For [WEB-42](../prd/0035-mobile-web-frontend.md#acceptance-criteria), extend `GameQueryRequest` with optional positive `favoriteUserId` and `wishlistUserId`.
+Allow only one of these filters and only for active games. Reject invalid combinations with `400`.
+Use `VisibleDirectoryUsers` in the query. Missing, deleted and banned profiles yield the same empty result. Staff have no exception.
+Filter by the selected user's saved entries before counting, sorting and paging. Keep name, tag and existing sort options.
+Accept `AddedAt` only with a selection filter. Sort by the selected row's `AddedAt`, then ascending game ID.
+Use the existing custom-order page helper. Do not return selection timestamps or change the profile arrays.
 
 Use case-insensitive sort key lookup and the existing `Asc` and `Desc` directions. Without `SortBy`, keep the complete default `Name Asc` order. Keep the existing authorization check for `State=All` and `State=Deleted` before sort validation. Reject either count sort for those states with `400` when the caller has recovery access.
 

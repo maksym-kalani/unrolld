@@ -42,7 +42,7 @@ As a user, I want favorite games on my profile so that others can see what I enj
 6. Favorites use the existing profile access rules. An owner and other permitted readers see the same list. Staff have no exception.
 7. Each visible favorite shows the current catalog name, the game system reference, and the current logo reference if available. File access does not change.
 8. The list shows the most recently added favorites first. Favorites with the same addition time have a stable order while the data stays unchanged.
-9. The profile shows all visible favorites in one list. The list has no pages and does not omit items because of its size.
+9. The profile response contains all visible favorites without pages or a size limit. The separate [web tab](0035-mobile-web-frontend.md#acceptance-criteria) uses catalog pages and sorting.
 10. The profile shows an empty list when there are no visible favorites.
 11. Soft deletion of a game system hides the favorite and keeps the selection. Restoration makes it visible again in its original addition order.
 12. A ban hides the profile but keeps its favorites. When the profile is visible again, it shows the favorites that still meet the catalog visibility rules.

@@ -37,7 +37,7 @@ There is no tag catalog, public tag ID, or rename operation. Keep existing catal
 
 Add a non-null string array `tags` to `GameResponse`, including `[]` for a system with no tags.
 Map values in `GameMapper`. Detail and recovery responses inherit the field. The API does not promise a tag order.
-The regular create request does not set tags. The regular update request does not change them. Both write responses include the field.
+The [web revision](0046-mobile-web-frontend.md#web-review-api-additions) permits optional initial tags on creation. The regular update request does not change them. Both write responses include the field.
 
 ### Validation
 

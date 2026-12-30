@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import type { RouteLocationNormalized } from 'vue-router'
 import { keepReturn, landing, staff, viewer } from './session.ts'
 
 const auth = () => import('./views/AuthPage.vue')
@@ -21,7 +22,7 @@ export const router = createRouter({
     { path: '/games/:id(\\d+)', component: game },
     { path: '/games/:id(\\d+)/reviews/:review(\\d+)', component: game },
     { path: '/users', component: () => import('./views/UsersPage.vue') },
-    { path: '/users/:id(\\d+)/:section(statistics|reviews)?', component: profile },
+    { path: '/users/:id(\\d+)/:section(statistics|reviews|favorites|wishlist)?', component: profile },
     { path: '/account', component: profile },
     ...['/feed','/notifications'].map(path => ({ path, component: social })),
     { path: '/invitations', redirect: '/notifications' },
@@ -35,13 +36,20 @@ export const router = createRouter({
   scrollBehavior(to, from, saved) { return saved ?? (to.path !== from.path ? { top: 0 } : false) },
 })
 
-const safeQuery = new Set(['name','status','mine','page','tags','state','sortBy','sortDirection','search','id','role','isBanned','isDeleted','activeOnly','bannedByUserId','userId','filter','invitationPage','relation','authorId','sessionPage','sessionStatus','gameId'])
+const safeQuery = new Set(['name','status','page','tags','state','sortBy','sortDirection','search','id','role','isBanned','isDeleted','activeOnly','bannedByUserId','userId','filter','invitationPage','relation','authorId','sessionPage','sessionStatus','pastPage','gameId'])
 function safeFrom(value: unknown) {
   if (typeof value !== 'string' || value.length > 2048 || !value.startsWith('/') || value.startsWith('//') || /[\\#\u0000-\u001f]/.test(value)) return undefined
   const origin = router.resolve(value)
-  if (!/^\/(campaigns|catalog|users|staff\/catalog|staff\/users(?:\/[1-9]\d{0,18})?)$/.test(origin.path)) return undefined
+  if (!/^\/(campaigns|catalog|users(?:\/[1-9]\d{0,18}\/(?:favorites|wishlist))?|staff\/catalog|staff\/users(?:\/[1-9]\d{0,18})?)$/.test(origin.path)) return undefined
   return router.resolve({ path: origin.path, query: Object.fromEntries(Object.entries(origin.query).filter(([key]) => safeQuery.has(key))) }).fullPath
 }
+export function rememberPage(to: RouteLocationNormalized) {
+  if (to.meta.notFound || to.meta.public) return
+  const query = Object.fromEntries(Object.entries(to.query).filter(([key]) => safeQuery.has(key)))
+  const from = safeFrom(to.query.from)
+  keepReturn(router.resolve({ path: to.path, query: { ...query, from } }).fullPath)
+}
+
 router.beforeEach(to => {
   if (to.meta.public) {
     if (Object.keys(to.query).length || to.hash) return { path: to.path, replace: true }
@@ -49,11 +57,7 @@ router.beforeEach(to => {
     return
   }
   if (!viewer.value) {
-    if (!to.meta.notFound) {
-      const query = Object.fromEntries(Object.entries(to.query).filter(([key]) => safeQuery.has(key)))
-      const from = safeFrom(to.query.from)
-      keepReturn(router.resolve({ path: to.path, query: { ...query, from } }).fullPath)
-    }
+    rememberPage(to)
     return { path: '/login', replace: true }
   }
   if (to.meta.staff && !staff()) return { path: landing(), replace: true }

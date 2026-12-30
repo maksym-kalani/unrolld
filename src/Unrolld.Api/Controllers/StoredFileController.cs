@@ -78,6 +78,27 @@ public class StoredFileController(IStoredFileService files) : ControllerBase
     public Task<IActionResult> RemoveArtwork([FromServices] IGameService games, [FromRoute] long id,
         CancellationToken ct) => RemoveCatalogPictureAsync(games, id, StoredFileCatalogPictureSlot.Artwork, ct);
 
+    [HttpPost("campaigns/{id:long}/picture")]
+    [ResponseCache(NoStore = true)]
+    [RequestSizeLimit(StoredFileLimits.CatalogPictureRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = StoredFileLimits.CatalogPictureRequestBytes, ValueCountLimit = 1)]
+    public async Task<ActionResult<StoredFilePictureResponse>> SetCampaignPicture([FromServices] ICampaignService campaigns,
+        [FromRoute] long id, IFormFile file, CancellationToken ct)
+    {
+        await using var stream = OpenUpload(file);
+        var (picture, created) = await campaigns.SetCampaignPictureAsync(id, file.FileName, file.ContentType, stream, ct);
+        return WriteResult(picture.Id, picture, created);
+    }
+
+    [HttpDelete("campaigns/{id:long}/picture")]
+    [ResponseCache(NoStore = true)]
+    public async Task<IActionResult> RemoveCampaignPicture([FromServices] ICampaignService campaigns,
+        [FromRoute] long id, CancellationToken ct)
+    {
+        await campaigns.RemoveCampaignPictureAsync(id, ct);
+        return NoContent();
+    }
+
     [HttpPost("campaigns/{id:long}/characters/{characterId:long}/picture")]
     [ResponseCache(NoStore = true)]
     [RequestSizeLimit(StoredFileLimits.CatalogPictureRequestBytes)]

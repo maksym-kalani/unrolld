@@ -30,8 +30,8 @@ As a user, I want to filter reviews by author so that I can read that author's r
 ## Non-goals
 
 - Changes to review permissions, editable fields, or stored reviews.
-- Compatibility routes for the old API, a separate review detail operation, or other filters, sort fields, or item fields.
-- A new client interface or author lookup.
+- Compatibility routes for the old API, a separate review detail operation, or other filters or sort fields.
+- A separate author lookup.
 
 ## Business rules
 
@@ -41,7 +41,7 @@ As a user, I want to filter reviews by author so that I can read that author's r
 4. If a reader uses both filters, each result must match both IDs. Page items and totals use the same filters. If no review matches an author filter, the list is empty.
 5. The list does not show or count reviews of soft-deleted game systems. Restoration makes preserved reviews visible again when they match the filters.
 6. Account deletion does not hide retained reviews on visible game systems. Retained reviews still show and match the original author ID without showing a username.
-7. The general list uses the existing review fields and page rules. The default is page 1 with up to 20 reviews, newest first.
+7. The general list uses the review fields from [PRD 0008](0008-game-system-ratings-and-reviews.md#business-rules) and the existing page rules. The default is page 1 with up to 20 reviews, newest first.
 8. Readers can select a page size from 1 through 100. They can sort by original posting date or rating in either direction.
 9. Readers use the game system filter to read reviews for one system. No visible matches produce an empty list.
 10. To create a review, the author specifies the game system and supplies a rating and text. To edit or remove a review, the caller specifies the review ID only.

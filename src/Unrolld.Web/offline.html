@@ -1,12 +1,27 @@
 <!doctype html>
 <html lang="uk">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Немає мережі — Unrolld</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#BBB592;color:#332D27;font:1rem/1.6 system-ui,sans-serif;padding:clamp(1rem,6vw,4rem)}main{max-width:36rem;margin:8vh auto;padding:clamp(1.2rem,6vw,3rem);background:#F4F0E4;border:1px solid #625C3D}h1{font:2rem/1.12 Georgia,serif}button{min-height:44px;padding:.5rem 1rem;background:#5F4B3B;color:#F4F0E4;border:0;font:inherit;cursor:pointer}button:focus-visible{outline:3px solid #3B5037;outline-offset:3px}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#BBB592">
+  <title>Немає мережі — Unrolld</title>
+  <style>
+    * {box-sizing:border-box}
+    body {margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:1.25rem;background:#BBB592;color:#332D27;font:1rem/1.55 system-ui,sans-serif}
+    main {background:#F4F0E4;width:min(100%,32rem);border-radius:1.2rem;padding:clamp(1.5rem,6vw,3.5rem);box-shadow:0 12px 40px #332D2714}
+    .brand svg {display:block;width:9.5rem;height:auto;max-width:100%}
+    h1 {font:normal clamp(2rem,6vw,3rem)/1.1 Georgia,serif;margin:2rem 0 1rem}
+    p {margin:0 0 1.75rem;color:#494230}
+    button {display:inline-flex;gap:.6rem;align-items:center;min-height:44px;padding:.65rem 1rem;border:0;border-radius:.55rem;color:#FFFCF3;background:#5F4B3B;cursor:pointer;font:inherit;font-weight:600}
+    button:focus-visible {outline:3px solid #3B5037;outline-offset:3px}
+  </style>
 </head>
-<body><main><p>Unrolld</p><h1 id="offline-title">Немає мережі</h1><p id="offline-body">Перевірте з’єднання, щоб відкрити Unrolld.</p><button id="offline-retry" type="button" onclick="location.reload()">Спробувати ще раз</button></main></body>
+<body>
+  <main>
+    <div class="brand" role="img" aria-label="Unrolld">{{Logo}}</div>
+    <h1 id="offline-title">Немає мережі</h1>
+    <p id="offline-body">Перевірте з’єднання, щоб відкрити Unrolld.</p>
+    <button type="button" onclick="location.reload()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg><span id="offline-retry">Спробувати ще раз</span></button>
+  </main>
+</body>
 </html>

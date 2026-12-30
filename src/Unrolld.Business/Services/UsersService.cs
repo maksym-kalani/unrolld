@@ -117,6 +117,7 @@ public class UsersService(
                 Email = u.Email,
                 CreatedAt = u.CreatedAt,
                 DeletedAt = u.DeletedAt,
+                ProfilePictureId = u.ProfilePictureId,
                 UserRoles = u.UserRoles,
                 ProfileLinks = u.ProfileLinks
             }, ct);

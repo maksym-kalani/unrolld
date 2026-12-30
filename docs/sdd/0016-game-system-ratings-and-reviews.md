@@ -4,8 +4,8 @@
 - Status: Approved
 - Approved design: Draft Git blob `68801b2336c16f398c4af6272536aaf0f050140b`, approved by the user.
 - PRD: [Game system ratings and reviews](../prd/0008-game-system-ratings-and-reviews.md)
-- PRD source revision: Approved PRD Git blob `f16589760575cb5bcef3f2a6639e1d8ac190d4f0`.
-- Codebase inspected at: `a5ae1785907a15242db491b56bcaf7efb0b5de0e`.
+- PRD source revision: Git blob `308eddd0bf1bfb9c5c231fcf66b9831d8e6d8bf9`.
+- Codebase inspected at: `493947952260bc355dc915367a345fbafe9b11ff` for the web revision.
 - Related PRDs/SDDs: [Project standards](0001-project-standards.md#components-and-data), [account deletion](../prd/0006-user-deletion.md#business-rules), [shared list queries](0009-shared-list-queries.md#sorting-and-page-validation), [API errors](0010-api-infrastructure.md#errors-and-validation), [soft delete](0015-shared-soft-delete.md#writes).
 
 - Numeric key revision: [SDD 0038](0038-numeric-entity-identifiers.md) applies to entity identifiers.
@@ -16,7 +16,7 @@
 
 Each review belongs to one game system and one author. It contains a rating and text.
 The API supports a list, creation, full replacement of editable fields, and permanent removal.
-It adds no detail GET, global feed, rating summary, author lookup, or review recovery action.
+It adds no detail GET, global feed, rating summary, separate author request, or review recovery action.
 
 [GameService](../../src/Unrolld.Business/Services/GameService.cs) already supports soft deletion and restoration.
 [AppDbContext](../../src/Unrolld.Data/AppDbContext.cs) has no review entity at the inspected revision.
@@ -27,7 +27,7 @@ The earlier `feat/game-system-reviews` branch at `9ea9316` is not the baseline. 
 | Decision | Rationale and trade-offs | User-confirmed answer or explicitly adopted source |
 |---|---|---|
 | Nest reviews under the game system. | Both IDs identify the target of an edit or removal. A review cannot move between systems. | The user chose nested routes and separate POST and PUT actions. |
-| Return only `authorId` for attribution. | The review needs no account lookup. The same ID can link reviews after account deletion. | PRD 0008, rules 9–10; PRD 0006, rules 12–14. |
+| Keep `authorId` for attribution. Add visible author details to lists only. | The ID stays the same after account deletion. The directory rules protect hidden profiles. | PRD 0008, rules 9–10; PRD 0006, rules 12–14. |
 | Use a unique index without a preliminary duplicate lookup. | PostgreSQL decides concurrent inserts. A duplicate never updates an existing review. | The user chose an index and a specific 409 response. |
 | Use PostgreSQL `xmin` for review updates and removals. | This detects overlapping writes after the service loads a row. It cannot detect an old client copy by itself. | The user chose server-side concurrency checks without a client version. |
 | Check the parent with a tracked EF Core write. | This avoids handwritten SQL but serializes review writes for the same game system. | The user chose the EF-only check over a PostgreSQL shared lock. |
@@ -122,7 +122,7 @@ Use DataAnnotations for the range, required text, maximum length, and `NoNullByt
 Reject null, empty, and whitespace-only text. Measure the limit in UTF-16 code units, as in the catalog requests.
 Repeat request validation in the service through `RequestValidationHelper`. Never take identity, ownership, or time from the body.
 
-Each list item and each successful POST or PUT response has this shape:
+Each successful POST or PUT response has this shape. List items include these fields and the additional fields in SDD 0024:
 
 ```json
 {
@@ -135,7 +135,7 @@ Each list item and each successful POST or PUT response has this shape:
 ```
 
 Map `authorId` directly from the review, even after [account deletion](0007-user-deletion.md#attribution-across-retained-histories).
-Return no author label, username, email address, edit date, or concurrency token.
+Write responses exclude profile data. For lists, follow [SDD 0024](0024-game-system-review-filters.md). Never expose email addresses, edit dates or concurrency tokens.
 
 ### List query
 
@@ -195,7 +195,7 @@ Check committed state with a fresh context after successful and denied writes.
 | US-0008-AC-06 | Routes and permissions. | Test author, unrelated User, Moderator, and Admin removal. Check 404 for a mismatched parent. Race an edit against removal and verify rollback of the stale write. |
 | US-0008-AC-07 | Review storage. | Remove as Moderator and Admin. Repost as the original author and check a new ID and one stored row. |
 | US-0008-AC-08 | List query. | Mix two systems. Verify newest-first defaults, page sizes 1 and 100, invalid controls, overflow, totals, and empty later pages. |
-| US-0008-AC-09 | Request and response. | Compare the exact JSON fields for a current author. Verify the original ID and no username, email, or edit time. |
+| US-0008-AC-09 | Request and response. | Compare the exact JSON fields for a current author. Verify the original ID, visible author and game. Exclude email and edit time. |
 | US-0008-AC-10 | Request and response. | Delete the account. Check the same stored author reference, JSON `authorId`, rating, text, and posting time. Verify no username appears. |
 | US-0008-AC-11 | Visibility and writes. | Hide the parent. Check all actions return 404 for valid requests, including staff requests. Race each write against deletion after lookup and check 409 without changes. |
 | US-0008-AC-12 | Visibility and writes. | Restore the parent. Compare review IDs, author IDs, ratings, text, and original posting times with the prior list. |
