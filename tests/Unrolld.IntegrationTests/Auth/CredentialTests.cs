@@ -382,6 +382,7 @@ public sealed class CredentialTests : IntegrationTestBase
     [Theory]
     [InlineData("success")]
     [InlineData("wrong")]
+    [InlineData("precheck-fault")]
     [InlineData("save-fault")]
     [InlineData("commit-fault")]
     public async Task ChangePassword_OnProofOrPersistenceOutcome_CommitsAllOrRollsBack(string category)
@@ -392,12 +393,39 @@ public sealed class CredentialTests : IntegrationTestBase
         var otherAuth = await Environment.LoginAsync(actor);
         var unrelated = await Environment.CreateActorAsync("User");
         var unrelatedAuth = await Environment.LoginAsync(unrelated);
+        using (var proofClient = Environment.CreateClient())
+        using (var failed = await proofClient.PostAsJsonAsync("/api/auth/login", new LoginRequest
+        {
+            UserName = actor.UserName,
+            Password = AccountAccessTests.Password("minimum")
+        }))
+            await HttpAssert.ProblemAsync(failed, HttpStatusCode.Unauthorized);
         using var client = Environment.CreateBearerClient(auth);
         await using var baseline = Environment.CreateDbContext();
         var before = await baseline.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
         var credentials = await baseline.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync();
-        _save.BeforeSave = db => category == "save-fault" && db.ChangeTracker.Entries<RefreshToken>().Any(x => x.State == EntityState.Modified)
-            ? throw new InvalidOperationException("injected-password-credential-failure") : Task.CompletedTask;
+        Assert.Equal(1, before.AccessFailedCount);
+        bool revocationReached = false;
+        bool precheckFaultReached = false;
+        _save.BeforeSave = db =>
+        {
+            if (category == "precheck-fault" && db.ChangeTracker.Entries<User>()
+                .Any(entry => entry.Entity.AccessFailedCount == 0))
+            {
+                precheckFaultReached = true;
+                throw new DbUpdateConcurrencyException("injected-password-precheck-failure");
+            }
+            if (category == "save-fault" && db.ChangeTracker.Entries<RefreshToken>().Any(x => x.State == EntityState.Modified))
+            {
+                var changed = db.ChangeTracker.Entries<User>().Single().Entity;
+                Assert.False(before.PasswordHash == changed.PasswordHash);
+                Assert.False(before.SecurityStamp == changed.SecurityStamp);
+                Assert.Equal(0, changed.AccessFailedCount);
+                revocationReached = true;
+                throw new InvalidOperationException("injected-password-credential-failure");
+            }
+            return Task.CompletedTask;
+        };
         _commit.Fail = category == "commit-fault";
         string newPassword = AccountAccessTests.Password("maximum");
 
@@ -411,14 +439,17 @@ public sealed class CredentialTests : IntegrationTestBase
         _commit.Fail = false;
 
         // Assert
+        Assert.Equal(category == "save-fault", revocationReached);
+        Assert.Equal(category == "precheck-fault", precheckFaultReached);
         if (category != "success")
         {
-            await HttpAssert.ProblemAsync(response, category == "wrong" ? HttpStatusCode.Unauthorized : HttpStatusCode.InternalServerError);
+            await HttpAssert.ProblemAsync(response, category is "wrong" or "precheck-fault" ? HttpStatusCode.Unauthorized : HttpStatusCode.InternalServerError);
             await using var db = Environment.CreateDbContext();
             var stored = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
             Assert.True(before.PasswordHash == stored.PasswordHash);
             Assert.True(before.SecurityStamp == stored.SecurityStamp);
-            Assert.Equal(category == "wrong" ? 1 : before.AccessFailedCount, stored.AccessFailedCount);
+            Assert.Equal(category == "wrong" ? before.AccessFailedCount + 1 : before.AccessFailedCount, stored.AccessFailedCount);
+            Assert.Equal(before.LockoutEnd, stored.LockoutEnd);
             var after = await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync();
             Assert.Equal(credentials.Select(x => x.Id).Order(), after.Select(x => x.Id).Order());
             Assert.All(after, token => Assert.Null(token.RevokedAt));
@@ -433,6 +464,7 @@ public sealed class CredentialTests : IntegrationTestBase
             var stored = await db.Users.AsNoTracking().SingleAsync(x => x.Id == actor.Id);
             Assert.False(before.PasswordHash == stored.PasswordHash);
             Assert.False(before.SecurityStamp == stored.SecurityStamp);
+            Assert.Equal(0, stored.AccessFailedCount);
             Assert.All(await db.RefreshTokens.AsNoTracking().Where(x => x.UserId == actor.Id).ToListAsync(), token => Assert.NotNull(token.RevokedAt));
         }
         using var staleRead = await client.GetAsync("/api/games");
@@ -450,6 +482,41 @@ public sealed class CredentialTests : IntegrationTestBase
         using var unrelatedClient = Environment.CreateBearerClient(unrelatedAuth);
         using var unrelatedRead = await unrelatedClient.GetAsync("/api/games");
         Assert.Equal(HttpStatusCode.OK, unrelatedRead.StatusCode);
+    }
+
+    [Fact]
+    public async Task ChangePassword_OnFiveWrongCurrentPasswords_CommitsConfiguredLockoutBeforeErrors()
+    {
+        var actor = await Environment.CreateActorAsync("User");
+        var auth = await Environment.LoginAsync(actor);
+        using var client = Environment.CreateBearerClient(auth);
+        await using var baseline = Environment.CreateDbContext();
+        var before = await baseline.Users.AsNoTracking().SingleAsync(user => user.Id == actor.Id);
+        var started = DateTimeOffset.UtcNow;
+
+        for (int attempt = 1; attempt <= 5; attempt++)
+        {
+            using var response = await client.PostAsJsonAsync("/api/auth/change-password", new ChangePasswordRequest
+            {
+                CurrentPassword = AccountAccessTests.Password("minimum"),
+                NewPassword = "ReplacementPassword1!"
+            });
+
+            await HttpAssert.ProblemAsync(response, HttpStatusCode.Unauthorized);
+            await using var db = Environment.CreateDbContext();
+            var user = await db.Users.AsNoTracking().SingleAsync(user => user.Id == actor.Id);
+            Assert.Equal(attempt == 5 ? 0 : attempt, user.AccessFailedCount);
+            Assert.True(before.PasswordHash == user.PasswordHash);
+            Assert.True(before.SecurityStamp == user.SecurityStamp);
+            Assert.Null((await db.RefreshTokens.AsNoTracking().SingleAsync(token => token.UserId == actor.Id)).RevokedAt);
+            if (attempt == 5)
+            {
+                Assert.NotNull(user.LockoutEnd);
+                Assert.InRange(user.LockoutEnd.Value, started.AddMinutes(15), DateTimeOffset.UtcNow.AddMinutes(15));
+            }
+            else
+                Assert.Null(user.LockoutEnd);
+        }
     }
 
     [Theory]

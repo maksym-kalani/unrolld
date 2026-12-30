@@ -108,7 +108,7 @@ Any existing account, including deleted or disabled accounts without a current A
 The explicit user registration simplification decision of 2026-12-29 selects one attempt without automatic retries.
 Map a pre-commit EF concurrency failure to the existing safe 409. The client can submit a new request.
 Keep commit outside that catch. Account, membership, and credentials must commit together.
-The account-access design uses ordinary transactions for logout, replay termination, and rotation.
+The account-access design uses ordinary transactions for logout, replay termination, rotation, password change, and reset.
 It does not implement the broader ordering or retry policy for operations that overlap.
 See [account access](0002-account-access.md#account-concurrency-and-atomic-writes).
 [User deletion](0007-user-deletion.md#deletion-inventory-and-invariants) keeps the original account ID and internal references in retained resources and histories.
@@ -253,9 +253,9 @@ Keep integration tests in `Unrolld.IntegrationTests`. Do not add infrastructure 
 
 - Auth methods lack cancellation parameters and structured operation logs.
 - `AuthResponse` uses inline construction. Some auth request limits do not match storage limits.
-- Password reset does not wrap all writes in one transaction.
+- Password change and reset use separate single-attempt transactions. Stronger cross-request ordering remains deferred.
 - Signing-key byte length does not establish entropy or protected storage.
-- Request body masking omits `currentPassword` and `newPassword`. Production console masking does not inspect request body strings.
+- Valid JSON body masking includes `currentPassword`, `newPassword`, and reset tokens. Parser-rejected JSON requests log only a constant body marker. Non-JSON requests and responses retain the regex fallback. Production console masking does not inspect request body strings.
 - The validator rejects a JWT with an old security stamp. It does not stop a request that is already running.
 - See [account access](0002-account-access.md#jwt-validation), [role assignment](0003-role-administration.md#existing-and-new-credentials), and [user deletion](0007-user-deletion.md#refresh-tokens-and-access-limits) for the source findings and remaining test gaps.
 - Confirmed decisions now define target corrections. Existing differences remain implementation work, not accepted standards exceptions.

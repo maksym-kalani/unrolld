@@ -270,8 +270,11 @@ public class AuthService(
     {
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeEmail(request.Email), nameof(request.Email));
+        await ValidateNewPasswordAsync(new User(), request.NewPassword);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
         var user = await userManager.FindByEmailAsync(request.Email);
-        if (user is null || user.IsDeleted)
+        if (user is null || user.IsDeleted || await dbContext.UserBans.Active(DateTime.UtcNow)
+            .AnyAsync(ban => ban.UserId == user.Id))
             throw new BusinessValidationException(StringConstants.PasswordResetFailed);
 
         var result = await userManager.ResetPasswordAsync(user, request.Token, request.NewPassword);
@@ -286,7 +289,13 @@ public class AuthService(
             throw new BusinessValidationException(StringConstants.PasswordResetFailed);
         }
 
+        if (!(await userManager.ResetAccessFailedCountAsync(user)).Succeeded)
+            throw new InvalidOperationException("Could not reset the failed-password count.");
+        if (!(await userManager.SetLockoutEndDateAsync(user, null)).Succeeded)
+            throw new InvalidOperationException("Could not clear the failed-password lockout.");
+
         await RefreshTokenHelper.RevokeAllActiveAsync(dbContext, user.Id);
+        await transaction.CommitAsync();
     }
 
     /// <inheritdoc />
@@ -295,27 +304,19 @@ public class AuthService(
         RequestValidationHelper.Validate(request);
         var user = await GetCurrentUserAsync();
 
-        var passwordErrors = new List<string>();
-        foreach (var validator in userManager.PasswordValidators)
-        {
-            var validation = await validator.ValidateAsync(userManager, user, request.NewPassword);
-            if (!validation.Succeeded)
-                passwordErrors.AddRange(validation.Errors.Select(e => e.Description));
-        }
-
-        if (passwordErrors.Count > 0)
-            throw new PasswordValidationException(passwordErrors);
+        await ValidateNewPasswordAsync(user, request.NewPassword);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
 
         var signInResult = await signInManager.CheckPasswordSignInAsync(
             user, request.CurrentPassword, lockoutOnFailure: true);
 
-        if (signInResult.IsLockedOut)
-            throw new AuthenticationException(StringConstants.AccountLockedOut);
-
         if (!signInResult.Succeeded)
-            throw new AuthenticationException(StringConstants.IncorrectCurrentPassword);
-
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        {
+            await transaction.CommitAsync();
+            throw new AuthenticationException(signInResult.IsLockedOut
+                ? StringConstants.AccountLockedOut
+                : StringConstants.IncorrectCurrentPassword);
+        }
 
         var result = await userManager.ChangePasswordAsync(
             user, request.CurrentPassword, request.NewPassword);
@@ -326,6 +327,20 @@ public class AuthService(
         await RefreshTokenHelper.RevokeAllActiveAsync(dbContext, user.Id);
 
         await transaction.CommitAsync();
+    }
+
+    private async Task ValidateNewPasswordAsync(User user, string password)
+    {
+        var passwordErrors = new List<string>();
+        foreach (var validator in userManager.PasswordValidators)
+        {
+            var validation = await validator.ValidateAsync(userManager, user, password);
+            if (!validation.Succeeded)
+                passwordErrors.AddRange(validation.Errors.Select(e => e.Description));
+        }
+
+        if (passwordErrors.Count > 0)
+            throw new PasswordValidationException(passwordErrors);
     }
 
     private async Task<User> GetCurrentUserAsync() =>

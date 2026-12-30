@@ -279,8 +279,8 @@ Source: [SDD 0010](0010-api-infrastructure.md#requirements-coverage-and-verifica
 
 ## Open questions and risks
 
-- Cross-request account-write coordination and atomic reset remain product gaps. The logout and replay tests cover sequential cutoff.
-- Role audit and independent moderation restrictions still need coverage. See [SDD 0007](0007-user-deletion.md#requirements-coverage-and-verification) for account deletion coverage.
+- Cross-request account-write coordination remains a product gap. Password-change and reset tests check single-attempt rollback and failed-password state. The logout and replay tests cover sequential cutoff.
+- See [SDD 0003](0003-role-administration.md), [SDD 0007](0007-user-deletion.md#requirements-coverage-and-verification), and [SDD 0008](0008-user-moderation.md) for role audit, account deletion, and independent moderation coverage.
 - Barriers, database failure injection, real expiry, migrations, and host restart have tests. They do not establish the missing product guarantees.
 - Exact `BannedUntil == now` validation at the private ban-write clock instant is unverified. Query-time equality and neighboring expiry cases have tests.
 - Abrupt process termination, live HTTPS, trusted proxy configuration, and delivery through Brevo remain separate from the automated checks.

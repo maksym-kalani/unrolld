@@ -513,6 +513,45 @@ public sealed class AuthServiceTests
         Assert.Equal("Missing digit", Assert.Single(error.Errors));
     }
 
+    [Fact]
+    public async Task ResetPasswordAsync_OnPolicyRejection_ValidatesBeforeLookupOrTokenChecks()
+    {
+        var first = Substitute.For<IPasswordValidator<User>>();
+        var second = Substitute.For<IPasswordValidator<User>>();
+        first.ValidateAsync(userManager, Arg.Any<User>(), Password).Returns(Failure("PasswordFirst", "first"));
+        second.ValidateAsync(userManager, Arg.Any<User>(), Password).Returns(Failure("PasswordSecond", "second"));
+        userManager.PasswordValidators.Add(first);
+        userManager.PasswordValidators.Add(second);
+
+        var error = await Assert.ThrowsAsync<PasswordValidationException>(() => sut.ResetPasswordAsync(
+            new ResetPasswordRequest { Email = Email, Token = "proof", NewPassword = Password }));
+
+        Assert.Equal(["first", "second"], error.Errors);
+        await userManager.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
+        await userManager.DidNotReceive().ResetPasswordAsync(Arg.Any<User>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResetPasswordAsync_OnRequiredLockoutWriteRejection_DoesNotRevokeOrCommit(bool counterFails)
+    {
+        var user = new User { Id = UserId };
+        userManager.FindByEmailAsync(Email).Returns(user);
+        userManager.ResetPasswordAsync(user, "proof", Password).Returns(IdentityResult.Success);
+        userManager.ResetAccessFailedCountAsync(user).Returns(counterFails ? Failure("ConcurrencyFailure", "private-details") : IdentityResult.Success);
+        userManager.SetLockoutEndDateAsync(user, null).Returns(Failure("ConcurrencyFailure", "private-details"));
+        var transaction = MockDbContext.Transaction(context);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.ResetPasswordAsync(
+            new ResetPasswordRequest { Email = Email, Token = "proof", NewPassword = Password }));
+
+        Assert.DoesNotContain("private-details", error.Message);
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+        await context.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await userManager.Received(counterFails ? 0 : 1).SetLockoutEndDateAsync(user, null);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("canary\0")]
@@ -580,12 +619,14 @@ public sealed class AuthServiceTests
         userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
         signInManager.CheckPasswordSignInAsync(user, Password, true).Returns(lockedOut ? SignInResult.LockedOut : SignInResult.Failed);
         var request = new ChangePasswordRequest { CurrentPassword = Password, NewPassword = "NewPass1!" };
+        var transaction = MockDbContext.Transaction(context);
 
         // Act
         var error = await Assert.ThrowsAsync<AuthenticationException>(() => sut.ChangePasswordAsync(request));
 
         // Assert
         Assert.Equal(lockedOut ? StringConstants.AccountLockedOut : StringConstants.IncorrectCurrentPassword, error.Message);
+        await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
         await userManager.DidNotReceive().ChangePasswordAsync(user, Password, request.NewPassword);
     }
 
@@ -743,6 +784,8 @@ public sealed class AuthServiceTests
         signInManager.CheckPasswordSignInAsync(user, Password, true).Returns(SignInResult.Success);
         userManager.ChangePasswordAsync(user, Password, Password).Returns(IdentityResult.Success);
         userManager.ResetPasswordAsync(user, "proof", Password).Returns(IdentityResult.Success);
+        userManager.ResetAccessFailedCountAsync(user).Returns(IdentityResult.Success);
+        userManager.SetLockoutEndDateAsync(user, null).Returns(IdentityResult.Success);
         var selected = Enumerable.Range(0, count).Select(_ => new RefreshToken { UserId = UserId, ExpiresAt = DateTime.UtcNow.AddDays(1) }).ToArray();
         var tokens = new MockQuery<RefreshToken>(selected);
         context.Set<RefreshToken>().Returns(tokens.Rows);
@@ -761,7 +804,7 @@ public sealed class AuthServiceTests
             Assert.Equal(RevokeReason.SecurityRevocation, token.RevokeReason);
         });
         await context.Received(count == 0 ? 0 : 1).SaveChangesAsync(Arg.Any<CancellationToken>());
-        await transaction.Received(change ? 1 : 0).CommitAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
     }
 
     [Theory]

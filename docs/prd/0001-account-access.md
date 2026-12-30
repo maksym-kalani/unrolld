@@ -29,6 +29,9 @@ Registration, login, sliding access renewal, account-wide logout, password chang
 Restriction effects follow the linked deletion and moderation stories.
 [Task #32](https://todo.laufin.xyz/tasks/193) covers v0.1 recovery delivery and eligibility checks before delivery.
 It does not change reset completion or password changes.
+The user-approved [task #38](https://todo.laufin.xyz/tasks/264) covers those operations and valid JSON credential masking.
+It uses single-attempt atomic writes without automatic retries or stronger cross-request ordering.
+The later task #32 background email design and disabled-email log fallback remain unchanged.
 
 ## Non-goals
 
@@ -73,6 +76,8 @@ It does not change reset completion or password changes.
 - Password changes require the current password.
 - Successful password changes and resets end all account sessions, including the current session. The user must sign in again.
 - Password changes, reset effects, and credential termination succeed together or leave no partial successful change.
+- A failed password-change write preserves the earlier failed-password count. A wrong current password still counts as a failed attempt.
+- Reset password-policy errors do not depend on account eligibility or recovery-token validity.
 - When recovery email is enabled, send a code to the eligible account's email address. Provide an HTML message and a plain-text alternative. Do not include a link or page address.
 - Save the email for later delivery. The request does not wait for the send, and success does not guarantee mailbox receipt.
 - If the account already has a pending recovery email with an unexpired code, keep it unchanged. A later request can replace an expired email with a fresh one.
@@ -128,11 +133,11 @@ It does not change reset completion or password changes.
 | Use account-wide logout, sliding lifetimes, and no count limit. | Register DEC-03–DEC-05a, DEC-13–DEC-15; AUTH-07–AUTH-09; TECH-01–TECH-03. |
 | Apply consistent passwords and explicit registration conflicts. | Register DEC-06 and AUTH-05. |
 | Send a code without a link, use background delivery, and keep a disabled-email log fallback. | [Task #32](https://todo.laufin.xyz/tasks/193) replaces the earlier link and synchronous-delivery requirements. The user confirmed that an unset setting selects the fallback. |
-| Limit v0.1 eligibility changes to the recovery request. | The user selected ban and deletion checks before delivery. [Task #38](https://todo.laufin.xyz/tasks/264) retains reset completion and other account corrections. |
+| Limit v0.1 eligibility changes to the recovery request. | The user selected ban and deletion checks before delivery. [Task #38](https://todo.laufin.xyz/tasks/264) separately covers reset completion and password changes with single-attempt atomic writes and structural JSON masking. |
 | Preserve atomic writes, concurrency safety, and secret protection. | Register TECH-04, TECH-09–TECH-11, TECH-15. |
 | Enforce moderation and deletion access boundaries. | Register MOD-02 and MOD-03; linked moderation and deletion PRDs. |
 
 ## Open questions
 
 - No product question remains for the v0.1 recovery delivery scope. The account access SDD will specify its technical design.
-- The full account access PRD remains Draft. Approval applies only to v0.1 recovery delivery.
+- The full account access PRD remains Draft. Approval covers v0.1 recovery delivery and the narrow task #38 changes stated above.

@@ -146,7 +146,13 @@ The formatter keeps application and framework categories. It masks fields in the
 
 The formatter does not scan raw URLs, request or response bodies, header text, or exception text for secrets.
 The request middleware still logs raw paths and queries at `Information`. At `Debug`, it can also log selected headers and bodies.
-The middleware still buffers responses. The formatter does not change HTTP request processing.
+The middleware masks complete sensitive values in valid JSON bodies before logging them.
+It matches decoded property names without regard to case, including `CurrentPassword`, `NewPassword`, and `Token`.
+It processes nested objects and arrays with bounded parsing.
+For requests declared as JSON, parser rejection logs only `[JSON body omitted]` for the body.
+`HasJsonContentType` identifies JSON requests. Non-JSON requests and responses retain the existing fallback.
+`SkipBodyLogging` still suppresses reset bodies. Full diagnostic exception messages and stacks remain unchanged.
+The middleware still buffers responses unless body logging is excluded. The formatter does not change HTTP request processing.
 The [disabled-email fallback](0002-account-access.md#configuration-and-logs) exempts only its named event's `Token` field from masking.
 The formatter still masks its `Email` field and structured scopes. Recovery email mode does not use the fallback.
 

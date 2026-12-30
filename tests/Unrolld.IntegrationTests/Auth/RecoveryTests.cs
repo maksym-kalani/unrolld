@@ -1,17 +1,216 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Unrolld.Business.Interfaces;
 using Unrolld.Business.Models.Auth;
+using Unrolld.Data.Entities;
 using Xunit;
 
 namespace Unrolld.IntegrationTests.Auth;
 
 public sealed class RecoveryTests : IntegrationTestBase
 {
+    private readonly SaveProbe _save = new();
+    private readonly CommitProbe _commit = new();
+
+    /// <inheritdoc />
+    protected override void ConfigureEnvironment()
+    {
+        Environment.Interceptors.Add(_save);
+        Environment.Interceptors.Add(_commit);
+    }
+
+    [Theory]
+    [InlineData("success")]
+    [InlineData("revocation")]
+    [InlineData("counter")]
+    [InlineData("lockout")]
+    [InlineData("commit")]
+    public async Task ResetPassword_OnLockedAccountAndRequiredWriteOutcome_CommitsAllOrRollsBack(string outcome)
+    {
+        var sender = new CapturingResetTokenSender();
+        Environment.ConfigureServices = services => services.Replace(ServiceDescriptor.Singleton<IPasswordResetTokenSender>(sender));
+        await Environment.RestartAsync();
+        var actor = await Environment.CreateActorAsync("User");
+        var auth = await Environment.LoginAsync(actor);
+        await Environment.WithIdentityAsync(async manager =>
+        {
+            var user = await manager.FindByIdAsync(actor.Id.ToString(CultureInfo.InvariantCulture));
+            Assert.NotNull(user);
+            Assert.True((await manager.AccessFailedAsync(user)).Succeeded);
+            Assert.True((await manager.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.AddMinutes(15))).Succeeded);
+        });
+        var before = await ReadUserAsync(actor.Id);
+        Assert.Equal(1, before.AccessFailedCount);
+        Assert.True(before.LockoutEnd > DateTimeOffset.UtcNow);
+        using var client = Environment.CreateClient();
+        using var forgot = await client.PostAsJsonAsync("/api/auth/forgot-password", new ForgotPasswordRequest { Email = actor.Email });
+        Assert.Equal(HttpStatusCode.OK, forgot.StatusCode);
+        Assert.True(!string.IsNullOrEmpty(sender.Token), "Recovery must provide a real provider token to the test-only sender.");
+        bool faultReached = false;
+        _save.BeforeSave = db =>
+        {
+            bool revocation = db.ChangeTracker.Entries<RefreshToken>().Any(entry => entry.State == EntityState.Modified);
+            var user = db.ChangeTracker.Entries<User>().SingleOrDefault()?.Entity;
+            bool counter = user is not null && user.AccessFailedCount == 0 && user.LockoutEnd is not null;
+            bool lockout = user is not null && user.AccessFailedCount == 0 && user.LockoutEnd is null;
+            if ((outcome == "revocation" && revocation) || (outcome == "counter" && counter) || (outcome == "lockout" && lockout))
+            {
+                Assert.NotNull(user);
+                Assert.False(before.PasswordHash == user.PasswordHash);
+                Assert.False(before.SecurityStamp == user.SecurityStamp);
+                faultReached = true;
+                if (outcome != "revocation")
+                    throw new DbUpdateConcurrencyException("injected-reset-state-failure");
+                throw new DbUpdateException("injected-reset-revocation-failure");
+            }
+            return Task.CompletedTask;
+        };
+        _commit.Fail = outcome == "commit";
+        var request = new ResetPasswordRequest { Email = actor.Email, Token = sender.Token, NewPassword = "ReplacementPassword1!" };
+
+        using var response = await client.PostAsJsonAsync("/api/auth/reset-password", request);
+        _save.BeforeSave = null;
+        _commit.Fail = false;
+
+        Assert.Equal(outcome is "revocation" or "counter" or "lockout", faultReached);
+        var after = await ReadUserAsync(actor.Id);
+        await using var db = Environment.CreateDbContext();
+        var stored = await db.RefreshTokens.AsNoTracking().SingleAsync(token => token.UserId == actor.Id);
+        if (outcome == "success")
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+            Assert.False(before.PasswordHash == after.PasswordHash);
+            Assert.False(before.SecurityStamp == after.SecurityStamp);
+            Assert.Equal(0, after.AccessFailedCount);
+            Assert.Null(after.LockoutEnd);
+            Assert.NotNull(stored.RevokedAt);
+            Assert.Equal(RevokeReason.SecurityRevocation, stored.RevokeReason);
+            using var reused = await client.PostAsJsonAsync("/api/auth/reset-password", request);
+            await HttpAssert.ProblemAsync(reused, HttpStatusCode.BadRequest);
+            using var login = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { UserName = actor.UserName, Password = request.NewPassword });
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+            return;
+        }
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.InternalServerError);
+        Assert.True(before.PasswordHash == after.PasswordHash);
+        Assert.True(before.SecurityStamp == after.SecurityStamp);
+        Assert.Equal(before.AccessFailedCount, after.AccessFailedCount);
+        Assert.Equal(before.LockoutEnd, after.LockoutEnd);
+        Assert.Null(stored.RevokedAt);
+        Assert.Null(stored.RevokeReason);
+        Assert.True(stored.Token == AccountAccessTests.Hash(auth.RefreshToken));
+        using var retry = await client.PostAsJsonAsync("/api/auth/reset-password", request);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResetPassword_OnIndependentRestrictionWithValidProof_DeniesWithoutChangingAccount(bool deleted)
+    {
+        var actor = await Environment.CreateActorAsync("User");
+        await Environment.LoginAsync(actor);
+        var proof = await ResetTokenAsync(Environment, actor);
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            var user = await arrange.Users.SingleAsync(user => user.Id == actor.Id);
+            user.AccessFailedCount = 1;
+            if (deleted)
+                user.DeletedAt = DateTime.UtcNow;
+            else
+                arrange.UserBans.Add(new UserBan { UserId = actor.Id, BannedAt = DateTime.UtcNow, Reason = "synthetic-restriction" });
+            await arrange.SaveChangesAsync();
+        }
+        var before = await ReadUserAsync(actor.Id);
+        Assert.Null(before.LockoutEnd);
+        using var client = Environment.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordRequest
+        {
+            Email = actor.Email,
+            Token = proof,
+            NewPassword = "ReplacementPassword1!"
+        });
+
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
+        using var denied = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        using var missing = await client.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordRequest
+        {
+            Email = "missing@example.test",
+            Token = proof,
+            NewPassword = "ReplacementPassword1!"
+        });
+        await HttpAssert.ProblemAsync(missing, HttpStatusCode.BadRequest);
+        using var missingProblem = JsonDocument.Parse(await missing.Content.ReadAsStringAsync());
+        Assert.True(denied.RootElement.GetProperty("detail").GetString() == missingProblem.RootElement.GetProperty("detail").GetString());
+        var after = await ReadUserAsync(actor.Id);
+        Assert.True(before.PasswordHash == after.PasswordHash);
+        Assert.True(before.SecurityStamp == after.SecurityStamp);
+        Assert.Equal(before.AccessFailedCount, after.AccessFailedCount);
+        Assert.Equal(before.LockoutEnd, after.LockoutEnd);
+        Assert.Equal(before.DeletedAt, after.DeletedAt);
+        await using var db = Environment.CreateDbContext();
+        Assert.Equal(deleted ? 0 : 1, await db.UserBans.CountAsync(ban => ban.UserId == actor.Id && ban.UnbannedAt == null));
+        Assert.Null((await db.RefreshTokens.AsNoTracking().SingleAsync(token => token.UserId == actor.Id)).RevokedAt);
+    }
+
+    [Theory]
+    [InlineData("eligible")]
+    [InlineData("invalid-token")]
+    [InlineData("missing")]
+    [InlineData("banned")]
+    [InlineData("deleted")]
+    public async Task ResetPassword_OnWeakPassword_ReturnsPolicyErrorsRegardlessOfAccountOrProof(string category)
+    {
+        var actor = await Environment.CreateActorAsync("User");
+        var proof = await ResetTokenAsync(Environment, actor);
+        await using (var arrange = Environment.CreateDbContext())
+        {
+            if (category == "banned")
+                arrange.UserBans.Add(new UserBan { UserId = actor.Id, BannedAt = DateTime.UtcNow, Reason = "synthetic-restriction" });
+            if (category == "deleted")
+                (await arrange.Users.SingleAsync(user => user.Id == actor.Id)).DeletedAt = DateTime.UtcNow;
+            await arrange.SaveChangesAsync();
+        }
+        var before = await ReadUserAsync(actor.Id);
+        using var client = Environment.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/auth/reset-password", new ResetPasswordRequest
+        {
+            Email = category == "missing" ? "missing@example.test" : actor.Email,
+            Token = category == "invalid-token" ? "synthetic-invalid-token" : proof,
+            NewPassword = "lowercaseonly"
+        });
+
+        await HttpAssert.ProblemAsync(response, HttpStatusCode.BadRequest);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var errors = problem.RootElement.GetProperty("errors").GetProperty("request");
+        Assert.Equal(3, errors.GetArrayLength());
+        var after = await ReadUserAsync(actor.Id);
+        Assert.True(before.PasswordHash == after.PasswordHash);
+        Assert.True(before.SecurityStamp == after.SecurityStamp);
+    }
+
+    private sealed class CapturingResetTokenSender : IPasswordResetTokenSender
+    {
+        public string? Token { get; private set; }
+
+        /// <inheritdoc />
+        public Task SendPasswordResetTokenAsync(User recipient, string token, DateTime expiresAt, CancellationToken ct = default)
+        {
+            Token = token;
+            return Task.CompletedTask;
+        }
+    }
+
     [Fact]
     public async Task ForgotPassword_OnEligibleOrMissingAccount_ReturnsSameEmptySuccess()
     {
