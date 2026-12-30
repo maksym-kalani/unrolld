@@ -29,7 +29,7 @@ public static class StringConstants
     // Authorization / JWT
     public const string AuthenticationRequired = "Authentication required.";
     public const string InsufficientPermissions = "Insufficient permissions.";
-    public const string JwtKeyTooShort = "JWT key must be at least 32 bytes in production.";
+    public const string JwtKeyTooShort = "JWT key must contain at least 32 UTF-8 bytes for HS256.";
     public const string DevJwtKeyInProduction = "Development JWT key must not be used in production.";
     public const string SecurityStampClaim = "stamp";
 

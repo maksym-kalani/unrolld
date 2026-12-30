@@ -1,8 +1,10 @@
+using System.Text;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Unrolld.Business.Configuration;
+using Unrolld.Business.Constants;
 using Unrolld.Business.Helpers;
 using Unrolld.Business.Interfaces;
 using Unrolld.Business.Services;
@@ -15,7 +17,19 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services, IConfiguration configuration, string? timeZoneId)
     {
         services.AddSingleton(InstanceCalendarHelper.ResolveInstanceTimeZone(timeZoneId));
-        services.Configure<JwtSettings>(configuration.GetSection(JwtSettings.SectionName));
+        services.AddOptions<JwtSettings>()
+            .Configure(options => options.Bind(configuration.GetSection(JwtSettings.SectionName)))
+            .Validate(settings => Encoding.UTF8.GetByteCount(settings.Key) >= 32,
+                $"Jwt:Key: {StringConstants.JwtKeyTooShort}")
+            .Validate(settings => settings.AccessTokenExpirationMinutes > 0,
+                "Jwt:AccessTokenExpirationMinutes: The lifetime must be positive.")
+            .Validate(settings => settings.RefreshTokenExpirationDays > 0,
+                "Jwt:RefreshTokenExpirationDays: The lifetime must be positive.")
+            .Validate(settings => settings.HasUsableAccessTokenExpiry(),
+                "Jwt:AccessTokenExpirationMinutes: The lifetime exceeds the supported date range.")
+            .Validate(settings => settings.HasUsableRefreshTokenExpiry(),
+                "Jwt:RefreshTokenExpirationDays: The lifetime exceeds the supported date range.")
+            .ValidateOnStart();
         services.Configure<StoredFileSettings>(configuration.GetSection(StoredFileSettings.SectionName));
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IFileSystem, FileSystemHelper>();

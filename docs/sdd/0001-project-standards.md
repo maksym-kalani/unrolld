@@ -184,7 +184,8 @@ These requirements do not introduce a session table, `sid`, external session cac
 ### Security
 
 - JWT access tokens use HMAC-SHA256, explicit algorithm validation, disabled inbound mapping, and zero clock skew.
-- Production startup checks the key's character count and rejects the development-key marker.
+- Startup requires at least 32 UTF-8 bytes of signing material in all environments. Non-Development environments also reject the development-key marker.
+- Startup validates positive JWT lifetimes and usable expiry dates before the API accepts requests.
 - Token validation compares the account's current security stamp with its token claim.
 - Refresh secrets use 64 random bytes. Storage holds a SHA-256 hash, not the raw secret.
 - Rotation, expiry, and account-wide termination follow [account access](0002-account-access.md).
@@ -253,7 +254,7 @@ Keep integration tests in `Unrolld.IntegrationTests`. Do not add infrastructure 
 - Auth methods lack cancellation parameters and structured operation logs.
 - `AuthResponse` uses inline construction. Some auth request limits do not match storage limits.
 - Password reset does not wrap all writes in one transaction.
-- The production key guard counts characters, not UTF-8 bytes.
+- Signing-key byte length does not establish entropy or protected storage.
 - Request body masking omits `currentPassword` and `newPassword`. Production console masking does not inspect request body strings.
 - The validator rejects a JWT with an old security stamp. It does not stop a request that is already running.
 - See [account access](0002-account-access.md#jwt-validation), [role assignment](0003-role-administration.md#existing-and-new-credentials), and [user deletion](0007-user-deletion.md#refresh-tokens-and-access-limits) for the source findings and remaining test gaps.

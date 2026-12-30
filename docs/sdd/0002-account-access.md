@@ -83,8 +83,8 @@ Identity validation alone does not protect concurrent registration.
 
 | Setting or input | Target |
 |---|---|
-| Access lifetime | 15 minutes. Validate a positive lifetime at startup. |
-| Refresh lifetime | Seven days from each issuance. Validate a positive lifetime at startup. |
+| Access lifetime | Default: 15 minutes. Validate a positive integer and a usable expiry date at startup. |
+| Refresh lifetime | Default: seven days from each issuance. Validate a positive integer and a usable expiry date at startup. |
 | Session-count setting | Remove `MaxActiveSessionsPerUser` and its eviction logic. Do not replace it with another count cap. |
 | Passwords | 8–128 characters, without truncation. Newly set passwords require uppercase, lowercase, digit, and special character. |
 | Failed-password lockout | Five failed attempts and a 15-minute duration. Count login and current-password failures through Identity. |
@@ -348,7 +348,7 @@ The table records the account-access implementation. The infrastructure and vali
 | [Bearer events](../../src/Unrolld.Api/Auth/ProblemDetailsJwtBearerEvents.cs). | Checks the stored stamp and independently rejects deleted or banned accounts. |
 | [ConsolePasswordResetTokenSender](../../src/Unrolld.Business/Services/ConsolePasswordResetTokenSender.cs); [business registration](../../src/Unrolld.Business/Extensions/ServiceCollectionExtensions.cs). | The notifier writes structured email and token fields. The Production formatter masks them. The notifier does not deliver email. |
 | [Request logging](../../src/Unrolld.Api/Middleware/RequestLoggingMiddleware.cs), lines 14–94. | Logs raw queries and Debug bodies. Masking omits current/new password names. |
-| [Authentication setup](../../src/Unrolld.Api/Extensions/AuthenticationExtensions.cs), lines 19–48. | Uses explicit JWT validation and zero skew. The production key guard counts characters, not bytes or entropy. |
+| [Authentication setup](../../src/Unrolld.Api/Extensions/AuthenticationExtensions.cs); [JWT options](../../src/Unrolld.Business/Configuration/JwtSettings.cs). | Uses shared DI options, startup lifetime validation, and a 32-byte UTF-8 key minimum in all environments. Rejects the development-key marker outside Development. Keeps explicit JWT validation and zero skew. |
 | [Rate limiting](../../src/Unrolld.Api/Extensions/RateLimitingExtensions.cs); [Program](../../src/Unrolld.Api/Program.cs). | Registers ten-per-minute/IP limiting without a queue and startup migrations. Proxy correctness and deployment keys remain unverified. |
 
 ### Existing test definitions and limits

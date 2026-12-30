@@ -43,7 +43,13 @@ The [account access SDD](0002-account-access.md#v01-recovery-delivery) owns v0.1
 
 ### Configuration and key protection
 
-Credential lifetimes require positive startup validation, as specified in [account access](0002-account-access.md).
+Credential lifetimes require positive integers and usable expiry dates at startup, as specified in [account access](0002-account-access.md).
+Register `JwtSettings` through DI options with `ValidateOnStart`. Token issuance and bearer setup use the same `IOptions<JwtSettings>`.
+Semantic validation checks final values after all `Configure` and `PostConfigure` callbacks.
+Absent overrides retain the configured defaults. Date arithmetic defines the usable range; no policy cap applies.
+Binding and validation errors identify the setting and failure category. They contain no raw inputs or original binding exceptions.
+Startup requires at least 32 UTF-8 bytes of signing material for HS256 in all environments.
+Only the development-key marker guard depends on the environment: reject the marker outside Development.
 The removed session-count option must not remain as a validated setting.
 JWT signing material must come from protected configuration, not documentation or logs.
 DataProtection keys must survive API restarts. Access to signing and DataProtection keys must be restricted.
@@ -153,7 +159,7 @@ Deletion privacy still applies to retained audit attribution. This design sets n
 ### Current implementation evidence
 
 - Bearer events load the account and compare its security stamp. They do not independently check ban or deletion state.
-- The production JWT guard checks 32 characters and a development-key marker. It does not establish key entropy or protected storage.
+- JWT options fail startup for invalid lifetimes or fewer than 32 UTF-8 signing-key bytes. The development-key marker is rejected outside Development. These checks do not establish key entropy or protected storage.
 - The configured limiter already permits ten requests per minute per IP, without a queue.
 - Limiter rejection, bearer events, controller errors, and middleware use the shared Problem Details contract.
 - The shared factory separates category titles from safe details and supplies the request-path instance.
