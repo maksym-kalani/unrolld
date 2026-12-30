@@ -306,6 +306,18 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
+    public async Task AssignRoleAsync_OnDeletedAccount_RejectsBeforeWritingRole()
+    {
+        var user = new User { Id = UserId, DeletedAt = DateTime.UnixEpoch };
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
+        var request = new AssignRoleRequest { UserId = UserId, Role = AppRoles.User };
+
+        await Assert.ThrowsAsync<ConflictException>(() => sut.AssignRoleAsync(request));
+
+        await userManager.DidNotReceive().AddToRoleAsync(user, AppRoles.User);
+    }
+
+    [Fact]
     public async Task AssignRoleAsync_OnExistingMembership_ReturnsFalseWithoutWriting()
     {
         // Arrange
@@ -439,6 +451,19 @@ public sealed class AuthServiceTests
 
         // Assert
         Assert.Equal(StringConstants.PasswordResetFailed, error.Message);
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_OnDeletedAccount_ReturnsGenericFailureWithoutIdentityWrite()
+    {
+        var user = new User { Id = UserId, DeletedAt = DateTime.UnixEpoch };
+        userManager.FindByEmailAsync(Email).Returns(user);
+        var request = new ResetPasswordRequest { Email = Email, Token = "fixture", NewPassword = Password };
+
+        var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.ResetPasswordAsync(request));
+
+        Assert.Equal(StringConstants.PasswordResetFailed, error.Message);
+        await userManager.DidNotReceive().ResetPasswordAsync(user, request.Token, request.NewPassword);
     }
 
     [Fact]
@@ -590,6 +615,7 @@ public sealed class AuthServiceTests
     [InlineData("expired")]
     [InlineData("revoked")]
     [InlineData("rotated-at-expiry")]
+    [InlineData("deleted-rotated")]
     public async Task RefreshTokenAsync_OnUnusableLookup_RejectsWithoutTermination(string category)
     {
         var now = DateTimeOffset.UtcNow;
@@ -599,16 +625,17 @@ public sealed class AuthServiceTests
         RefreshToken? selected = new RefreshToken
         {
             UserId = UserId,
+            User = new User { Id = UserId, DeletedAt = category == "deleted-rotated" ? DateTime.UnixEpoch : null },
             ExpiresAt = category switch
             {
                 "expired" => now.UtcDateTime.AddDays(-1),
                 "rotated-at-expiry" => now.UtcDateTime,
                 _ => now.UtcDateTime.AddDays(1)
             },
-            RevokedAt = category is "revoked" or "rotated-at-expiry" ? now.UtcDateTime.AddDays(-2) : null,
+            RevokedAt = category is "revoked" or "rotated-at-expiry" or "deleted-rotated" ? now.UtcDateTime.AddDays(-2) : null,
             RevokeReason = category switch
             {
-                "rotated-at-expiry" => RevokeReason.Rotated,
+                "rotated-at-expiry" or "deleted-rotated" => RevokeReason.Rotated,
                 "revoked" => RevokeReason.UserRevoked,
                 _ => null
             }

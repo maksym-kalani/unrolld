@@ -9,13 +9,13 @@ public static class UserBanMapper
     {
         Id = entity.Id,
         UserId = entity.UserId,
-        UserEmail = entity.User.Email ?? string.Empty,
+        UserEmail = entity.User.IsDeleted ? string.Empty : entity.User.Email ?? string.Empty,
         BannedAt = entity.BannedAt,
         BannedUntil = entity.BannedUntil,
         Reason = entity.Reason,
-        BannedByEmail = entity.BannedByUser?.Email,
+        BannedByEmail = entity.BannedByUser is { IsDeleted: false } issuer ? issuer.Email : null,
         UnbannedAt = entity.UnbannedAt,
-        UnbannedByEmail = entity.UnbannedByUser?.Email,
+        UnbannedByEmail = entity.UnbannedByUser is { IsDeleted: false } lifter ? lifter.Email : null,
         UnbanReason = entity.UnbanReason,
         IsActive = entity.IsActive,
     };

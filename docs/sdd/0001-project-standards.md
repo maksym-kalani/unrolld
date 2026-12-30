@@ -117,9 +117,8 @@ Keep original account IDs in authorized responses, filters, and exports after de
 Where a contract includes a username, use the stored `deleted-user-<8 random characters>` replacement.
 Do not expose former profile details or grant new access.
 
-Admin self-deletion needs shared cross-account coordination, not only compare-and-swap checks on the deleting account.
-The protected check concerns working administrative access, including overlapping account restrictions and deletion attempts.
-[User deletion](0007-user-deletion.md) owns that guarantee and its verification.
+[User deletion](0007-user-deletion.md#shared-account-write-coordination) forbids deletion of any account with Admin membership.
+It uses one atomic attempt. Task #41 excludes automatic retries and stronger ordering across overlapping deletion and account requests.
 
 An operation that terminates access must commit stamp changes and refresh revocation before reporting completion.
 Replay detection must commit termination before returning its authentication failure.

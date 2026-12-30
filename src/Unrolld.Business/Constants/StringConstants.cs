@@ -157,6 +157,5 @@ public static class StringConstants
 
     // User deletion
     public const string AccountChangedConcurrently = "The account changed concurrently.";
-    public const string CannotDeleteSelf = "You cannot delete your own account.";
     public const string UserAlreadyDeleted = "User is already deleted.";
 }

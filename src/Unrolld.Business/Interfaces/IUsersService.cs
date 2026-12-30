@@ -89,12 +89,19 @@ public interface IUsersService
     Task RemoveProfilePictureAsync(CancellationToken ct = default);
 
     /// <summary>
-    /// Marks another account as deleted and replaces its identity details.
-    /// Removes roles, password, favorites, and follows, and revokes active refresh tokens.
-    /// Rejects self-deletion and repeat deletion.
+    /// Deletes another eligible account as a current Admin and retains its ID.
+    /// Removes the target's account data, roles, and credentials.
+    /// Rejects Admin targets and repeat deletion.
     /// </summary>
     /// <param name="id">The target account ID.</param>
     /// <param name="ct">The cancellation token for database operations.</param>
     /// <returns>A task that completes when account deletion is committed.</returns>
     Task DeleteAsync(long id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes the authenticated User or Moderator, except accounts with Admin membership.
+    /// </summary>
+    /// <param name="ct">The cancellation token for database operations.</param>
+    /// <returns>A task that completes when account deletion is committed.</returns>
+    Task DeleteSelfAsync(CancellationToken ct = default);
 }

@@ -75,17 +75,42 @@ pkgs.testers.runNixOSTest {
 
   testScript = ''
     import json
+    import re
     import secrets
     import shlex
     from datetime import timedelta
     from pathlib import Path
     from tempfile import TemporaryDirectory
 
-    def check_response(node, port):
-        node.wait_until_succeeds(
-            f"curl -sS -o /dev/null -w '%{{http_code}}' http://localhost:{port}/api/games | grep -x 401",
-            timeout=timedelta(seconds=60),
-        )
+    def check_response(node, port, *, wait_for_boot=False):
+        try:
+            if wait_for_boot:
+                node.wait_for_console_text(
+                    r"systemd\[1\]: Reached target Multi-User System\.",
+                    timeout=timedelta(seconds=120),
+                )
+            node.wait_until_succeeds(
+                f"curl -sS -o /dev/null -w '%{{http_code}}' http://localhost:{port}/api/games | grep -x 401",
+                timeout=timedelta(seconds=60),
+            )
+        except Exception:
+            try:
+                if node.is_up():
+                    journal = node.succeed(
+                        "journalctl --boot --no-pager --lines=80 "
+                        "-u unrolld.service -u postgresql.service -u postgresql-setup.service",
+                        timeout=timedelta(seconds=10),
+                    )
+                else:
+                    entries = [
+                        line for line in node.get_console_log().splitlines()
+                        if re.search(r"unrolld|postgres", line, re.IGNORECASE)
+                    ]
+                    journal = "\n".join(entries[-80:])
+                print(journal or "No Unrolld or PostgreSQL startup logs are available.")
+            except Exception as error:
+                print(f"Could not collect startup journals: {error}")
+            raise
 
     def authenticate(node, port, route, fields):
         url = f"http://localhost:{port}/api/auth/{route}"
@@ -101,7 +126,7 @@ pkgs.testers.runNixOSTest {
     custom_upload = ${builtins.toJSON customUpload}
 
     with subtest("default local database and generated JWT key"):
-        check_response(managed, 5000)
+        check_response(managed, 5000, wait_for_boot=True)
         managed.fail("grep -zq '^TZ=' /proc/$(systemctl show -p MainPID --value unrolld)/environ")
         managed.succeed("test $(stat -c '%a:%U:%G' /var/lib/unrolld) = 750:root:unrolld")
         managed.succeed("test $(stat -c '%a:%U' /var/lib/unrolld/files) = 700:unrolld")

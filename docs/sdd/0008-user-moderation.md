@@ -23,7 +23,7 @@ The user approved this question-free document under REVIEW-01. No implementation
 ### Current-code evidence
 
 [BansController](../../src/Unrolld.Api/Controllers/BansController.cs) protects all actions with `RequireModerator`.
-[BansService](../../src/Unrolld.Business/Services/BansService.cs) checks lower-rank targets for ban and lift, but does not reject deleted targets.
+[BansService](../../src/Unrolld.Business/Services/BansService.cs) checks lower-rank targets for ban and lift. Task #41 adds rejection of deleted targets.
 Ban creation closes the latest active entry, inserts another entry, sets Identity lockout, changes the stamp, and revokes active refresh credentials.
 Lifting closes the latest active entry, clears Identity lockout, and resets the failed-access count.
 Transactions exist, but no shared account-write protocol orders all conflicting operations.
@@ -105,7 +105,7 @@ Lift metadata and related account writes commit together.
 ### Shared concurrency and atomicity
 
 All conflicting writers use the [account-access concurrency protocol](0002-account-access.md#account-concurrency-and-atomic-writes).
-[SDD 0007](0007-user-deletion.md#shared-account-write-coordination) adds deletion and cross-account working-Admin obligations.
+[SDD 0007](0007-user-deletion.md#shared-account-write-coordination) excludes shared ordering and retries from account deletion.
 Each writer must check and advance that state, including a ban operation that only adds history.
 The concurrency version is not the security stamp; changing one does not automatically change the other.
 Authorization checks must include current actor and target state and repeat after a conflict.
@@ -117,16 +117,14 @@ On an optimistic conflict, roll back the whole attempt and reload current state.
 Retry only through the shared finite attempt bound, which must be fixed and tested before implementation acceptance.
 An exhausted retry returns 409 without internal details or partial writes.
 A reloaded permanent denial returns the applicable error rather than retrying indefinitely.
-The protocol covers ban, lift, deletion, role additions, login issuance, refresh rotation, logout, replay, and password operations.
+The protocol covers ban, lift, role additions, login issuance, refresh rotation, logout, replay, and password operations, subject to each feature's scope.
 Failed-password counters, lockout transitions, and recovery eligibility also participate.
 Independent restriction checks remain mandatory after each retry.
 A retry cannot convert revoked proof into fresh authorization.
 Failed-password counters commit before authentication failure; rollback must not erase counted attempts.
 
-Relevant Admin-availability changes also participate in shared cross-account coordination under SDD 0007.
-Separate per-target versions cannot protect concurrent Admin self-deletions on different accounts.
 Moderation cannot target any Admin under the unchanged rank rules.
-The shared protocol still must account for role and authentication changes affecting working-Admin eligibility.
+Admin deletion and cross-account coordination for Admin access are out of scope for task #41.
 
 TECH-15 requires atomic account, role, and credential changes in adjacent auth operations.
 Replay handling must commit account-wide refresh revocation and a stamp change before returning authentication failure.

@@ -162,6 +162,8 @@ public class BansService(
 
         if (AppRoles.RankOf(targetRoles) >= AppRoles.RankOf(actorRoles))
             throw new AuthorizationException(StringConstants.InsufficientPrivilegeToBan);
+        if (target.IsDeleted)
+            throw new ConflictException(StringConstants.UserAlreadyDeleted);
     }
 
     private static Task EnsureSucceededAsync(IdentityResult result)

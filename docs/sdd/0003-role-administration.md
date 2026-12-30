@@ -105,11 +105,8 @@ After reload, a repeated request for the committed membership receives 204 witho
 The composite key is a final integrity constraint, not a substitute for defined conflict handling.
 Expected membership conflicts must not escape as internal provider details.
 
-The [deletion SDD](0007-user-deletion.md) owns shared cross-account last-working-Admin coordination under TECH-04.
-Role additions that affect that invariant participate in its coordination and re-evaluate current account state.
-A new Admin membership does not establish working administrative access for a deleted, banned, or otherwise ineligible account.
-Per-account versions alone cannot coordinate simultaneous Admin self-deletions.
-No process-local lock or handwritten SQL replaces the selected persistent coordination.
+[Task #41](0007-user-deletion.md#shared-account-write-coordination) forbids deletion of Admin accounts. It does not add cross-account coordination for Admin access.
+An Admin membership does not grant access to a deleted, banned, or otherwise ineligible account.
 
 ## Contracts and access control
 
@@ -208,7 +205,6 @@ No `sid`, logical-session, count-cap, role-removal, or user-notification migrati
 Verify that deletion preserves both stored participant IDs and removes copied personal data.
 Check audit output for each deleted participant.
 No separate retention duration can be inferred from durability or current storage.
-Shared last-working-Admin protection must include role transitions before the related deletion target can be released.
 
 ## Requirements coverage and verification
 
@@ -254,7 +250,7 @@ TECH-12's deferred SMTP refinement belongs to account recovery and does not add 
 
 ### Known implementation gaps
 
-Self-assignment and deleted-target guards, authenticated actor checks, durable audit, and atomic membership/audit writes need implementation.
+Task #41 adds the deleted-target guard. Self-assignment and actor checks, durable audit, and atomic membership and audit writes still need implementation.
 All conflicting account paths must participate in EF concurrency and finite retries.
 Shared last-working-Admin coordination and deletion-safe audit attribution remain cross-feature implementation dependencies.
 Current assignment authorization relies on the controller; future direct callers must not bypass it.
@@ -272,7 +268,7 @@ The sequence records required future work and authorizes no implementation durin
 
 1. Integrate the shared account-concurrency protocol and deletion's cross-account last-working-Admin coordination.
 2. Add durable audit storage and deletion-safe participant references through new migrations.
-3. Add authenticated actor resolution, all-role self-target rejection, deleted-target rejection, and storage-aligned validation.
+3. Add authenticated actor resolution, all-role self-target rejection, and storage-aligned validation. Keep the deleted-target guard.
 4. Commit additive membership, concurrency changes, and audit together with checked Identity results and finite retries.
 5. Preserve idempotent existing-membership success and map other expected failures without provider details.
 6. Preserve existing security stamps and credentials while including new roles after login or refresh.
