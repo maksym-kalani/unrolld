@@ -1,4 +1,4 @@
-# ![Unrolld](docs/assets/unrolld.svg)
+<h1 align="center"><img src="docs/assets/unrolld.svg" alt="Unrolld"></h1>
 
 [![Stand With Ukraine](https://raw.githubusercontent.com/vshymanskyy/StandWithUkraine/main/banner-direct-single.svg)](https://stand-with-ukraine.pp.ua)
 
