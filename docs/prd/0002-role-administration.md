@@ -82,11 +82,14 @@ Moderator includes the permissions available through User access checks.
 | Reject all self-assignment and deleted targets. | Register ROLE-03 and ROLE-04. |
 | Require exact role names. | Register ROLE-05. |
 | Require durable audit without user notifications. | Register ROLE-06. |
-| Coordinate account writes and commit related changes together. | Register TECH-04 and TECH-15. |
+| Commit membership and audit in one single-attempt transaction. | The later transaction-only decision replaces shared coordination and automatic retries for assignment. |
+| Preserve 204 for an existing membership without a write or audit. | The current duplicate-conflict ticket criterion needs a separate explicit decision. Unsafe concurrent writes can return 409. |
 | Keep audit participant IDs visible to authorized readers after deletion. | The user confirmed the [deletion rules](0006-user-deletion.md#business-rules) for both actors and targets. |
 | Define target behavior and record approval separately from implementation. | Register DEC-01 and REVIEW-01. |
 
 ## Open questions
 
-No role-policy question remains unanswered in the register.
+The ticket requests 409 for every duplicate. The approved PUT contract requires 204 for an existing membership.
+Keep 204 without a write or audit until an explicit decision changes this contract.
+A concurrent update that cannot complete safely returns 409 without partial changes.
 REVIEW-01 applies to the baseline only.

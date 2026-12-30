@@ -9,8 +9,9 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using NSubstitute;
 using Unrolld.Business.Configuration;
 using Unrolld.Business.Constants;
@@ -37,6 +38,7 @@ public sealed class AuthServiceTests
     private readonly SignInManager<User> signInManager;
     private readonly AppDbContext context = MockDbContext.Create();
     private readonly TimeProvider timeProvider = Substitute.For<TimeProvider>();
+    private readonly ILogger<AuthService> logger = Substitute.For<ILogger<AuthService>>();
     private readonly JwtSettings settings = new()
     {
         Key = new string('k', 64),
@@ -50,11 +52,12 @@ public sealed class AuthServiceTests
         signInManager = Substitute.For<SignInManager<User>>(userManager, Substitute.For<IHttpContextAccessor>(),
             Substitute.For<IUserClaimsPrincipalFactory<User>>(), null, null, null, null);
         timeProvider.GetUtcNow().Returns(_ => DateTimeOffset.UtcNow);
+        logger.IsEnabled(LogLevel.Warning).Returns(true);
         var bans = new MockQuery<UserBan>();
         context.Set<UserBan>().Returns(bans.Rows);
         MockDbContext.Transaction(context);
         sut = new AuthService(userManager, signInManager, context, Options.Create(settings), passwordResetTokenSender,
-            authContext, Options.Create(new DataProtectionTokenProviderOptions()), timeProvider, NullLogger<AuthService>.Instance);
+            authContext, Options.Create(new DataProtectionTokenProviderOptions()), timeProvider, logger);
     }
 
     public static TheoryData<string?, string?, string?> InvalidRegistration => new()
@@ -250,6 +253,7 @@ public sealed class AuthServiceTests
     public async Task AssignRoleAsync_OnMissingMembership_AddsRole()
     {
         // Arrange
+        var transaction = PrepareRoleAssignment();
         var user = new User { Id = UserId };
         userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
         userManager.IsInRoleAsync(user, AppRoles.Moderator).Returns(false);
@@ -262,6 +266,11 @@ public sealed class AuthServiceTests
         // Assert
         Assert.True(created);
         await userManager.Received(1).AddToRoleAsync(user, AppRoles.Moderator);
+        context.RoleAssignmentAudits.Received(1).Add(Arg.Is<RoleAssignmentAudit>(audit =>
+            audit.ActorUserId == UserId + 1 && audit.TargetUserId == UserId && audit.Role == AppRoles.Moderator
+            && audit.AssignedAt.Kind == DateTimeKind.Utc));
+        await context.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -299,6 +308,7 @@ public sealed class AuthServiceTests
     public async Task AssignRoleAsync_OnMissingAccount_ReturnsNotFound()
     {
         // Arrange
+        PrepareRoleAssignment();
         userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns((User?)null);
         var request = new AssignRoleRequest { UserId = UserId, Role = AppRoles.User };
 
@@ -309,6 +319,7 @@ public sealed class AuthServiceTests
     [Fact]
     public async Task AssignRoleAsync_OnDeletedAccount_RejectsBeforeWritingRole()
     {
+        PrepareRoleAssignment();
         var user = new User { Id = UserId, DeletedAt = DateTime.UnixEpoch };
         userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
         var request = new AssignRoleRequest { UserId = UserId, Role = AppRoles.User };
@@ -322,6 +333,7 @@ public sealed class AuthServiceTests
     public async Task AssignRoleAsync_OnExistingMembership_ReturnsFalseWithoutWriting()
     {
         // Arrange
+        var transaction = PrepareRoleAssignment();
         var user = new User { Id = UserId };
         userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
         userManager.IsInRoleAsync(user, AppRoles.User).Returns(true);
@@ -333,22 +345,40 @@ public sealed class AuthServiceTests
         // Assert
         Assert.False(created);
         await userManager.DidNotReceive().AddToRoleAsync(user, AppRoles.User);
+        Assert.Empty(context.RoleAssignmentAudits.ReceivedCalls());
+        await context.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task AssignRoleAsync_OnIdentityWriteFailure_ReturnsValidationError()
     {
         // Arrange
+        var transaction = PrepareRoleAssignment();
         var user = new User { Id = UserId };
         userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(user);
-        userManager.AddToRoleAsync(user, AppRoles.Admin).Returns(Failure("InvalidRole", "Role store error"));
+        userManager.AddToRoleAsync(user, AppRoles.Admin).Returns(IdentityResult.Failed(
+            new IdentityError { Code = "InvalidRole", Description = "Role store error" },
+            new IdentityError { Code = "DefaultError", Description = "private-store-details" }));
         var request = new AssignRoleRequest { UserId = UserId, Role = AppRoles.Admin };
 
         // Act
         var error = await Assert.ThrowsAsync<BusinessValidationException>(() => sut.AssignRoleAsync(request));
 
         // Assert
-        Assert.Equal("Role store error", error.Message);
+        Assert.Equal(StringConstants.RoleAssignmentFailed, error.Message);
+        var arguments = Assert.Single(logger.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .GetArguments();
+        Assert.Equal(LogLevel.Warning, arguments[0]);
+        Assert.Null(arguments[3]);
+        var state = Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(arguments[2]);
+        Assert.Equal(new KeyValuePair<string, object?>[]
+        {
+            new("ErrorCodes", "InvalidRole, DefaultError"),
+            new("{OriginalFormat}", "Role assignment failed with Identity error codes {ErrorCodes}")
+        }, state);
+        Assert.Empty(context.RoleAssignmentAudits.ReceivedCalls());
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -1112,6 +1142,212 @@ public sealed class AuthServiceTests
         await context.Database.Received(1).BeginTransactionAsync(Arg.Any<CancellationToken>());
         context.ChangeTracker.DidNotReceive().Clear();
         await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("missing-id")]
+    [InlineData("missing-account")]
+    [InlineData("deleted")]
+    public async Task AssignRoleAsync_OnInvalidActor_RejectsBeforeTargetLookup(string condition)
+    {
+        // Arrange
+        var transaction = PrepareRoleAssignment();
+        if (condition == "missing-id")
+            authContext.UserId.Returns((long?)null);
+        else
+            userManager.FindByIdAsync((UserId + 1).ToString(CultureInfo.InvariantCulture)).Returns(
+                condition == "deleted" ? new User { Id = UserId + 1, DeletedAt = DateTime.UnixEpoch } : null);
+
+        // Act
+        await Assert.ThrowsAsync<AuthenticationException>(() => sut.AssignRoleAsync(
+            new AssignRoleRequest { UserId = UserId, Role = AppRoles.Moderator }));
+
+        // Assert
+        await userManager.DidNotReceive().FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture));
+        await userManager.DidNotReceive().AddToRoleAsync(Arg.Any<User>(), Arg.Any<string>());
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AssignRoleAsync_OnMissingAdminAuthority_RejectsBeforeTargetLookup(bool policyPermits)
+    {
+        // Arrange
+        var transaction = PrepareRoleAssignment();
+        authContext.IsAuthorizedAsync(AppPolicies.RequireAdmin).Returns(policyPermits);
+        userManager.IsInRoleAsync(Arg.Is<User>(user => user.Id == UserId + 1), AppRoles.Admin).Returns(false);
+
+        // Act
+        await Assert.ThrowsAsync<AuthorizationException>(() => sut.AssignRoleAsync(
+            new AssignRoleRequest { UserId = UserId, Role = AppRoles.Moderator }));
+
+        // Assert
+        await userManager.DidNotReceive().FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture));
+        await userManager.DidNotReceive().AddToRoleAsync(Arg.Any<User>(), Arg.Any<string>());
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(AppRoles.Admin)]
+    [InlineData(AppRoles.Moderator)]
+    [InlineData(AppRoles.User)]
+    public async Task AssignRoleAsync_OnSelfTarget_RejectsEveryRoleWithoutWriting(string role)
+    {
+        // Arrange
+        var transaction = PrepareRoleAssignment();
+
+        // Act
+        var error = await Assert.ThrowsAsync<AuthorizationException>(() => sut.AssignRoleAsync(
+            new AssignRoleRequest { UserId = UserId + 1, Role = role }));
+
+        // Assert
+        Assert.Equal(StringConstants.CannotAssignRoleToSelf, error.Message);
+        await userManager.DidNotReceive().AddToRoleAsync(Arg.Any<User>(), Arg.Any<string>());
+        await context.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AssignRoleAsync_OnDeletedTarget_ReturnsConflictWithoutWriting()
+    {
+        // Arrange
+        var transaction = PrepareRoleAssignment();
+        var target = new User { Id = UserId, DeletedAt = DateTime.UnixEpoch };
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(target);
+
+        // Act
+        var error = await Assert.ThrowsAsync<ConflictException>(() => sut.AssignRoleAsync(
+            new AssignRoleRequest { UserId = UserId, Role = AppRoles.User }));
+
+        // Assert
+        Assert.Equal(StringConstants.UserAlreadyDeleted, error.Message);
+        await userManager.DidNotReceive().IsInRoleAsync(target, Arg.Any<string>());
+        await userManager.DidNotReceive().AddToRoleAsync(Arg.Any<User>(), Arg.Any<string>());
+        await context.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AssignRoleAsync_OnIdentityConflict_ReturnsSafeConflictWithoutAuditOrRetry()
+    {
+        // Arrange
+        var transaction = PrepareRoleAssignment();
+        var target = new User { Id = UserId };
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(target);
+        userManager.AddToRoleAsync(target, AppRoles.Moderator).Returns(Failure("ConcurrencyFailure", "private-store-details"));
+
+        // Act
+        var error = await Assert.ThrowsAsync<ConflictException>(() => sut.AssignRoleAsync(
+            new AssignRoleRequest { UserId = UserId, Role = AppRoles.Moderator }));
+
+        // Assert
+        Assert.Equal(StringConstants.AccountChangedConcurrently, error.Message);
+        await userManager.Received(1).AddToRoleAsync(target, AppRoles.Moderator);
+        Assert.Empty(context.RoleAssignmentAudits.ReceivedCalls());
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).DisposeAsync();
+    }
+
+    [Fact]
+    public async Task AssignRoleAsync_OnIdentityObservingExistingRole_ReturnsFalseWithoutAuditOrWrite()
+    {
+        // Arrange
+        var transaction = PrepareRoleAssignment();
+        var target = new User { Id = UserId };
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(target);
+        userManager.AddToRoleAsync(target, AppRoles.Moderator).Returns(Failure("UserAlreadyInRole", "Already present"));
+
+        // Act
+        var created = await sut.AssignRoleAsync(new AssignRoleRequest { UserId = UserId, Role = AppRoles.Moderator });
+
+        // Assert
+        Assert.False(created);
+        await userManager.Received(1).AddToRoleAsync(target, AppRoles.Moderator);
+        Assert.Empty(context.RoleAssignmentAudits.ReceivedCalls());
+        await context.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("ef", false)]
+    [InlineData(PostgresErrorCodes.UniqueViolation, false)]
+    [InlineData(PostgresErrorCodes.SerializationFailure, false)]
+    [InlineData(PostgresErrorCodes.DeadlockDetected, false)]
+    [InlineData(PostgresErrorCodes.SerializationFailure, true)]
+    [InlineData(PostgresErrorCodes.DeadlockDetected, true)]
+    public async Task AssignRoleAsync_OnStoreConflict_ReturnsSafeConflictWithoutRetry(string code, bool atCommit)
+    {
+        // Arrange
+        var transaction = PrepareRoleAssignment();
+        var target = new User { Id = UserId };
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(target);
+        userManager.AddToRoleAsync(target, AppRoles.Moderator).Returns(IdentityResult.Success);
+        Exception failure = code == "ef" ? new DbUpdateConcurrencyException("private-details")
+            : new DbUpdateException("private-details", new PostgresException("private-details", "ERROR", "ERROR",
+                code, constraintName: "PK_AspNetUserRoles"));
+        if (atCommit)
+            transaction.CommitAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(failure));
+        else
+            context.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<int>(failure));
+
+        // Act
+        var error = await Assert.ThrowsAsync<ConflictException>(() => sut.AssignRoleAsync(
+            new AssignRoleRequest { UserId = UserId, Role = AppRoles.Moderator }));
+
+        // Assert
+        Assert.Equal(StringConstants.AccountChangedConcurrently, error.Message);
+        var arguments = Assert.Single(logger.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .GetArguments();
+        Assert.Equal(LogLevel.Warning, arguments[0]);
+        Assert.Same(failure, arguments[3]);
+        var state = Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(arguments[2]);
+        Assert.Equal(new KeyValuePair<string, object?>[]
+        {
+            new("{OriginalFormat}", "Role assignment encountered a concurrent account change")
+        }, state);
+        await context.Database.Received(1).BeginTransactionAsync(Arg.Any<CancellationToken>());
+        await userManager.Received(1).AddToRoleAsync(target, AppRoles.Moderator);
+        await context.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(atCommit ? 1 : 0).CommitAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AssignRoleAsync_OnUnexpectedAuditFailure_DoesNotConvertToSuccessOrConflict(bool unrelatedUniqueViolation)
+    {
+        // Arrange
+        var transaction = PrepareRoleAssignment();
+        var target = new User { Id = UserId };
+        userManager.FindByIdAsync(UserId.ToString(CultureInfo.InvariantCulture)).Returns(target);
+        userManager.AddToRoleAsync(target, AppRoles.Moderator).Returns(IdentityResult.Success);
+        Exception failure = unrelatedUniqueViolation
+            ? new DbUpdateException("private-details", new PostgresException("private-details", "ERROR", "ERROR",
+                PostgresErrorCodes.UniqueViolation, constraintName: "PK_RoleAssignmentAudits"))
+            : new InvalidOperationException("private-details");
+        context.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<int>(failure));
+
+        // Act
+        var error = await Record.ExceptionAsync(() => sut.AssignRoleAsync(
+            new AssignRoleRequest { UserId = UserId, Role = AppRoles.Moderator }));
+
+        // Assert
+        Assert.Same(failure, error);
+        await transaction.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).DisposeAsync();
+    }
+
+    private IDbContextTransaction PrepareRoleAssignment()
+    {
+        var actor = new User { Id = UserId + 1 };
+        authContext.UserId.Returns(actor.Id);
+        authContext.IsAuthorizedAsync(AppPolicies.RequireAdmin).Returns(true);
+        userManager.FindByIdAsync(actor.Id.ToString(CultureInfo.InvariantCulture)).Returns(actor);
+        userManager.IsInRoleAsync(actor, AppRoles.Admin).Returns(true);
+        context.Set<RoleAssignmentAudit>().Returns(Substitute.For<DbSet<RoleAssignmentAudit>>());
+        return MockDbContext.Transaction(context);
     }
 
     private IDbContextTransaction PrepareRegistration(bool hasUsers = true)

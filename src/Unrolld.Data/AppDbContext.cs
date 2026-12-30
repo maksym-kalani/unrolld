@@ -28,6 +28,7 @@ public class AppDbContext : IdentityDbContext<User, IdentityRole<long>, long, Ap
     public DbSet<CampaignSkippedOccurrence> CampaignSkippedOccurrences => Set<CampaignSkippedOccurrence>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<UserBan> UserBans => Set<UserBan>();
+    public DbSet<RoleAssignmentAudit> RoleAssignmentAudits => Set<RoleAssignmentAudit>();
     public DbSet<UserProfileLink> UserProfileLinks => Set<UserProfileLink>();
     public DbSet<UserFavoriteGame> UserFavoriteGames => Set<UserFavoriteGame>();
     public DbSet<UserWishlistGame> UserWishlistGames => Set<UserWishlistGame>();

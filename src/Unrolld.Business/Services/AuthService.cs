@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 using Unrolld.Business.Configuration;
 using Unrolld.Business.Constants;
 using Unrolld.Business.Exceptions;
@@ -190,22 +191,63 @@ public class AuthService(
     {
         RequestValidationHelper.Validate(request);
         RequestValidationHelper.ValidateNormalizedIdentity(() => userManager.NormalizeName(request.Role), nameof(request.Role));
-        var user = await userManager.FindByIdAsync(request.UserId.ToString(CultureInfo.InvariantCulture))
-            ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
-
-        if (user.IsDeleted)
-            throw new ConflictException(StringConstants.UserAlreadyDeleted);
-        if (await userManager.IsInRoleAsync(user, request.Role))
-            return false;
-
-        var result = await userManager.AddToRoleAsync(user, request.Role);
-        if (!result.Succeeded)
+        try
         {
-            var errors = string.Join(", ", result.Errors.Select(e => e.Description));
-            throw new BusinessValidationException(errors);
-        }
+            await using var transaction = await dbContext.Database.BeginTransactionAsync();
+            var actor = await GetCurrentUserAsync();
+            if (actor.IsDeleted)
+                throw new AuthenticationException(StringConstants.UserIdNotFoundInToken);
+            if (!await authContext.IsAuthorizedAsync(AppPolicies.RequireAdmin)
+                || !await userManager.IsInRoleAsync(actor, AppRoles.Admin))
+                throw new AuthorizationException(StringConstants.InsufficientPermissions);
 
-        return true;
+            var user = await userManager.FindByIdAsync(request.UserId.ToString(CultureInfo.InvariantCulture))
+                ?? throw new NotFoundException(StringConstants.UserNotFound.Format(request.UserId));
+            if (actor.Id == user.Id)
+                throw new AuthorizationException(StringConstants.CannotAssignRoleToSelf);
+            if (user.IsDeleted)
+                throw new ConflictException(StringConstants.UserAlreadyDeleted);
+            if (await userManager.IsInRoleAsync(user, request.Role))
+                return false;
+
+            var result = await userManager.AddToRoleAsync(user, request.Role);
+            if (!result.Succeeded)
+            {
+                if (result.Errors.Any(error => error.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure)))
+                    throw new ConflictException(StringConstants.AccountChangedConcurrently);
+                if (result.Errors.Any(error => error.Code == nameof(IdentityErrorDescriber.UserAlreadyInRole)))
+                    return false;
+
+                if (logger.IsEnabled(LogLevel.Warning))
+                    logger.LogWarning("Role assignment failed with Identity error codes {ErrorCodes}",
+                        string.Join(", ", result.Errors.Select(error => error.Code)));
+                throw new BusinessValidationException(StringConstants.RoleAssignmentFailed);
+            }
+
+            dbContext.RoleAssignmentAudits.Add(new RoleAssignmentAudit
+            {
+                ActorUserId = actor.Id,
+                TargetUserId = user.Id,
+                Role = request.Role,
+                AssignedAt = timeProvider.GetUtcNow().UtcDateTime
+            });
+            await dbContext.SaveChangesAsync();
+            await transaction.CommitAsync();
+            logger.LogDebug("Assigned role {Role} to account {UserId} by account {ActorUserId}",
+                request.Role, user.Id, actor.Id);
+            return true;
+        }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException || ex.IsPostgresDeadlock()
+            || StoredFileWriteHelper.IsSerializationFailure(ex)
+            || ex.GetBaseException() is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "PK_AspNetUserRoles"
+            })
+        {
+            logger.LogWarning(ex, "Role assignment encountered a concurrent account change");
+            throw new ConflictException(StringConstants.AccountChangedConcurrently);
+        }
     }
 
     /// <inheritdoc />

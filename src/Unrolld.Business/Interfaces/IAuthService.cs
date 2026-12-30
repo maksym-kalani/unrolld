@@ -40,7 +40,8 @@ public interface IAuthService
     Task LogoutAsync(CancellationToken ct = default);
 
     /// <summary>
-    /// Ensures that the account identified by ID has the recognized role.
+    /// Adds a role to another non-deleted account for a trusted current Admin.
+    /// Commits each new membership with its actor-attributed administrative audit.
     /// </summary>
     /// <param name="request">The account ID and role to assign.</param>
     /// <returns>True for a new membership; false when the membership already exists.</returns>
