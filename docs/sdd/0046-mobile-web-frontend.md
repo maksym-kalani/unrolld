@@ -28,6 +28,21 @@ The approved round7 handoff supplies the screen inventory, visual tokens, fonts,
 
 Relative `/api` requests do not require CORS. The server determines permissions. The client uses issued roles to present actions and uses server errors for final results. Account-wide logout is a bodyless authorized request. Credential rotation has one in-flight operation per identity. Transport errors on writes require reconciliation before retry.
 
+## Navigation, invitations, and language
+
+Use the feed as the signed-in landing route and logo target. Keep the return path for saved links.
+Use one staff navigation entry and shared tabs. Keep the existing staff route guards.
+Load the user's profile image through the protected file component. The name and image link to the account.
+
+Use the existing notification and invitation routes. A received notification includes an optional pending invitation for the same recipient and campaign.
+Use the existing invitation projection and its sender visibility rules. Do not include a card after a response or removal.
+Show pending invitations without a message on the current page in a separate paged block on the same screen.
+Reuse the invitation response command. Reload both lists after a response. Redirect the old UI route to Notifications.
+
+Use Vue I18n with a separate message module for each language. Keep dates and app text in the selected language.
+Save only the language code in browser storage. Use Ukrainian for an absent or unsupported preference.
+Do not translate user data or change the service error contract.
+
 ## Migration and rollout
 
 The API build uses the same Vite output for `dotnet run` and `dotnet publish`. It copies the static files to `wwwroot` in the API output. Docker and Nix supply prebuilt static files. API and development Swagger paths stay outside SPA fallback. Keep protected storage outside the web root. The Cloudflare Tunnel forwards to internal HTTP and terminates public HTTPS. Configure only the immediate trusted proxy. Preserve `UseTrustedForwardedHeaders()` and its one-hop limit. This change requires no database migration.
@@ -44,6 +59,9 @@ The API build uses the same Vite output for `dotnet run` and `dotnet publish`. I
 | WEB-06 | Components and data | Deep-link, back, filter and protected-route tests. |
 | WEB-07 | Migration and rollout | Published-process HTTP tests and scoped ingress checks. |
 | WEB-08 | Migration and rollout | Start with `dotnet run` and check the site, static files, and API over HTTP. |
+| WEB-09–11 | Navigation, invitations, and language | Check the default route, logo, account link, avatar, user list, and staff tabs. |
+| WEB-12 | Navigation, invitations, and language | Check inline and pending cards, responses, ownership, and an expired notification. |
+| WEB-13 | Navigation, invitations, and language | Check the default, switch, reload, message keys, and date format. |
 
 ## Open questions and risks
 

@@ -23,7 +23,9 @@ export const router = createRouter({
     { path: '/users', component: () => import('./views/UsersPage.vue') },
     { path: '/users/:id(\\d+)/:section(statistics|reviews)?', component: profile },
     { path: '/account', component: profile },
-    ...['/feed','/invitations','/notifications'].map(path => ({ path, component: social })),
+    ...['/feed','/notifications'].map(path => ({ path, component: social })),
+    { path: '/invitations', redirect: '/notifications' },
+    { path: '/staff', redirect: '/staff/users' },
     { path: '/staff/users/:id(\\d+)?', component: manage, meta: { staff: true } },
     { path: '/staff/bans', component: manage, meta: { staff: true } },
     { path: '/staff/catalog', component: catalog, meta: { staff: true } },
@@ -33,7 +35,7 @@ export const router = createRouter({
   scrollBehavior(to, from, saved) { return saved ?? (to.path !== from.path ? { top: 0 } : false) },
 })
 
-const safeQuery = new Set(['name','status','mine','page','tags','state','sortBy','sortDirection','search','id','role','isBanned','isDeleted','activeOnly','bannedByUserId','userId','filter','relation','authorId','sessionPage','sessionStatus','gameId'])
+const safeQuery = new Set(['name','status','mine','page','tags','state','sortBy','sortDirection','search','id','role','isBanned','isDeleted','activeOnly','bannedByUserId','userId','filter','invitationPage','relation','authorId','sessionPage','sessionStatus','gameId'])
 function safeFrom(value: unknown) {
   if (typeof value !== 'string' || value.length > 2048 || !value.startsWith('/') || value.startsWith('//') || /[\\#\u0000-\u001f]/.test(value)) return undefined
   const origin = router.resolve(value)

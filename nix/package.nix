@@ -16,7 +16,7 @@ let
       filter = path: type: type != "directory" || !(lib.elem (baseNameOf path) [ "node_modules" "dist" ]);
     };
     nodejs = nodejs_24;
-    npmDepsHash = "sha256-aeVdCSlC1Hljjui5F/MzO7d+q5GFPJ+rjyGzyRGbTZs=";
+    npmDepsHash = "sha256-Mp88DxiPtfsCFiCDu+PS+BCuAsmXUCh+rFVE+A4gDWw=";
     installPhase = ''
       runHook preInstall
       mkdir -p "$out"

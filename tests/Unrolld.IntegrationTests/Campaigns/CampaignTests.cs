@@ -1863,6 +1863,9 @@ public sealed class CampaignTests : IntegrationTestBase
         var notice = Assert.Single(received!.Items, item => item.Kind == "InvitationReceived");
         Assert.Equal((creator.Id, campaign.Id, invitation.Id),
             (notice.Context.ActorUserId, notice.Context.CampaignId!.Value, notice.Context.InvitationId!.Value));
+        var card = Assert.IsType<CampaignInvitationResponse>(notice.PendingInvitation);
+        Assert.Equal((invitation.Id, invitation.CampaignName, invitation.SenderUsername),
+            (card.Id, card.CampaignName, card.SenderUsername));
         using var mark = await recipient.PostAsJsonAsync("/api/notifications/seen",
             new MarkNotificationsAsSeenRequest { NotificationIds = [notice.Id] });
         Assert.Equal(HttpStatusCode.NoContent, mark.StatusCode);
@@ -1888,6 +1891,9 @@ public sealed class CampaignTests : IntegrationTestBase
         var returnInvitation = await InviteAsync(master, recipient, campaign.Id, member.Id);
         using var returnResponse = await RespondAsync(recipient, returnInvitation.Id, "accept");
         Assert.Equal(HttpStatusCode.NoContent, returnResponse.StatusCode);
+        var inbox = await recipient.GetFromJsonAsync<PagedResponse<NotificationResponse>>("/api/notifications");
+        Assert.Null(Assert.Single(inbox!.Items, item => item.Context.InvitationId == returnInvitation.Id)
+            .PendingInvitation);
 
         await using var db = Environment.CreateDbContext();
         var participant = await db.CampaignParticipants.Include(item => item.Periods).SingleAsync(item => item.UserId == member.Id);

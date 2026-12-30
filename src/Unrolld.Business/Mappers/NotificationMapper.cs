@@ -1,3 +1,4 @@
+using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Notifications;
 using Unrolld.Data.Entities;
 
@@ -23,25 +24,27 @@ public static class NotificationMapper
         CreatedAt = createdAt,
     };
 
-    public static NotificationResponse ToResponse(this Notification notification) => new()
-    {
-        Id = notification.Id,
-        Title = notification.Title,
-        Description = notification.Description,
-        Kind = notification.Kind.ToString(),
-        Context = new NotificationContext
+    public static NotificationResponse ToResponse(this Notification notification,
+        CampaignInvitationResponse? pendingInvitation = null) => new()
         {
-            ActorUserId = notification.ActorUserId,
-            ParticipantUserId = notification.ParticipantUserId,
-            PreviousMasterUserId = notification.PreviousMasterUserId,
-            NewMasterUserId = notification.NewMasterUserId,
-            CampaignId = notification.CampaignId,
-            InvitationId = notification.InvitationId,
-            SessionId = notification.SessionId,
-            RecapId = notification.RecapId,
-            Year = notification.Year,
-        },
-        CreatedAt = notification.CreatedAt,
-        IsSeen = notification.SeenAt.HasValue,
-    };
+            Id = notification.Id,
+            Title = notification.Title,
+            Description = notification.Description,
+            Kind = notification.Kind.ToString(),
+            Context = new NotificationContext
+            {
+                ActorUserId = notification.ActorUserId,
+                ParticipantUserId = notification.ParticipantUserId,
+                PreviousMasterUserId = notification.PreviousMasterUserId,
+                NewMasterUserId = notification.NewMasterUserId,
+                CampaignId = notification.CampaignId,
+                InvitationId = notification.InvitationId,
+                SessionId = notification.SessionId,
+                RecapId = notification.RecapId,
+                Year = notification.Year,
+            },
+            CreatedAt = notification.CreatedAt,
+            IsSeen = notification.SeenAt.HasValue,
+            PendingInvitation = pendingInvitation,
+        };
 }

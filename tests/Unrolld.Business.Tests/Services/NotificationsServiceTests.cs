@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using NSubstitute;
 using Unrolld.Business.Exceptions;
 using Unrolld.Business.Interfaces;
+using Unrolld.Business.Models.Campaign;
 using Unrolld.Business.Models.Notifications;
 using Unrolld.Business.Services;
 using Unrolld.Data;
@@ -220,6 +221,14 @@ public sealed class NotificationsServiceTests
         var notifications = new MockQuery<Notification>(items);
         context.Set<Notification>().Returns(notifications.Rows);
         notifications.Provider.ExecuteAsync<Task<int>>(Arg.Any<Expression>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(populated ? 7 : 0));
+        var invitations = new MockQuery<CampaignInvitation>();
+        context.Set<CampaignInvitation>().Returns(invitations.Rows);
+        var users = new MockQuery<User>();
+        context.Users.Returns(users.Rows);
+        var pending = new MockQuery<CampaignInvitationResponse>();
+        invitations.Provider.CreateQuery<CampaignInvitationResponse>(Arg.Any<Expression>()).Returns(pending.Rows);
+        var projected = new AsyncRows<NotificationQueryRow>(items.Select(item => new NotificationQueryRow { Notification = item }).ToArray());
+        notifications.Provider.CreateQuery<NotificationQueryRow>(Arg.Any<Expression>()).Returns(projected);
 
         // Act
         var result = await sut.QueryAsync(new NotificationQueryRequest { Filter = filter, Page = 2, PageSize = 3 });
@@ -227,7 +236,7 @@ public sealed class NotificationsServiceTests
         // Assert
         Assert.Equal((2, 3, populated ? 7 : 0), (result.Page, result.PageSize, result.TotalCount));
         Assert.Equal(items.Select(item => (item.Id, item.SeenAt.HasValue)), result.Items.Select(item => (item.Id, item.IsSeen)));
-        clock.Received(filter == "all" ? 1 : 0).GetUtcNow();
+        clock.Received(1).GetUtcNow();
     }
 
     [Fact]

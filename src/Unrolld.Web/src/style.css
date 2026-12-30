@@ -66,6 +66,9 @@ svg {width:1.25rem;height:1.25rem;flex:0 0 auto}
 .nav-group-label {font-size:.85rem;font-weight:600;color:var(--ink);padding:1.5rem .75rem .4rem}
 .rail-identity {border-top:1px solid var(--soft-line);padding:1.2rem .8rem;margin-top:2.5rem;font-size:.88rem;overflow-wrap:anywhere}
 .rail-identity small {font-size:.75rem;margin-top:.25rem}
+.rail-identity .identity {color:var(--ink);min-height:2.75rem}
+.language-picker {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.language-picker select {min-height:2.75rem}
 .mobile-menu {display:none}
 .page-column {min-width:0;background:var(--paper);padding:0 clamp(1.5rem,4vw,4.6rem);display:flex;flex-direction:column}
 main {flex:1;padding-bottom:3.5rem;min-width:0}
@@ -93,6 +96,7 @@ main {flex:1;padding-bottom:3.5rem;min-width:0}
 .task-group .actions {margin-top:1rem}
 .record-list {border-top:1px solid var(--line)}
 .record {display:flex;align-items:center;justify-content:space-between;gap:1.5rem;padding:1.2rem .2rem;border-bottom:1px solid var(--soft-line);min-width:0}
+.record.identity {justify-content:flex-start;align-items:center;flex-wrap:nowrap}
 .record>div {min-width:0}
 .record p {margin-top:.4rem;font-size:.92rem}
 .record .eyebrow {margin:0 0 .35rem}
@@ -105,6 +109,7 @@ main {flex:1;padding-bottom:3.5rem;min-width:0}
 .session-record p {display:flex;flex-wrap:wrap;align-items:center;gap:.7rem}
 .eyebrow {font-size:.76rem!important;letter-spacing:.035em;color:var(--muted);display:flex;gap:.75rem;align-items:center;flex-wrap:wrap}
 .actions {display:flex;align-items:center;flex-wrap:wrap;gap:.6rem}
+.record .invitation-actions {margin-top:.6rem;max-width:none;justify-content:flex-start}
 .identity {display:flex;align-items:center;gap:.9rem;min-width:0}
 .avatar {background:var(--wash);border:1px solid var(--soft-line);width:2.5rem;height:2.5rem;display:flex;align-items:center;justify-content:center;border-radius:50%;font-weight:600;flex:0 0 auto}
 .identity h3 {margin:0}
@@ -229,7 +234,8 @@ code {overflow-wrap:anywhere;font-size:.85em}
   .global-rail nav.is-open {display:flex}
   .global-rail nav>a {min-height:2.9rem;font-size:1rem}
   .nav-group-label {padding:.9rem .8rem .25rem}
-  .rail-identity {display:none}
+  .rail-identity {flex:0 0 100%;margin:0;padding:.45rem 0 0}
+  .rail-identity small {margin-inline-start:3.4rem}
   .page-column {padding:0 1.25rem}
   .shell-note {font-size:.7rem;padding:.65rem 0}
   .page-heading {padding:1.6rem 0 1.15rem}

@@ -110,6 +110,9 @@ All actions require `RequireUser`. Apply `no-store` on successful list and count
 | `GET /api/notifications/unseen-count` | Return `200` with `{ "count": 0 }` when there are no unseen notifications, or the current unseen total. Do not return notification items. |
 | `POST /api/notifications/seen` | Accept `{ "notificationIds": [42] }` with IDs from notification responses. Return `204` on success, including an already-seen collection that is still available. |
 
+For `InvitationReceived`, include `pendingInvitation` only if the same recipient can still find that invitation in their pending list.
+Use [the campaign invitation projection](0034-campaign-invitations.md#storage-and-reads). Do not change notification context or counting.
+
 Each list item contains `id`, `title`, `description`, `createdAt`, `isSeen`, `kind`, and `context`. Do not expose the recipient ID or `SeenAt`.
 `kind` is a string with the exact name in the PRD kind table. `context` is one `NotificationContext` object for all kinds.
 Use `long?` for all context identifiers in that DTO.

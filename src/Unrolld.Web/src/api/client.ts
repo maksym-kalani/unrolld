@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts'
 import { parse, stringify } from 'lossless-json'
 
 export type Id = number | bigint
@@ -12,7 +13,7 @@ export class ApiError extends Error {
   readonly problem: Problem
 
   constructor(status: number, problem: Problem = {}, unknownOutcome = false, authChallenge = false) {
-    super(problem.detail || problem.title || (status ? `Помилка запиту (${status})` : 'Не вдалося зв’язатися з Unrolld.'))
+    super(problem.detail || problem.title || (status ? t('requestFailed', { p1: status }) : t('couldNotConnectToUnrolld')))
     this.name = 'ApiError'
     this.status = status
     this.problem = problem
@@ -22,9 +23,9 @@ export class ApiError extends Error {
 }
 
 export const wireId = (value: string | Id): bigint => {
-  if (typeof value === 'number' && !Number.isSafeInteger(value)) throw new RangeError('Некоректний ідентифікатор.')
+  if (typeof value === 'number' && !Number.isSafeInteger(value)) throw new RangeError(t('invalidIdentifier'))
   const text = String(value)
-  if (!/^[1-9]\d{0,18}$/.test(text) || BigInt(text) > 9223372036854775807n) throw new RangeError('Некоректний ідентифікатор.')
+  if (!/^[1-9]\d{0,18}$/.test(text) || BigInt(text) > 9223372036854775807n) throw new RangeError(t('invalidIdentifier'))
   return BigInt(text)
 }
 
@@ -103,7 +104,7 @@ export function createClient(send: (url: string, init: RequestInit) => Promise<R
       return (text ? parse(text, null, parseNumber) : undefined) as T
     } catch (error) {
       if (options.signal?.aborted) throw error
-      throw new ApiError(0, { title: 'Відповідь сервера недоступна.' }, method !== 'GET')
+      throw new ApiError(0, { title: t('theServerResponseIsUnavailable') }, method !== 'GET')
     }
   }
 
@@ -124,10 +125,10 @@ export function createClient(send: (url: string, init: RequestInit) => Promise<R
   }
 
   async function request<T = void>(url: string, options: RequestOptions = {}): Promise<T> {
-    if (!validApiPath(url)) throw new RangeError('Некоректна адреса API.')
+    if (!validApiPath(url)) throw new RangeError(t('invalidApiAddress'))
     const epoch = generation
     if (options.anonymous) {
-      if (termination && options.method === 'POST') throw new ApiError(409, { detail: 'Зачекайте, поки завершиться вихід з облікового запису.' })
+      if (termination && options.method === 'POST') throw new ApiError(409, { detail: t('waitForSignOutToFinish') })
       return exchange<T>(url, options)
     }
     const previous = current

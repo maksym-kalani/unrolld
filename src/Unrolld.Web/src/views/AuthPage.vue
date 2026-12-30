@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n/index.ts'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../api/client.ts'
@@ -17,17 +18,17 @@ const visible = reactive<Record<string, boolean>>({})
 const errorHeading = ref<HTMLElement>()
 let operation: AbortController | undefined
 const kind = computed(() => route.path === '/register' ? 'register' : route.path === '/password/forgot' ? 'forgot' : route.path === '/password/reset' ? 'reset' : 'login')
-const title = computed(() => ({ login: 'Увійти', register: 'Створити обліковий запис', forgot: 'Отримати код', reset: 'Змінити пароль' })[kind.value])
-const caption = computed(() => ({ login: 'Кампанії, ігри та люди за столом.', register: 'Зберігайте історію ваших ігор.', forgot: 'Відновлення доступу', reset: 'Новий пароль' })[kind.value])
+const title = computed(() => ({ login: t('signIn'), register: t('createAnAccount'), forgot: t('getACode'), reset: t('changePassword') })[kind.value])
+const caption = computed(() => ({ login: t('campaignsGamesAndPeopleAroundThe'), register: t('keepARecordOfTheGames'), forgot: t('recoverYourAccount'), reset: t('newPassword') })[kind.value])
 const fields = computed(() => {
-  const userName = { key: 'userName', text: 'Ім’я користувача', type: 'text', autocomplete: 'username', max: 256 } as const
-  const email = { key: 'email', text: 'Електронна пошта', type: 'email', autocomplete: 'email', max: 256 } as const
-  const password = { key: 'password', text: 'Пароль', type: 'password', autocomplete: kind.value === 'login' ? 'current-password' : 'new-password', max: 128 } as const
-  const newPassword = { ...password, key: 'newPassword', text: 'Новий пароль' } as const
+  const userName = { key: 'userName', text: t('username'), type: 'text', autocomplete: 'username', max: 256 } as const
+  const email = { key: 'email', text: t('emailAddress'), type: 'email', autocomplete: 'email', max: 256 } as const
+  const password = { key: 'password', text: t('password'), type: 'password', autocomplete: kind.value === 'login' ? 'current-password' : 'new-password', max: 128 } as const
+  const newPassword = { ...password, key: 'newPassword', text: t('newPassword') } as const
   if (kind.value === 'login') return [userName, password]
   if (kind.value === 'register') return [userName, email, password]
   if (kind.value === 'forgot') return [email]
-  return [email, { key: 'token', text: 'Код відновлення', type: 'text', autocomplete: 'one-time-code', max: undefined } as const, newPassword, { ...newPassword, key: 'confirmation', text: 'Повторіть пароль' } as const]
+  return [email, { key: 'token', text: t('recoveryCode'), type: 'text', autocomplete: 'one-time-code', max: undefined } as const, newPassword, { ...newPassword, key: 'confirmation', text: t('confirmPassword') } as const]
 })
 function clean() {
   operation?.abort()
@@ -46,7 +47,7 @@ async function submit() {
   message.value = ''
   fieldErrors.value = {}
   if (kind.value === 'reset' && values.newPassword !== values.confirmation) {
-    fieldErrors.value = { confirmation: ['Паролі мають збігатися.'] }
+    fieldErrors.value = { confirmation: [t('thePasswordsMustMatch')] }
     await nextTick()
     document.getElementById('auth-confirmation')?.focus()
     return
@@ -65,7 +66,7 @@ async function submit() {
     } else {
       await client.request('/api/auth/reset-password', { method: 'POST', anonymous: true, body: { email: values.email, token: values.token, newPassword: values.newPassword }, signal: request.signal })
       if (!request.signal.aborted) {
-        notice.value = 'Пароль змінено. Увійдіть із новим паролем.'
+        notice.value = t('passwordChangedSignInWithYour')
         await router.replace('/login')
       }
     }
@@ -91,8 +92,8 @@ async function submit() {
     <div class="auth-card">
       <h2>{{ title }}</h2>
       <div v-if="acknowledged" class="auth-ack">
-        <p role="status">Якщо обліковий запис може відновити доступ, ми надішлемо код на вказану адресу.</p>
-        <RouterLink class="button primary" to="/password/reset">Ввести код</RouterLink>
+        <p role="status">{{ t('ifTheAccountIsEligibleWe') }}</p>
+        <RouterLink class="button primary" to="/password/reset">{{ t('enterCode') }}</RouterLink>
       </div>
       <form v-else :aria-busy="pending" @submit.prevent="submit">
         <div v-if="message" ref="errorHeading" class="error-panel auth-error" role="alert" tabindex="-1">{{ message }}</div>
@@ -100,16 +101,16 @@ async function submit() {
           <label :for="`auth-${field.key}`">{{ field.text }}</label>
           <div class="auth-input-row">
             <input :id="`auth-${field.key}`" v-model="values[field.key]" :name="field.key" :type="visible[field.key] ? 'text' : field.type" :autocomplete="field.autocomplete" :maxlength="field.max" :minlength="field.type === 'password' ? 8 : undefined" :aria-invalid="errorsFor(field.key).length > 0 || undefined" :aria-describedby="errorsFor(field.key).length ? `error-${field.key}` : undefined" required>
-            <button v-if="field.type === 'password'" class="password-toggle" type="button" :aria-label="`${visible[field.key] ? 'Приховати' : 'Показати'}: ${field.text}`" :aria-pressed="visible[field.key] ?? false" @click="visible[field.key] = !visible[field.key]">{{ visible[field.key] ? 'Приховати' : 'Показати' }}</button>
+            <button v-if="field.type === 'password'" class="password-toggle" type="button" :aria-label="`${visible[field.key] ? t('hide') : t('show')}: ${field.text}`" :aria-pressed="visible[field.key] ?? false" @click="visible[field.key] = !visible[field.key]">{{ visible[field.key] ? t('hide') : t('show') }}</button>
           </div>
           <small v-if="errorsFor(field.key).length" :id="`error-${field.key}`" role="alert">{{ errorsFor(field.key).join(' ') }}</small>
         </div>
-        <p v-if="signoutPending" class="auth-pending" role="status">Завершуємо вихід на всіх пристроях…</p>
-        <button class="primary auth-submit" type="submit" :disabled="pending || signoutPending">{{ pending ? 'Надсилання…' : title }}</button>
+        <p v-if="signoutPending" class="auth-pending" role="status">{{ t('signingOutOnAllDevices') }}</p>
+        <button class="primary auth-submit" type="submit" :disabled="pending || signoutPending">{{ pending ? t('sending') : title }}</button>
       </form>
-      <nav class="auth-links" aria-label="Доступ до облікового запису">
-        <template v-if="kind === 'login'"><RouterLink to="/password/forgot">Забули пароль?</RouterLink><RouterLink to="/register">Створити обліковий запис</RouterLink></template>
-        <template v-else><RouterLink v-if="kind === 'reset'" to="/password/forgot">Отримати новий код</RouterLink><RouterLink v-if="kind === 'forgot' && !acknowledged" to="/password/reset">У мене вже є код</RouterLink><RouterLink to="/login">Повернутися до входу</RouterLink></template>
+      <nav class="auth-links" :aria-label="t('accountAccess')">
+        <template v-if="kind === 'login'"><RouterLink to="/password/forgot">{{ t('forgotYourPassword') }}</RouterLink><RouterLink to="/register">{{ t('createAnAccount') }}</RouterLink></template>
+        <template v-else><RouterLink v-if="kind === 'reset'" to="/password/forgot">{{ t('getANewCode') }}</RouterLink><RouterLink v-if="kind === 'forgot' && !acknowledged" to="/password/reset">{{ t('iAlreadyHaveACode') }}</RouterLink><RouterLink to="/login">{{ t('backToSignIn') }}</RouterLink></template>
       </nav>
     </div>
   </section>

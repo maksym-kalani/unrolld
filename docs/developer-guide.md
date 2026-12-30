@@ -44,6 +44,12 @@ Swagger is available at `http://localhost:8080/swagger` in the Development envir
 
 The first successful registration receives Admin. No account or password is seeded.
 
+## Frontend languages
+
+Add a message module in `src/Unrolld.Web/src/i18n/` to add a language.
+Use the same keys as `uk.ts`. Register the language code, display name, and messages in `languages.ts`.
+Run the frontend tests and build after you change a message module.
+
 ## Verification
 
 Run the solution tests from the development shell:

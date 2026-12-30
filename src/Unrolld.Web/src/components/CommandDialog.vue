@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n/index.ts'
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ApiError } from '../api/client.ts'
@@ -118,7 +119,7 @@ async function reconcile() {
     if (await gate.reconcile(key, confirm)) {
       recovery.delete(key)
       if (action.value === current) close()
-    } else if (action.value === current) error.value = 'Не вдалося перевірити зміни. Повторіть оновлення даних.'
+    } else if (action.value === current) error.value = t('couldNotVerifyTheChangesRefresh')
   } finally { if (action.value === current) pending.value = false }
 }
 </script>
@@ -128,18 +129,18 @@ async function reconcile() {
     <form v-if="action" class="dialog-body" :aria-busy="pending" @submit.prevent="submit">
       <h2 id="command-title">{{ action.title }}</h2>
       <p v-if="action.description">{{ action.description }}</p>
-      <div v-if="error || unknown" ref="summary" class="error-panel" role="alert" tabindex="-1">{{ error }} <p v-if="unknown">Перевірте актуальний стан перед повторною дією.</p></div>
+      <div v-if="error || unknown" ref="summary" class="error-panel" role="alert" tabindex="-1">{{ error }} <p v-if="unknown">{{ t('checkTheCurrentStateBeforeYou') }}</p></div>
       <div v-for="field in action.fields" :key="field.name" class="auth-field">
         <fieldset v-if="field.type === 'links'">
           <legend>{{ field.label }}</legend>
           <div v-for="(item, index) in links(field.name)" :key="index" class="task-group">
-            <label :for="`link-name-${index}`">Назва посилання {{ index + 1 }}</label>
+            <label :for="`link-name-${index}`">{{ t('linkName') }} {{ index + 1 }}</label>
             <input :id="`link-name-${index}`" v-model="item.name" maxlength="200">
-            <label :for="`link-url-${index}`">Адреса посилання {{ index + 1 }}</label>
+            <label :for="`link-url-${index}`">{{ t('linkAddress') }} {{ index + 1 }}</label>
             <input :id="`link-url-${index}`" v-model="item.url" type="url" maxlength="2000">
-            <div class="actions"><button type="button" :aria-label="`Підняти посилання ${index + 1}`" :disabled="index === 0" @click="moveLink(field.name,index,index - 1)">Вище</button><button type="button" :aria-label="`Опустити посилання ${index + 1}`" :disabled="index === links(field.name).length - 1" @click="moveLink(field.name,index,index + 1)">Нижче</button><button type="button" :aria-label="`Прибрати посилання ${index + 1}`" @click="links(field.name).splice(index,1)">Прибрати</button></div>
+            <div class="actions"><button type="button" :aria-label="t('moveLinkUp', { p1: index + 1 })" :disabled="index === 0" @click="moveLink(field.name,index,index - 1)">{{ t('up') }}</button><button type="button" :aria-label="t('moveLinkDown', { p1: index + 1 })" :disabled="index === links(field.name).length - 1" @click="moveLink(field.name,index,index + 1)">{{ t('down') }}</button><button type="button" :aria-label="t('removeLink', { p1: index + 1 })" @click="links(field.name).splice(index,1)">{{ t('remove') }}</button></div>
           </div>
-          <button v-if="links(field.name).length < (field.max ?? Infinity)" type="button" @click="links(field.name).push({ name: '', url: '' })">Додати посилання</button>
+          <button v-if="links(field.name).length < (field.max ?? Infinity)" type="button" @click="links(field.name).push({ name: '', url: '' })">{{ t('addLink') }}</button>
         </fieldset>
         <fieldset v-else-if="field.type === 'multi'" class="weekday-options">
           <legend>{{ field.label }}</legend>
@@ -151,14 +152,14 @@ async function reconcile() {
           <select v-else-if="field.type === 'select'" :id="`command-${field.name}`" :value="String(values[field.name] ?? '')" :required="field.required" @change="values[field.name] = ($event.target as HTMLSelectElement).value"><option v-for="option in field.options" :key="option.value" :value="option.value">{{ option.label }}</option></select>
           <input v-else-if="field.type === 'file'" :id="`command-${field.name}`" type="file" :accept="field.accept" :required="field.required" @change="file($event, field.name)">
           <input v-else :id="`command-${field.name}`" v-model="values[field.name]" :type="field.type ?? 'text'" :required="field.required" :maxlength="field.type === 'number' ? undefined : field.max" :min="field.min" :max="field.type === 'number' ? field.max : undefined" :aria-invalid="!!fieldError(field.name) || undefined" :aria-describedby="fieldError(field.name) ? `command-error-${field.name}` : undefined">
-          <img v-if="field.type === 'file' && preview" class="file-preview" :src="preview" alt="Попередній вигляд обраного зображення" @error="clearPreview">
+          <img v-if="field.type === 'file' && preview" class="file-preview" :src="preview" :alt="t('previewOfTheSelectedImage')" @error="clearPreview">
         </template>
         <small v-if="fieldError(field.name)" :id="`command-error-${field.name}`" role="alert">{{ fieldError(field.name) }}</small>
       </div>
       <div class="dialog-actions">
-        <button v-if="unknown" class="primary" type="button" :disabled="pending" @click="reconcile">Оновити дані</button>
-        <button v-else class="primary" type="submit" :disabled="pending || busyElsewhere">{{ pending || busyElsewhere ? 'Надсилання…' : action.submit }}</button>
-        <button type="button" :disabled="pending" @click="close">Закрити</button>
+        <button v-if="unknown" class="primary" type="button" :disabled="pending" @click="reconcile">{{ t('refreshData') }}</button>
+        <button v-else class="primary" type="submit" :disabled="pending || busyElsewhere">{{ pending || busyElsewhere ? t('sending') : action.submit }}</button>
+        <button type="button" :disabled="pending" @click="close">{{ t('close') }}</button>
       </div>
     </form>
   </dialog>

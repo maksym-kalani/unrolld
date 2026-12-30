@@ -34,10 +34,16 @@ Show an offline page with a retry action on a failed offline launch. Do not reta
 | WEB-06 | A user opens a saved application link | The application restores the route and applicable filters after any required sign-in. |
 | WEB-07 | A user visits the public service address | The browser opens the application and reaches the service through the same HTTPS address. |
 | WEB-08 | A developer starts the API with `dotnet run` in the project shell | The site and the API open on the same address. A separate frontend server is not necessary. |
+| WEB-09 | A user opens the default signed-in page or selects the logo | The feed opens. It is the first main navigation item. A saved link still opens its destination. |
+| WEB-10 | A user opens the main navigation | My campaigns and Users identify the two lists. The user selects their name and avatar to open their account. |
+| WEB-11 | A staff user opens Administration | One entry opens the staff area. Accounts, Restrictions, and Catalog management share the same tabs. |
+| WEB-12 | A user receives a campaign invitation | Notifications shows an actionable card in the message. A pending invitation stays available on that page without its message. |
+| WEB-13 | A user opens the site or selects a language | The interface starts in Ukrainian by default. The browser saves the selection of Ukrainian or English across launches. |
 
 ## Confirmed decisions and precedents
 
 Task 317 and comment 38 record the approved design and service requirements. The accepted implementation plan sets the offline and session behavior.
+The user approved the navigation, invitation cards, and language changes in follow-up decisions. The Users list puts each name directly after the avatar.
 
 ## Open questions
 
