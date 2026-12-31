@@ -73,7 +73,7 @@ test('self keeps the owner editor but has no staff write controls', async () => 
   for (const actor of [['Admin'], ['Moderator']]) {
     const html = await renderProfile(actor, actor, true)
     assert.match(html, /aria-label="Account"/)
-    assert.match(html, /Edit links/)
+    assert.match(html, /<button[^>]*class="profile-links-edit"[^>]*aria-label="Add link"[^>]*>/)
     assert.doesNotMatch(moderation(html), /Restrict access|Add role|Edit links|Delete account/)
   }
 })

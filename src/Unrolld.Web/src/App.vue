@@ -23,11 +23,12 @@ const links = computed(() => [
   ['/feed', t('feed')], ['/campaigns', t('myCampaigns')], ['/catalog', t('gameCatalog')], ['/users', t('users')],
   ['/notifications', t('notifications')], ...(staff() ? [['/staff', t('administration')]] : []),
 ])
-const { value: avatar } = useLoad(async signal => {
+const { value: avatar, reload: reloadAvatar } = useLoad(async signal => {
   if (!viewer.value) return null
   const profile = await client.request<Profile>(`/api/users/${viewer.value.id}`, { signal })
   return profile.profilePictureId ?? null
-}, () => `${identity.value}:${profilePictureVersion.value}`)
+}, () => String(identity.value))
+watch(profilePictureVersion, () => { void reloadAvatar(true) })
 const { value: count, loading: loadingCount, reload: reloadCount } = useLoad(async signal => {
   if (!viewer.value) return null
   return (await client.request<{ count: number }>('/api/notifications/unseen-count', { signal })).count

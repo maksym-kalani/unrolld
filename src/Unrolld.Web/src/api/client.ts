@@ -3,7 +3,7 @@ import { parse, stringify } from 'lossless-json'
 
 export type Id = number | bigint
 export type Credentials = { accessToken: string; refreshToken: string; expiresAt: string }
-export type RequestOptions = { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; anonymous?: boolean; signal?: AbortSignal; binary?: boolean }
+export type RequestOptions = { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; anonymous?: boolean; signal?: AbortSignal; binary?: boolean; cache?: 'default' | 'reload' }
 export type Problem = { title?: string; detail?: string; traceId?: string; errors?: Record<string, string[]> }
 
 export class ApiError extends Error {
@@ -81,7 +81,9 @@ export function createClient(send: (url: string, init: RequestInit) => Promise<R
     try {
       response = await send(url, {
         method, headers, body, signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
-        credentials: browserSession ? 'same-origin' : 'omit', cache: 'no-store', redirect: 'error',
+        credentials: browserSession ? 'same-origin' : 'omit',
+        cache: bearer && method === 'GET' && options.binary && /^\/api\/files\/[1-9]\d*$/.test(url) ? options.cache ?? 'no-store' : 'no-store',
+        redirect: 'error',
       })
     } catch (error) {
       if (options.signal?.aborted) throw error

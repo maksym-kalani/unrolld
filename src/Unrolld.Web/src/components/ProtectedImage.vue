@@ -12,13 +12,13 @@ function clear() {
   if (image.value) URL.revokeObjectURL(image.value)
   image.value = ''
 }
-watch(() => [props.file, props.version, identity.value], async () => {
+watch(() => [props.file, props.version, identity.value], async (_, previous) => {
   clear()
   if (props.file == null) return
   const operation = new AbortController()
   request = operation
   try {
-    const blob = await client.request<Blob>(`/api/files/${encodeId(props.file)}`, { binary: true, signal: operation.signal })
+    const blob = await client.request<Blob>(`/api/files/${encodeId(props.file)}`, { binary: true, signal: operation.signal, cache: previous && props.version !== previous[1] ? 'reload' : 'default' })
     if (!operation.signal.aborted && ['image/png', 'image/jpeg', 'image/webp'].includes(blob.type)) image.value = URL.createObjectURL(blob)
   } catch { if (!operation.signal.aborted) image.value = '' }
 }, { immediate: true })

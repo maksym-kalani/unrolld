@@ -33,7 +33,10 @@ client.subscribe((credentials, expired) => {
   sessionExpired.value = expired
   if (expired) setBrowserSession(false)
   const next = credentials ? claims(credentials.accessToken) : null
-  if (next?.id !== viewer.value?.id) identity.value++
+  if (next?.id !== viewer.value?.id) {
+    notice.value = ''
+    identity.value++
+  }
   viewer.value = next
 })
 
