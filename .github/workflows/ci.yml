@@ -143,11 +143,17 @@ jobs:
           fi
           docker tag "$LOCAL_IMAGE" "$IMAGE:sha-$GITHUB_SHA"
           docker push "$IMAGE:sha-$GITHUB_SHA" 2>&1 | tee "$PUBLICATION_DIR/push.log"
-          digest="$(awk '$2 == "digest:" { print $3 }' "$PUBLICATION_DIR/push.log")"
-          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+          push_digests=()
+          while read -r _ field value _; do
+            if [[ "$field" == digest: ]]; then
+              push_digests+=("$value")
+            fi
+          done < "$PUBLICATION_DIR/push.log"
+          if [[ ${#push_digests[@]} -ne 1 || ! ${push_digests[0]} =~ ^sha256:[0-9a-f]{64}$ ]]; then
             echo "::error::The registry did not return one valid manifest digest."
             exit 1
           fi
+          digest="${push_digests[0]}"
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
           printf '### API image\n\n- Image: %s:sha-%s\n- Digest: %s\n' \
             "$IMAGE" "$GITHUB_SHA" "$digest" >> "$GITHUB_STEP_SUMMARY"
@@ -168,10 +174,15 @@ jobs:
               echo "::error::Anonymous pull failed for $reference. A package admin must set a new GHCR package to Public in the GitHub UI."
               exit 1
             fi
-            pulled_digest="$(awk '$1 == "Digest:" { print $2 }' "$PUBLICATION_DIR/pull.log")"
+            pull_digests=()
+            while read -r field value _; do
+              if [[ "$field" == Digest: ]]; then
+                pull_digests+=("$value")
+              fi
+            done < "$PUBLICATION_DIR/pull.log"
             revision="$(DOCKER_CONFIG="$PUBLICATION_DIR/anonymous" docker image inspect \
               --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$reference")"
-            if [[ "$pulled_digest" != "$IMAGE_DIGEST" || "$revision" != "$GITHUB_SHA" ]]; then
+            if [[ ${#pull_digests[@]} -ne 1 || "${pull_digests[0]}" != "$IMAGE_DIGEST" || "$revision" != "$GITHUB_SHA" ]]; then
               echo "::error::Anonymous pull of $reference does not match the published digest and revision."
               exit 1
             fi
