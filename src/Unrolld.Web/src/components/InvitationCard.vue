@@ -12,7 +12,7 @@ const emit = defineEmits<{ respond: [decision: 'accept' | 'decline'] }>()
   <div class="identity-text">
     <EventSentence :item="invitation" />
     <small><time :datetime="invitation.createdAt">{{ instanceTime(invitation.createdAtLocal) }}</time> · {{ label(invitation.campaignStatus) }}</small>
-    <div class="actions invitation-actions">
+    <div class="actions invitation-actions task-actions">
       <button type="button" :disabled="busy || invitation.campaignStatus === 'Ended'" @click="emit('respond', 'accept')">{{ t('accept') }}</button>
       <button type="button" :disabled="busy" @click="emit('respond', 'decline')">{{ t('decline') }}</button>
     </div>

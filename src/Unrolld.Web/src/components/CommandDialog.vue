@@ -152,7 +152,7 @@ async function reconcile() {
           <div v-for="(item, index) in links(field.name)" :key="index" class="link-row">
             <label>{{ t('linkName') }} {{ index + 1 }}<input v-model="item.name" maxlength="200"></label>
             <label>{{ t('linkAddress') }} {{ index + 1 }}<input v-model="item.url" type="text" inputmode="url" maxlength="2000"></label>
-            <div class="actions"><button type="button" :aria-label="t('moveLinkUp', { p1: index + 1 })" :disabled="index === 0" @click="moveLink(field.name,index,index - 1)">{{ t('up') }}</button><button type="button" :aria-label="t('moveLinkDown', { p1: index + 1 })" :disabled="index === links(field.name).length - 1" @click="moveLink(field.name,index,index + 1)">{{ t('down') }}</button><button type="button" :aria-label="t('removeLink', { p1: index + 1 })" @click="links(field.name).splice(index,1)">{{ t('remove') }}</button></div>
+            <div class="actions task-actions"><button type="button" :aria-label="t('moveLinkUp', { p1: index + 1 })" :disabled="index === 0" @click="moveLink(field.name,index,index - 1)">{{ t('up') }}</button><button type="button" :aria-label="t('moveLinkDown', { p1: index + 1 })" :disabled="index === links(field.name).length - 1" @click="moveLink(field.name,index,index + 1)">{{ t('down') }}</button><button type="button" :aria-label="t('removeLink', { p1: index + 1 })" @click="links(field.name).splice(index,1)">{{ t('remove') }}</button></div>
           </div>
           <button v-if="links(field.name).length < (field.max ?? Infinity)" type="button" @click="links(field.name).push({ name: '', url: '' })">{{ t('addLink') }}</button>
         </fieldset>

@@ -90,7 +90,7 @@ function changePassword() {
       <template v-else>
         <section class="task-section"><h2>{{ t('profile') }}</h2><dl class="facts"><dt>ID</dt><dd>{{ value.profile.id }}</dd><dt>{{ t('roles') }}</dt><dd>{{ value.profile.roles.map(label).join(', ') }}</dd><dt>{{ t('joined') }}</dt><dd>{{ dateTime(value.profile.createdAt) }}</dd></dl></section>
         <section class="task-section profile-links">
-          <div class="section-heading"><h2>{{ t('links') }}</h2><button v-if="own" type="button" @click="links(value.profile.links)">{{ value.profile.links.length ? t('editLinks') : t('addLink') }}</button></div>
+          <div class="section-heading"><h2>{{ t('links') }}</h2></div>
           <p v-if="!value.profile.links.length" class="empty">{{ t('noLinksYet') }}</p>
           <ul v-else class="clean-list external-links">
             <li v-for="(item, index) in value.profile.links" :key="index">
@@ -98,6 +98,10 @@ function changePassword() {
               <template v-else><span>{{ item.label }}</span><span class="saved-link-address">{{ item.url }}</span></template>
             </li>
           </ul>
+          <button v-if="own" class="profile-links-edit" type="button" :aria-label="t(value.profile.links.length ? 'editLinks' : 'addLink')" :title="t(value.profile.links.length ? 'editLinks' : 'addLink')" @click="links(value.profile.links)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 16-1 5 5-1L20 8a2.8 2.8 0 0 0-4-4L4 16Zm9-9 4 4"/></svg>
+            {{ value.profile.links.length ? t('editLinks') : t('addLink') }}
+          </button>
         </section>
         <section v-if="campaignsLoading || campaignsError || campaigns?.items.length" class="task-section">
           <div class="section-heading"><h2>{{ t('campaigns') }}</h2></div>

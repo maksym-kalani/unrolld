@@ -239,7 +239,7 @@ function historyDetails(item: CampaignEvent) {
           <RouterLink :to="{ ...tabLink('sessions'), query: { ...tabLink('sessions').query, page: query.read('sessionPage') || undefined, status: query.read('sessionStatus') || undefined, pastPage: query.read('pastPage') || undefined } }">{{ t('allSessions') }}</RouterLink>
           <div class="section-heading"><h2>{{ dateOnly(value.session.date) }}</h2><span>{{ label(value.session.status) }}</span></div>
           <p>{{ t('sessionGameMaster') }} {{ name(value.session.masterUserId) }}</p>
-          <div v-if="writable(value.campaign) && member(value.campaign)" class="actions task-group">
+          <div v-if="writable(value.campaign) && member(value.campaign)" class="actions task-actions task-group">
             <button v-if="!value.past && (value.session.date || (manager(value.campaign) && value.campaign.status === 'Ongoing'))" type="button" @click="dateDialog(value.session)">{{ value.session.date ? t('reschedule') : t('setDate') }}</button>
             <template v-if="!value.campaign.isOneshot && value.session.date">
               <button v-if="value.session.isExplicitlyCancelled || value.session.status !== 'Cancelled'" type="button" :disabled="busy" @click="cancelSession(value.session)">{{ value.session.isExplicitlyCancelled ? t('restoreSession') : t('cancelSession') }}</button>
@@ -264,7 +264,7 @@ function historyDetails(item: CampaignEvent) {
                   <h3><RouterLink :to="sessionLink(session)">{{ dateOnly(session.date) }}</RouterLink></h3>
                   <span class="status">{{ label(session.status) }}</span>
                 </div>
-                <div v-if="writable(value.campaign) && member(value.campaign)" class="actions">
+                <div v-if="writable(value.campaign) && member(value.campaign)" class="actions task-actions">
                   <button v-if="!past && (session.date || (manager(value.campaign) && value.campaign.status === 'Ongoing'))" type="button" @click="dateDialog(session)">{{ session.date ? t('reschedule') : t('setDate') }}</button>
                   <template v-if="session.date">
                     <button v-if="!value.campaign.isOneshot && (session.isExplicitlyCancelled || session.status !== 'Cancelled')" type="button" :disabled="busy" @click="cancelSession(session)">{{ session.isExplicitlyCancelled ? t('restoreSession') : t('cancelSession') }}</button>
@@ -287,7 +287,7 @@ function historyDetails(item: CampaignEvent) {
               {{ hero.name }}<ProtectedImage v-if="hero.pictureId" :file="hero.pictureId" variant="avatar" />
             </li>
           </ul>
-          <div v-if="manager(value.campaign) && writable(value.campaign) && !same(id, value.campaign.masterUserId)" class="actions">
+          <div v-if="manager(value.campaign) && writable(value.campaign) && !same(id, value.campaign.masterUserId)" class="actions task-actions">
             <button type="button" @click="command(t('transferGameMasterRole'), 'PUT', '/master', { title: t('transferQuestion', { p1: name(id) }), description: t('transferEffect'), cancel: t('keepMaster'), body: () => ({ userId: id }) })">{{ t('transferGameMasterRole') }}</button>
             <button v-if="!same(id, value.campaign.creatorUserId) && !same(id, viewer?.id)" type="button" @click="command(t('removeParticipant'), 'DELETE', `/participants/${encodeId(id)}`, { title: t('removeMemberQuestion', { p1: name(id) }), description: t('removeMemberEffect'), cancel: t('keepMember') })">{{ t('remove2') }}</button>
           </div>
@@ -299,7 +299,7 @@ function historyDetails(item: CampaignEvent) {
         <p v-if="!value.characters?.items.length" class="empty">{{ t('noCharactersYet') }}</p>
         <ul v-else class="record-list clean-list"><li v-for="item in value.characters.items" :key="String(item.id)" class="record">
           <div class="identity"><ProtectedImage :file="item.pictureId" variant="avatar" :fallback="item.name.slice(0, 1)" /><div><h3>{{ item.name }}</h3><small>{{ name(item.userId) }} · {{ item.isActive ? t('active') : t('inactive') }}</small></div></div>
-          <div v-if="characterWriter(value.campaign) && same(item.userId, viewer?.id)" class="actions"><button type="button" @click="character(item)">{{ t('edit') }}</button><button type="button" @click="picture(item)">{{ t('uploadPortrait') }}</button><button v-if="item.pictureId" type="button" @click="command(t('deletePortrait'), 'DELETE', `/characters/${encodeId(item.id)}/picture`, { title: t('portraitQuestion', { p1: item.name }), description: t('portraitEffect'), cancel: t('keepImage') })">{{ t('deletePortrait') }}</button><button type="button" @click="command(t('deleteCharacter'), 'DELETE', `/characters/${encodeId(item.id)}`, { title: t('characterQuestion', { p1: item.name }), description: t('characterEffect'), submit: t('deleteForever'), cancel: t('keepCharacter') })">{{ t('deleteCharacter') }}</button></div>
+          <div v-if="characterWriter(value.campaign) && same(item.userId, viewer?.id)" class="actions task-actions"><button type="button" @click="character(item)">{{ t('edit') }}</button><button type="button" @click="picture(item)">{{ t('uploadPortrait') }}</button><button v-if="item.pictureId" type="button" @click="command(t('deletePortrait'), 'DELETE', `/characters/${encodeId(item.id)}/picture`, { title: t('portraitQuestion', { p1: item.name }), description: t('portraitEffect'), cancel: t('keepImage') })">{{ t('deletePortrait') }}</button><button type="button" @click="command(t('deleteCharacter'), 'DELETE', `/characters/${encodeId(item.id)}`, { title: t('characterQuestion', { p1: item.name }), description: t('characterEffect'), submit: t('deleteForever'), cancel: t('keepCharacter') })">{{ t('deleteCharacter') }}</button></div>
         </li></ul>
         <Pager v-if="value.characters" :page="value.characters.page" :total-pages="value.characters.totalPages" @change="query.toPage" />
       </section>
@@ -308,7 +308,7 @@ function historyDetails(item: CampaignEvent) {
       <section class="about-panel">
         <h2>{{ t('aboutTheCampaign') }}</h2>
         <ProtectedImage v-if="value.campaign.pictureId" :file="value.campaign.pictureId" variant="campaign-picture" :alt="value.campaign.name" />
-        <div v-if="manager(value.campaign) && writable(value.campaign)" class="actions">
+        <div v-if="manager(value.campaign) && writable(value.campaign)" class="actions task-actions">
           <button type="button" @click="campaignPicture(value.campaign)">{{ value.campaign.pictureId ? t('replaceImage') : t('uploadImage') }}</button>
           <button v-if="value.campaign.pictureId" type="button" @click="command(t('deleteImage'), 'DELETE', '/picture', { title: t('campaignImageQuestion', { p1: value.campaign.name }), description: t('campaignImageEffect'), cancel: t('keepImage') })">{{ t('deleteImage') }}</button>
         </div>
@@ -324,7 +324,7 @@ function historyDetails(item: CampaignEvent) {
         </dl>
       </section>
       <section v-if="manager(value.campaign)" class="management-panel">
-        <h2>{{ t('campaignManagement') }}</h2><div class="task-group"><h3>{{ t('campaignStatus') }}</h3><div class="actions"><button v-for="status in ['Ongoing','Paused','Ended'].filter(status => status !== value!.campaign.status && (status !== 'Paused' || value!.campaign.status !== 'Ended'))" :key="status" type="button" :disabled="busy" @click="changeStatus(value.campaign, status)">{{ status === 'Ended' ? t('end') : status === 'Paused' ? t('pause') : t('restore') }}</button></div></div>
+        <h2>{{ t('campaignManagement') }}</h2><div class="task-group"><h3>{{ t('campaignStatus') }}</h3><div class="actions task-actions"><button v-for="status in ['Ongoing','Paused','Ended'].filter(status => status !== value!.campaign.status && (status !== 'Paused' || value!.campaign.status !== 'Ended'))" :key="status" type="button" :disabled="busy" @click="changeStatus(value.campaign, status)">{{ status === 'Ended' ? t('end') : status === 'Paused' ? t('pause') : t('restore') }}</button></div></div>
           <div class="task-group"><h3>{{ value.campaign.isOneshot ? t('gameFormat') : t('schedule') }}</h3><button v-if="value.campaign.isOneshot" type="button" @click="schedule(value.campaign, true)">{{ t('convertToACampaign') }}</button><button v-else-if="writable(value.campaign)" type="button" @click="schedule(value.campaign)">{{ t('changeSchedule') }}</button></div>
       </section>
       </aside>

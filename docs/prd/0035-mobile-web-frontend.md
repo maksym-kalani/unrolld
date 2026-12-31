@@ -57,7 +57,7 @@ Do not show a raw request error or status code. Keep form validation separate.
 | WEB-22 | A user selects a game or writes a review | Change favorites or wishlist with one activation. Select one to five stars by touch, mouse, or keyboard. |
 | WEB-23 | A user sees a game name or opens a game | Show the available logo immediately before the name at text height. Keep the original proportions of logos and full covers. |
 | WEB-24 | A user browses games or staff create a game | Show cards with large covers, tags, descriptions, and “Перейти”. Save comma-separated tags and the new game together. Reject invalid tags before creation. |
-| WEB-25 | A user opens a detail page | Use headings and space instead of repeated rules between sections and rows. Keep actions near their subject. |
+| WEB-25 | A user opens a detail page | Use headings and space instead of repeated rules between sections and rows. Keep actions near their subject. On phones, stack saved links and comparable rectangular task actions vertically. Give each action in a group the same width and equal gaps. |
 | WEB-26 | A user selects a campaign or oneshot image | Allow one JPEG, PNG, or WebP up to 10 MiB. Check the selection before creation. If upload fails, keep the campaign and permit another upload. |
 | WEB-27 | A user opens a saved campaign | Readers can see its image. Only the active creator or current master can add, replace, or remove it before the campaign ends. |
 | WEB-28 | A user opens a list | Cards share surfaces, spacing, headings and action placement. Align the desktop language and profile rows. Use the supplied Unrolld identity in the app, launcher, offline page and recovery email. |
@@ -86,6 +86,9 @@ Do not show a raw request error or status code. Keep form validation separate.
 | WEB-51 | A protected page cannot load because the user must sign in again. | Open sign-in instead of a 401 error card. Show “Увійдіть знову, щоб продовжити”. After sign-in, return to the permitted page with its filters. Keep incorrect password errors on the form. |
 
 ## Confirmed decisions and precedents
+
+The user approved profile link action variant B. Put the owner's Add link or Edit links button below the empty text or saved list, aligned left. Use subtle underlined text, the avatar pencil shape and a tap target of at least 44 pixels. Do not show the link action on other profiles. Retain saved addresses that cannot be linked.
+The user approved equal-width mobile task actions for staff accounts, campaign details, game management, media, reviews, files, invitations and link editor rows. Keep desktop layouts, icon toggles, navigation, pagers, dialog footers and deliberate single-action layouts unchanged. Use the existing brown primary style only for the staff account Delete account trigger among the existing delete controls. Keep its confirmation.
 
 The user selected separate image uploads, date filters, participant selection, and initial tags in the web review.
 This revision adds only the campaign image from [phase 2](0011-file-uploads.md#scope). Other campaign files remain outside scope.
