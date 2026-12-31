@@ -60,6 +60,7 @@ Use the existing return path filter and role check. Show the localized sign-in p
 Keep invalid credentials, password changes and intentional sign-out separate from session expiry.
 For other load errors, center a Vellum card below the heading and filters. Use localized explanations, not raw response text.
 Use a brown retry button for temporary errors and a navigation action for denied or missing records. Keep form errors inline.
+On registration, show the unmet password requirements below the field as the user types. Announce changes and completion to assistive technology. Keep server-side password validation unchanged.
 
 ## Detail pages and actions
 
