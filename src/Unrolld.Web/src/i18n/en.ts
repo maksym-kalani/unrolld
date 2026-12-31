@@ -258,6 +258,8 @@ export default {
   campaignFilters: "Campaign filters",
   apply: "Apply",
   catalogFilters: "Catalog filters",
+  sorting: "Sorting",
+  noLinksYet: "No links yet.",
   active2: "Active",
   deleted: "Deleted",
   commaSeparatedTags: "Comma-separated tags",

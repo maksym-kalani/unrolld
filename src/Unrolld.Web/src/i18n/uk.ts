@@ -256,6 +256,8 @@ export default {
   campaignFilters: "Фільтри кампаній",
   apply: "Застосувати",
   catalogFilters: "Фільтри каталогу",
+  sorting: "Сортування",
+  noLinksYet: "Посилань ще немає.",
   active2: "Активні",
   deleted: "Видалені",
   commaSeparatedTags: "Теги через кому",

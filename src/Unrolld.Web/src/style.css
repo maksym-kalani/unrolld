@@ -420,8 +420,14 @@ code {overflow-wrap:anywhere;font-size:.85em}
 .clean-list {list-style:none;margin:0;padding:0}
 .pre-line {white-space:pre-line}
 .message {padding:.8rem 0;display:flex;align-items:center;justify-content:space-between;gap:.75rem}
-.filter-bar>label {display:grid;gap:.3rem;flex:1 1 9.5rem;max-width:22rem;min-width:0;font-size:.88rem}
-.filter-bar>label input:not([type=checkbox]),.filter-bar>label select {width:100%;min-width:0}
+.filter-bar>label,.filter-fields>label {display:grid;gap:.3rem;flex:1 1 9.5rem;max-width:22rem;min-width:0;font-size:.88rem}
+.filter-bar>label input:not([type=checkbox]),.filter-bar>label select,.filter-fields input,.filter-fields select {width:100%;min-width:0}
+.list-controls {align-items:flex-start}
+.list-controls>details {flex:1 1 16rem;min-width:0;border:1px solid var(--soft-line);border-radius:.45rem;background:var(--sheet)}
+.list-controls summary {cursor:pointer;padding:.7rem .85rem;font-weight:600;color:var(--link);min-height:2.75rem}
+.filter-fields {display:flex;flex-wrap:wrap;gap:.75rem;padding:.25rem .85rem .85rem}
+.profile-links li {min-width:0;max-width:100%;overflow-wrap:anywhere}
+.saved-link-address {display:block;color:var(--muted);font-size:.9rem}
 .message>button {flex-shrink:0}
 .facts:has(>dt) {grid-template-columns:minmax(7rem,1fr) minmax(0,3fr);align-items:start;column-gap:1rem}
 .facts:has(>dt)>dt,.facts:has(>dt)>dd {margin:0;padding:.5rem 0}
@@ -489,4 +495,4 @@ label>input:not([type=checkbox]),label>select,.auth-field input:not([type=checkb
 .link-row input {width:100%;min-width:0}
 .link-row .actions {grid-column:1/-1}
 .link-row button {font-size:.86rem;padding:.5rem .7rem}
-@media (max-width:760px) {.filter-bar>label {max-width:none;flex-basis:100%}.facts:has(>dt) {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.task-dialog .dialog-body {padding:1.1rem}.message {flex-wrap:wrap}}
+@media (max-width:760px) {.filter-bar>label,.filter-fields>label {max-width:none;flex-basis:100%}.facts:has(>dt) {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.task-dialog .dialog-body {padding:1.1rem}.message {flex-wrap:wrap}}

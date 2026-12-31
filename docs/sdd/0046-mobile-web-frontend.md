@@ -24,7 +24,7 @@ The approved round7 handoff supplies the screen inventory, visual tokens, fonts,
 
 ## Components and data
 
-`src/Unrolld.Web` contains Vue views, routing, interaction helpers, and an API client. The client preserves JSON integer identifiers and the distinction between calendar dates and instants. API reads are scoped to the current identity. Protected files use authorized fetches and scoped object URLs. A replacement invalidates the previous bytes even when the file ID is unchanged.
+`src/Unrolld.Web` contains Vue views, routing, interaction helpers, and an API client. The client preserves JSON integer identifiers and the distinction between calendar dates and instants. API reads are scoped to the current identity. Protected files use authorized fetches and scoped object URLs. Displayed images use the standard browser HTTP cache under the stored-file private response policy and `Vary: Authorization`. JSON, authentication, PDF requests and the service worker stay unchanged. A replacement invalidates the previous bytes even when the file ID is unchanged. An explicit image version change uses `cache: 'reload'` to update the browser cache. Keep the image component and current file reference during the replacement refresh. Later navigation uses the normal cache mode. Do not add a manual file store or offline private pages.
 
 ## Contracts and access control
 
@@ -83,6 +83,8 @@ Use `CommandDialog` for the format choice, file preview, and a radio group of fi
 ## Shared lists and brand assets
 
 Use common card styles for lists. Use one review component for profiles and games. Read the game and visible author from the review page. Use the directory avatar pattern in the staff list. If `pictureId` is present, use `ProtectedImage` for a thumbnail in the campaign link.
+
+Show saved profile links in a separate Links section on each visible profile. Put one owner link action beside its heading. Use Add link for an empty list and the existing `linkFields` and `CommandDialog` editor. Keep accepted addresses that `safeExternal` cannot link visible as label and address text, without an `href`. Use a text input with `inputmode="url"` in the shared link editor so native URL parsing does not block values accepted by the API's `[Url]` rule. Keep API validation, link order, limits and permissions unchanged.
 
 Put account actions at the bottom of the owner's profile overview. Use one column with equal button widths and gaps.
 Put the account-wide sign-out button last. Use the danger color when the button is available.
@@ -143,6 +145,8 @@ Use a generic sentence when details are unavailable. Keep timestamps, invitation
 Use optional `gameLogoId` from the [campaign list](0031-campaign-creation-and-discovery.md#directory-and-detail-queries), [feed](0044-followed-user-activity-feed.md#contracts-and-access-control), [invitations](0034-campaign-invitations.md#contracts-and-access-control) and [notifications](0027-notifications.md#contracts-and-access-control).
 Show the logo immediately before either campaign mode's name. Include profile lists and campaign headings. Keep the campaign thumbnail separate.
 Do not request a game or user record per event. Keep image access through `ProtectedImage`.
+
+Where a list has interactive filters and sorting, put them in two independent native `details` sections. Start both sections closed. Keep their controls mounted and keep one `.primary` submit button outside the sections. Preserve draft values, query and paging behavior, and the catalog staff-state sort guard. Filter-only lists and fixed API sorts stay unchanged.
 
 Apply `.primary` to all `.filter-bar` submit buttons, including search and staff controls. Reuse the campaign invite button colors.
 In `CommandDialog`, retain the labeled checkbox inputs and their current Vue models. Give each boolean control the `switch` role.

@@ -63,7 +63,7 @@ function changePassword() {
 </script>
 
 <template>
-  <LoadState :loading="loading" :error="error" @retry="reload()">
+  <LoadState :loading="loading && !value" :error="error" @retry="reload()">
     <template v-if="value">
       <header class="page-heading">
         <nav class="breadcrumb" :aria-label="t('breadcrumb')"><RouterLink :to="back">{{ back.startsWith('/staff') ? t('accounts') : t('users') }}</RouterLink></nav>
@@ -88,7 +88,17 @@ function changePassword() {
       </div>
       <section v-else-if="value.reviews" class="task-section"><h2>{{ t('reviews') }}</h2><p v-if="!value.reviews.items.length" class="empty">{{ t('noReviewsYet') }}</p><ul v-else class="record-list clean-list"><ReviewCard v-for="review in value.reviews.items" :key="String(review.id)" :review="review" show-game /></ul><Pager :page="value.reviews.page" :total-pages="value.reviews.totalPages" @change="query.toPage" /></section>
       <template v-else>
-        <section class="task-section"><h2>{{ t('profile') }}</h2><dl class="facts"><dt>ID</dt><dd>{{ value.profile.id }}</dd><dt>{{ t('roles') }}</dt><dd>{{ value.profile.roles.map(label).join(', ') }}</dd><dt>{{ t('joined') }}</dt><dd>{{ dateTime(value.profile.createdAt) }}</dd></dl><ul v-if="value.profile.links.length" class="clean-list external-links"><template v-for="(item, index) in value.profile.links" :key="index"><li v-if="safeExternal(item.url)"><a :href="safeExternal(item.url)" target="_blank" rel="noopener noreferrer">{{ item.label }}</a></li></template></ul></section>
+        <section class="task-section"><h2>{{ t('profile') }}</h2><dl class="facts"><dt>ID</dt><dd>{{ value.profile.id }}</dd><dt>{{ t('roles') }}</dt><dd>{{ value.profile.roles.map(label).join(', ') }}</dd><dt>{{ t('joined') }}</dt><dd>{{ dateTime(value.profile.createdAt) }}</dd></dl></section>
+        <section class="task-section profile-links">
+          <div class="section-heading"><h2>{{ t('links') }}</h2><button v-if="own" type="button" @click="links(value.profile.links)">{{ value.profile.links.length ? t('editLinks') : t('addLink') }}</button></div>
+          <p v-if="!value.profile.links.length" class="empty">{{ t('noLinksYet') }}</p>
+          <ul v-else class="clean-list external-links">
+            <li v-for="(item, index) in value.profile.links" :key="index">
+              <a v-if="safeExternal(item.url)" :href="safeExternal(item.url)" target="_blank" rel="noopener noreferrer">{{ item.label }}</a>
+              <template v-else><span>{{ item.label }}</span><span class="saved-link-address">{{ item.url }}</span></template>
+            </li>
+          </ul>
+        </section>
         <section v-if="campaignsLoading || campaignsError || campaigns?.items.length" class="task-section">
           <div class="section-heading"><h2>{{ t('campaigns') }}</h2></div>
           <LoadState :loading="campaignsLoading" :error="campaignsError" @retry="reloadCampaigns()">
@@ -97,7 +107,6 @@ function changePassword() {
         </section>
         <section v-if="own" class="task-section account-actions" :aria-label="t('account')">
           <button v-if="value.profile.profilePictureId" type="button" @click="avatar(true)">{{ t('removeAvatar') }}</button>
-          <button type="button" @click="links(value.profile.links)">{{ t('editLinks') }}</button>
           <button type="button" @click="changePassword">{{ t('changePassword') }}</button>
           <button class="account-signout" type="button" :disabled="signoutPending" @click="signOut">{{ t('signOutOnAllDevices') }}</button>
         </section>

@@ -56,7 +56,7 @@ const returnLabel = computed(() => {
   return t('gameCatalog')
 })
 const refresh = () => { mediaVersion.value++; return reload(true) }
-const command = (title: string, method: Command['method'], address: string, extras: Partial<Command> = {}) => openCommand({ title, submit: title, method, path: address, refreshed: refresh, reconcile: () => reload(), ...extras })
+const command = (title: string, method: Command['method'], address: string, extras: Partial<Command> = {}) => openCommand({ title, submit: title, method, path: address, refreshed: refresh, reconcile: refresh, ...extras })
 const inCollection = (which: 'favorites' | 'wishlist') => value.value?.profile?.[which].some(item => same(item.gameId, id())) ?? false
 const selecting = ref(false)
 async function selection(which: 'favorites' | 'wishlist') {

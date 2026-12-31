@@ -47,7 +47,7 @@ async function resource(row: RecapRank, signal: AbortSignal) {
       name = user.userName; file = user.profilePictureId
     }
     if (file != null) {
-      const blob = await client.request<Blob>(`/api/files/${encodeId(file)}`, { signal, binary: true })
+      const blob = await client.request<Blob>(`/api/files/${encodeId(file)}`, { signal, binary: true, cache: 'default' })
       if (['image/png', 'image/jpeg', 'image/webp'].includes(blob.type)) return { name, image: await dataUrl(blob) }
     }
   } catch { }
