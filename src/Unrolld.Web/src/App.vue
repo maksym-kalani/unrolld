@@ -14,6 +14,7 @@ interface InstallPrompt extends Event { prompt: () => Promise<unknown>; userChoi
 const route = useRoute()
 const router = useRouter()
 const menu = ref(false)
+const menuToggle = ref<HTMLButtonElement>()
 const focusTarget = ref<HTMLElement>()
 const online = ref(navigator.onLine)
 const available = ref<InstallPrompt>()
@@ -32,6 +33,16 @@ const { value: count, loading: loadingCount, reload: reloadCount } = useLoad(asy
   return (await client.request<{ count: number }>('/api/notifications/unseen-count', { signal })).count
 }, () => String(identity.value))
 const authPage = computed(() => route.meta.public === true)
+const ownProfile = computed(() => `/users/${viewer.value?.id}`)
+function currentNavPage(path: string) {
+  if (path === '/users' && route.params.id === viewer.value?.id && !route.params.section) return undefined
+  return route.path === path || route.path.startsWith(path + '/') ? 'page' : undefined
+}
+function closeMenu() {
+  if (!menu.value) return
+  menu.value = false
+  menuToggle.value?.focus()
+}
 const connectivity = () => { online.value = navigator.onLine }
 const onInstallPrompt = (event: Event) => { event.preventDefault(); available.value = event as InstallPrompt }
 const onInstalled = () => { available.value = undefined }
@@ -83,25 +94,25 @@ watch(() => route.path, async (path, previous) => {
 <template>
   <a class="skip-link" href="#main-content" @click.prevent="focusTarget?.focus()">{{ t('skipToContent') }}</a>
   <div class="app-shell" :class="{ 'auth-mode': authPage }">
-    <header v-if="!authPage && viewer" class="global-rail">
+    <header v-if="!authPage && viewer" class="global-rail" @keydown.esc="closeMenu">
       <RouterLink class="wordmark" :to="landing()"><img src="/unrolld.svg" width="136" height="32" alt="Unrolld"></RouterLink>
-      <button class="mobile-menu" type="button" :aria-expanded="menu" aria-controls="global-navigation" @click="menu = !menu">{{ t('navigation') }}</button>
+      <button ref="menuToggle" class="mobile-menu" type="button" :aria-label="t('navigation')" :aria-expanded="menu" aria-controls="global-navigation" @click="menu = !menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
       <nav id="global-navigation" :aria-label="t('mainNavigation')" :class="{ 'is-open': menu }">
-        <RouterLink v-for="[path, text] in links" :key="path" :to="path" :aria-current="route.path === path || route.path.startsWith(path + '/') ? 'page' : undefined" :aria-label="path === '/notifications' && count ? `${text}, ${t('unreadNotifications', { p1: count })}` : undefined">
+        <RouterLink v-for="[path, text] in links" :key="path" :to="path" :aria-current="currentNavPage(path)" :aria-label="path === '/notifications' && count ? `${text}, ${t('unreadNotifications', { p1: count })}` : undefined" @click="route.path === path && closeMenu()">
           {{ text }} <span v-if="path === '/notifications' && count" class="nav-count" aria-hidden="true">{{ count }}</span>
         </RouterLink>
       </nav>
-      <div class="rail-identity">
-        <LanguagePicker />
-        <RouterLink class="identity" to="/account" :aria-current="route.path === '/account' ? 'page' : undefined">
-          <ProtectedImage :file="avatar" :version="profilePictureVersion" variant="avatar" :fallback="viewer.userName.slice(0, 1)"/>
-          <strong>{{ viewer.userName }}<svg v-if="staff()" class="role-mark" role="img" :aria-label="admin() ? t('administrator') : t('moderator')" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
-            <title>{{ admin() ? t('administrator') : t('moderator') }}</title>
-            <path v-if="admin()" d="M4 17 2 6l6 5 4-8 4 8 6-5-2 11H4Zm0 4h16"/>
-            <path v-else d="M12 2 3 6v6q1 6 9 10 8-4 9-10V6L12 2Zm-4 9 3 3 5-6"/>
-          </svg></strong>
-        </RouterLink>
-      </div>
+      <LanguagePicker class="rail-language" />
+      <RouterLink class="identity rail-profile" :to="ownProfile" :aria-label="`${t('profile')}: ${viewer.userName}`" @click="menu = false">
+        <ProtectedImage :file="avatar" :version="profilePictureVersion" variant="avatar" :fallback="viewer.userName.slice(0, 1)"/>
+        <strong>{{ viewer.userName }}<svg v-if="staff()" class="role-mark" role="img" :aria-label="admin() ? t('administrator') : t('moderator')" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+          <title>{{ admin() ? t('administrator') : t('moderator') }}</title>
+          <path v-if="admin()" d="M4 17 2 6l6 5 4-8 4 8 6-5-2 11H4Zm0 4h16"/>
+          <path v-else d="M12 2 3 6v6q1 6 9 10 8-4 9-10V6L12 2Zm-4 9 3 3 5-6"/>
+        </svg></strong>
+      </RouterLink>
     </header>
     <div class="page-column">
       <p v-if="notice" class="message" role="status">{{ notice }} <button type="button" @click="notice = ''">{{ t('close') }}</button></p>
