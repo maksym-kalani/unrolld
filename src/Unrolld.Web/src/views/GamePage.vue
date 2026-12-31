@@ -2,7 +2,7 @@
 import { t } from '../i18n/index.ts'
 import { computed, onScopeDispose, ref } from 'vue'
 import { ApiError, apiPath, wireId } from '../api/client.ts'
-import type { Campaign, GameDetail, Profile, Review } from '../api/model.ts'
+import type { GameDetail, Profile, Review } from '../api/model.ts'
 import { openCommand } from '../commands.ts'
 import type { Command } from '../commands.ts'
 import GameName from '../components/GameName.vue'
@@ -11,7 +11,7 @@ import Pager from '../components/Pager.vue'
 import ProtectedImage from '../components/ProtectedImage.vue'
 import StaffTabs from '../components/StaffTabs.vue'
 import ReviewCard from '../components/ReviewCard.vue'
-import { createCampaign, editGame, mediaTypes, selectedFile } from '../forms.ts'
+import { editGame, mediaTypes, selectedFile, useCampaignCreation } from '../forms.ts'
 import { client, identity, notice, staff, viewer } from '../session.ts'
 import { asId, encodeId, errorText, safeExternal, same, useLoad, useQuery } from '../state.ts'
 import type { Page } from '../state.ts'
@@ -108,31 +108,7 @@ async function fetchPdf(fileId: string, filename: string) {
   } catch (error) { if (!request.signal.aborted) downloadError.value = errorText(error) }
   finally { if (!request.signal.aborted) downloadBusy.value = false }
 }
-const uploading = ref(false)
-function startGame(game: GameDetail) {
-  const epoch = identity.value
-  const source = query.route.fullPath
-  createCampaign(game, async (record, picture) => {
-    const campaign = `/campaigns/${encodeId(record.id)}`
-    if (picture) {
-      uploading.value = true
-      try { await client.request(`/api${campaign}/picture`, { method: 'POST', body: picture }) }
-      catch { if (epoch === identity.value) notice.value = t('imageUploadFailed') }
-      finally { uploading.value = false }
-    }
-    if (epoch === identity.value && source === query.route.fullPath) await query.router.push(`${campaign}/sessions`)
-  }, async name => {
-    const gameId = encodeId(game.id)
-    const actor = viewer.value?.id
-    if (!actor) return false
-    try { await client.request<Page<Campaign>>(apiPath('/api/campaigns', { gameId, memberUserId: actor, sortBy: 'CreatedAt', sortDirection: 'Desc' })) }
-    catch { return false }
-    if (viewer.value?.id !== actor) return false
-    const failure = await query.router.push({ path: '/campaigns', query: { gameId } })
-    if (!failure) notice.value = t('checkWhetherIsInTheList', { p1: name })
-    return !failure
-  })
-}
+const { creating, startCampaign } = useCampaignCreation()
 </script>
 
 <template>
@@ -148,7 +124,7 @@ function startGame(game: GameDetail) {
         <ul v-if="value.game.links.length" class="external-links clean-list"><template v-for="(item, index) in value.game.links" :key="index"><li v-if="safeExternal(item.url)"><a :href="safeExternal(item.url)" rel="noopener noreferrer" target="_blank">{{ item.name }}</a></li></template></ul>
         <dl v-if="value.game.ratingSummary?.averageRating != null || value.game.favoriteCount != null || value.game.wishlistCount != null" class="facts"><template v-if="value.game.ratingSummary?.averageRating != null"><dt>{{ t('averageRating') }}</dt><dd>{{ value.game.ratingSummary.averageRating }} / 5</dd></template><template v-if="value.game.favoriteCount != null"><dt>{{ t('inFavorites') }}</dt><dd>{{ value.game.favoriteCount }}</dd></template><template v-if="value.game.wishlistCount != null"><dt>{{ t('onWishlist') }}</dt><dd>{{ value.game.wishlistCount }}</dd></template></dl>
         <div v-if="!managed" class="actions">
-          <button type="button" class="primary" :disabled="uploading" @click="startGame(value.game)">{{ uploading ? t('sending') : t('createCampaign') }}</button>
+          <button type="button" class="primary" :disabled="creating" @click="startCampaign(value.game)">{{ creating ? t('sending') : t('createCampaign') }}</button>
           <button type="button" class="collection-toggle favorite" :disabled="selecting" :aria-label="t('favorites')" :title="inCollection('favorites') ? t('removeFromFavorites') : t('addToFavorites')" :aria-pressed="inCollection('favorites')" @click="selection('favorites')">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21 3.7 12.7C-1.6 6.9 5.9-.9 12 5.5c6.1-6.4 13.6 1.4 8.3 7.2Z"/></svg>
           </button>

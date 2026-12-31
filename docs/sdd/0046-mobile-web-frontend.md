@@ -73,6 +73,12 @@ Use one campaign overview with sessions beside campaign details on wide screens.
 
 Use `CommandDialog` for the format choice, file preview, and a radio group of five stars. Send collection changes directly. Block repeated submissions during a write. Refresh after an uncertain result before retry. Use `ProtectedImage` for inline logos and uncropped covers. Use artwork for the large image on each catalog card.
 
+Open the campaign creation dialog from My Campaigns. Use the same dialog from a game with that game already set. Reuse the user dropdown for paged game search through `GET /api/games?name=…`. Use `GET /api/users?search=…` for the invitee dropdown. Exclude the creator and users already selected. Let the creator remove a selection before submission.
+
+Send the existing `POST /api/campaigns` request first. After creation succeeds, send the selected image and each invitation to the saved campaign. Send the invitation requests in sequence through `POST /api/campaigns/{id}/invitations` to avoid concurrent campaign version updates. Keep the saved campaign when a later operation fails. Show which invitations were not confirmed. Do not repeat creation or retry the invitation writes automatically.
+
+If the dialog closes during navigation, complete the selected operations after confirmed creation for the same signed-in account. Keep the current page. Clear account-specific notices on identity changes. For an uncertain creation, refresh My Campaigns for the selected game. If that list is already open, refresh it in place. Ask the user to check the list before retrying. A list read does not identify which request created a campaign.
+
 ## Web review API additions
 
 - Follow [character pictures](0036-campaign-characters.md#picture-operations) for `POST` and `DELETE /api/campaigns/{id}/picture`. Use schedule management permissions and campaign version checks instead of character ownership. Return `pictureId` in campaign responses. Authorize downloads through the current reference. Upload after creation. On failure, reopen the saved campaign for retry without repeating creation.

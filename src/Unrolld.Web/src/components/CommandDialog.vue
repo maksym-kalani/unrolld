@@ -6,7 +6,7 @@ import { ApiError } from '../api/client.ts'
 import { createWriteGate } from '../api/writeGate.ts'
 import { action } from '../commands.ts'
 import GameName from './GameName.vue'
-import UserPicker from './UserPicker.vue'
+import DirectoryPicker from './DirectoryPicker.vue'
 import type { LinkDraft, Values } from '../commands.ts'
 import { client, identity } from '../session.ts'
 import { errorText } from '../state.ts'
@@ -16,7 +16,7 @@ const dialog = ref<HTMLDialogElement>()
 const summary = ref<HTMLElement>()
 const values = ref<Values>({})
 const fields = computed(() => action.value?.fields?.filter(field => !field.visible || field.visible(values.value)))
-const missingUser = computed(() => fields.value?.some(field => field.type === 'user' && !values.value[field.name]))
+const missingSelection = computed(() => fields.value?.some(field => (field.type === 'user' || field.type === 'game') && !values.value[field.name]))
 const pending = ref(false)
 const unknown = ref(false)
 const lockedKey = ref('')
@@ -69,7 +69,7 @@ watch(identity, () => { gate.clear(); recovery.clear(); revision.value++; close(
 watch(() => route.path, close)
 async function submit() {
   const current = action.value
-  if (!current || pending.value || unknown.value || missingUser.value) return
+  if (!current || pending.value || unknown.value || missingSelection.value) return
   pending.value = true
   error.value = ''
   errors.value = {}
@@ -88,10 +88,13 @@ async function submit() {
     if (!finish) return
     revision.value++
     const result = await client.request<unknown>(path, { method: current.method, body })
+    if (epoch !== identity.value) return
     if (action.value === current) {
       close()
       await current.refreshed?.(result)
-    } else if (reconcileWrite && epoch === identity.value) {
+    } else if (current.refreshedAfterClose) {
+      await current.refreshedAfterClose(result)
+    } else if (reconcileWrite) {
       gate.hold(key)
       recovery.set(key, reconcileWrite)
       if (lockedKey.value === key) unknown.value = true
@@ -161,8 +164,8 @@ async function reconcile() {
           <label v-for="option in field.options" :key="option.value"><input v-model="values[field.name]" type="checkbox" :value="option.value"><span>{{ option.label }}</span></label>
         </fieldset>
         <template v-else>
-          <label :for="`command-${field.name}`">{{ field.label }}</label>
-          <UserPicker v-if="field.type === 'user'" :id="`command-${field.name}`" :excluded="field.excluded" @select="values[field.name] = $event" />
+          <label :id="`command-${field.name}-label`" :for="`command-${field.name}`">{{ field.label }}</label>
+          <DirectoryPicker v-if="field.type === 'user' || field.type === 'users' || field.type === 'game'" :id="`command-${field.name}`" :kind="field.type" :excluded="field.excluded" @select="values[field.name] = $event" />
           <textarea v-else-if="field.type === 'textarea'" :id="`command-${field.name}`" :value="String(values[field.name] ?? '')" @input="values[field.name] = ($event.target as HTMLTextAreaElement).value" :required="field.required" :maxlength="field.max" :aria-invalid="!!fieldError(field.name) || undefined" :aria-describedby="fieldError(field.name) ? `command-error-${field.name}` : undefined" />
           <select v-else-if="field.type === 'select'" :id="`command-${field.name}`" :value="String(values[field.name] ?? '')" :required="field.required" @change="values[field.name] = ($event.target as HTMLSelectElement).value"><option v-for="option in field.options" :key="option.value" :value="option.value">{{ option.label }}</option></select>
           <input v-else-if="field.type === 'file'" :id="`command-${field.name}`" type="file" :accept="field.accept" :required="field.required" @change="file($event, field.name)">
@@ -174,7 +177,7 @@ async function reconcile() {
       <div class="dialog-actions">
         <button v-if="action.cancel" type="button" autofocus :disabled="pending" @click="close">{{ action.cancel }}</button>
         <button v-if="unknown" class="primary" type="button" :disabled="pending" @click="reconcile">{{ t('refreshData') }}</button>
-        <button v-else class="primary" type="submit" :disabled="pending || busyElsewhere || missingUser">{{ pending || busyElsewhere ? t('sending') : action.submit }}</button>
+        <button v-else class="primary" type="submit" :disabled="pending || busyElsewhere || missingSelection">{{ pending || busyElsewhere ? t('sending') : action.submit }}</button>
         <button v-if="!action.cancel" type="button" :disabled="pending" @click="close">{{ t('close') }}</button>
       </div>
     </form>
