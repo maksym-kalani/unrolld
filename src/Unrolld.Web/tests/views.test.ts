@@ -11,6 +11,8 @@ async function render(view: string, data: Record<string, unknown>) {
   const source = readFileSync(new URL(`../src/views/${view}.vue`, import.meta.url), 'utf8')
   const template = parse(source).descriptor.template!.content
   const app = createSSRApp(defineComponent({ render: compile(template), setup: () => ({ t, dateTime, encodeId, label, safeExternal, same, apply: () => {}, addGame: () => {}, follow: () => {}, changePassword: () => {}, signOut: () => {}, profilePictureVersion: 0, ...data }) }))
+  const chip = readFileSync(new URL('../src/components/ExternalLinkChip.vue', import.meta.url), 'utf8')
+  app.component('ExternalLinkChip', defineComponent({ props: ['href'], render: compile(parse(chip).descriptor.template!.content) }))
   app.component('LoadState', defineComponent({ inheritAttrs: false, setup: (_, { slots }) => () => slots.default?.() }))
   app.component('RouterLink', defineComponent({ setup: (_, { slots }) => () => h('a', slots.default?.()) }))
   for (const name of ['StaffTabs', 'ProtectedImage', 'GameName', 'CatalogPage', 'ReviewCard', 'RecapList', 'Pager']) {
@@ -43,6 +45,41 @@ test('catalog and both staff lists keep filters and sorting in independent close
   }
 })
 
+for (const view of ['UsersPage', 'CampaignsPage']) {
+  test(`${view} keeps one closed filter disclosure and its submit button outside`, async () => {
+    const html = await render(view, {
+      query, value: null, loading: false, error: null, search: '', relation: 'following',
+      name: '', status: 'Ongoing', creating: false, emptyText: '',
+    })
+    const form = html.match(/<form\b[^>]*class="filter-bar list-controls"[^>]*>([\s\S]*?)<\/form>/)?.[1]
+    assert.ok(form, 'reuse the catalog list-controls layout')
+    const panels = [...form.matchAll(/<details\b([^>]*)>([\s\S]*?)<\/details>/g)]
+    assert.equal(panels.length, 1, 'one filter disclosure')
+    assert.doesNotMatch(panels[0][1], /\bopen(?:\s|=|$)/)
+    assert.ok(panels[0][2].includes(`<summary>${t('filters')}</summary>`))
+    assert.match(panels[0][2], /<div class="filter-fields">[\s\S]*<input[^>]*type="search"/)
+    if (view === 'CampaignsPage') {
+      assert.match(panels[0][2], /<select\b[\s\S]*<option value="All">[\s\S]*<option value="Ongoing">[\s\S]*<option value="Paused">[\s\S]*<option value="Ended">/)
+      assert.ok(html.indexOf(t('createCampaign')) < html.indexOf('<form'), 'creation stays above filters')
+    } else {
+      assert.equal((html.match(/<a\b/g) ?? []).length, 3, 'relationship tabs remain outside filters')
+      assert.ok(html.indexOf('</nav>') < html.indexOf('<form'), 'relationship tabs stay above filters')
+    }
+    assert.doesNotMatch(panels[0][2], /<button\b/)
+    assert.match(form.replace(/<details\b[\s\S]*?<\/details>/g, ''), /<button[^>]*type="submit"[^>]*class="primary"/)
+  })
+}
+
+function assertLinkChips(area: string, count: number) {
+  const rows = [...area.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)]
+  assert.equal(rows.length, count)
+  for (const row of rows) {
+    assert.match(row[1], /<(a|span)\b[^>]*class="external-link-chip"/)
+    assert.match(row[1], /<svg[^>]*aria-hidden="true"[^>]*focusable="false"[^>]*viewBox="0 0 24 24"[^>]*fill="none"[^>]*stroke="currentColor"[^>]*stroke-width="1.9"[^>]*stroke-linecap="round"[^>]*stroke-linejoin="round"/)
+    assert.ok(row[1].includes('<path d="M10 13.5a3.5 3.5 0 0 0 5 0l4-4a3.5 3.5 0 0 0-5-5l-2 2M14 10.5a3.5 3.5 0 0 0-5 0l-4 4a3.5 3.5 0 0 0 5 5l2-2"'))
+  }
+}
+
 test('profiles retain every saved link and put the owner pencil action after the list', async () => {
   const links = [
     { label: 'Journal', url: 'https://example.org/' },
@@ -65,6 +102,7 @@ test('profiles retain every saved link and put the owner pencil action after the
       assert.ok(area.includes(url), `saved address remains visible: ${url}`)
       assert.ok(!area.includes(`href="${url}"`), `not navigable: ${url}`)
     }
+    assertLinkChips(area, links.length)
     assert.equal((area.match(/<button\b/g) ?? []).length, own ? 1 : 0)
     const action = area.match(/<button\b([^>]*)>([\s\S]*?)<\/button>/)
     if (own) {
@@ -94,6 +132,27 @@ test('empty profiles put the owner add-link action after the empty text and omit
       assert.match(area, new RegExp(`<p[^>]*>${t('noLinksYet')}</p>[\\s\\S]*?<button[^>]*class="profile-links-edit"[^>]*>[\\s\\S]*?</svg> ${t('addLink')}</button>`))
     }
   }
+})
+
+test('games render safe links as chain chips in order and omit unsafe addresses without changing tags', async () => {
+  const html = await render('GamePage', {
+    query, value: { game: { name: 'Game', tags: ['fantasy', 'indie'], links: [
+      { name: 'Website', url: 'https://example.org/game' },
+      { name: 'Unsafe', url: 'javascript:alert(1)' },
+      { name: 'Rules', url: 'http://example.org/rules' },
+      { name: 'Archive', url: 'ftp://example.org/book' },
+    ], attachments: [] }, reviews: { items: [], page: 1, totalPages: 0 } },
+    managed: false, returnPath: '/catalog', returnLabel: t('gameCatalog'), mediaVersion: 0,
+    creating: false, selecting: false, inCollection: () => false, loading: false, error: null, viewer: null,
+  })
+  const area = html.match(/<ul class="external-links clean-list">([\s\S]*?)<\/ul>/)?.[1]
+  assert.ok(area)
+  assertLinkChips(area, 2)
+  assert.match(area, /href="https:\/\/example.org\/game"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/)
+  assert.match(area, /href="http:\/\/example.org\/rules"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/)
+  assert.ok(area.indexOf('Website') < area.indexOf('Rules'))
+  assert.doesNotMatch(area, /Unsafe|Archive|javascript:|ftp:/)
+  assert.match(html, /<div class="tags"><!--\[--><span>fantasy<\/span><span>indie<\/span><!--\]--><\/div>/)
 })
 
 const staffAccount = {

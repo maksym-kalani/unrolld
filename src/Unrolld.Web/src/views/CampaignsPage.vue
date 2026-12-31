@@ -26,9 +26,14 @@ const emptyText = computed(() => query.read('name') || appliedStatus.value !== '
 
 <template>
   <header class="page-heading heading-row"><h1>{{ t('myCampaigns') }}</h1><button type="button" class="primary heading-action" :disabled="creating" @click="startCampaign()">{{ creating ? t('sending') : t('createCampaign') }}</button></header>
-  <form class="filter-bar" :aria-label="t('campaignFilters')" @submit.prevent="query.set({ name: name || undefined, status, gameId: query.read('gameId') || undefined })">
-    <label>{{ t('name') }} <input v-model="name" type="search" maxlength="200"></label>
-    <label>{{ t('status') }} <select v-model="status"><option value="All">{{ t('all') }}</option><option v-for="item in ['Ongoing','Paused','Ended']" :key="item" :value="item">{{ label(item) }}</option></select></label>
+  <form class="filter-bar list-controls" :aria-label="t('campaignFilters')" @submit.prevent="query.set({ name: name || undefined, status, gameId: query.read('gameId') || undefined })">
+    <details>
+      <summary>{{ t('filters') }}</summary>
+      <div class="filter-fields">
+        <label>{{ t('name') }} <input v-model="name" type="search" maxlength="200"></label>
+        <label>{{ t('status') }} <select v-model="status"><option value="All">{{ t('all') }}</option><option v-for="item in ['Ongoing','Paused','Ended']" :key="item" :value="item">{{ label(item) }}</option></select></label>
+      </div>
+    </details>
     <button type="submit" class="primary">{{ t('apply') }}</button>
   </form>
   <LoadState :loading="loading" :error="error" :empty="!value?.items.length" :empty-text="emptyText" @retry="reload()">

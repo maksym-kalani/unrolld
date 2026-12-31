@@ -5,6 +5,7 @@ import { apiPath, wireId } from '../api/client.ts'
 import type { Campaign, Link, Profile, Review, Statistics } from '../api/model.ts'
 import { openCommand } from '../commands.ts'
 import CatalogPage from './CatalogPage.vue'
+import ExternalLinkChip from '../components/ExternalLinkChip.vue'
 import GameName from '../components/GameName.vue'
 import LoadState from '../components/LoadState.vue'
 import Pager from '../components/Pager.vue'
@@ -94,8 +95,7 @@ function changePassword() {
           <p v-if="!value.profile.links.length" class="empty">{{ t('noLinksYet') }}</p>
           <ul v-else class="clean-list external-links">
             <li v-for="(item, index) in value.profile.links" :key="index">
-              <a v-if="safeExternal(item.url)" :href="safeExternal(item.url)" target="_blank" rel="noopener noreferrer">{{ item.label }}</a>
-              <template v-else><span>{{ item.label }}</span><span class="saved-link-address">{{ item.url }}</span></template>
+              <ExternalLinkChip :href="safeExternal(item.url)">{{ item.label }}<span v-if="!safeExternal(item.url)" class="saved-link-address">{{ item.url }}</span></ExternalLinkChip>
             </li>
           </ul>
           <button v-if="own" class="profile-links-edit" type="button" :aria-label="t(value.profile.links.length ? 'editLinks' : 'addLink')" :title="t(value.profile.links.length ? 'editLinks' : 'addLink')" @click="links(value.profile.links)">

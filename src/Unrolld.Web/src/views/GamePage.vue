@@ -5,6 +5,7 @@ import { ApiError, apiPath, wireId } from '../api/client.ts'
 import type { GameDetail, Profile, Review } from '../api/model.ts'
 import { openCommand } from '../commands.ts'
 import type { Command } from '../commands.ts'
+import ExternalLinkChip from '../components/ExternalLinkChip.vue'
 import GameName from '../components/GameName.vue'
 import LoadState from '../components/LoadState.vue'
 import Pager from '../components/Pager.vue'
@@ -121,7 +122,7 @@ const { creating, startCampaign } = useCampaignCreation()
         <div class="game-info">
         <div v-if="value.game.tags.length && !managed" class="tags"><span v-for="tag in value.game.tags" :key="tag">{{ tag }}</span></div>
         <p v-if="value.game.description" class="lede pre-line">{{ value.game.description }}</p>
-        <ul v-if="value.game.links.length" class="external-links clean-list"><template v-for="(item, index) in value.game.links" :key="index"><li v-if="safeExternal(item.url)"><a :href="safeExternal(item.url)" rel="noopener noreferrer" target="_blank">{{ item.name }}</a></li></template></ul>
+        <ul v-if="value.game.links.length" class="external-links clean-list"><template v-for="(item, index) in value.game.links" :key="index"><li v-if="safeExternal(item.url)"><ExternalLinkChip :href="safeExternal(item.url)">{{ item.name }}</ExternalLinkChip></li></template></ul>
         <dl v-if="value.game.ratingSummary?.averageRating != null || value.game.favoriteCount != null || value.game.wishlistCount != null" class="facts"><template v-if="value.game.ratingSummary?.averageRating != null"><dt>{{ t('averageRating') }}</dt><dd>{{ value.game.ratingSummary.averageRating }} / 5</dd></template><template v-if="value.game.favoriteCount != null"><dt>{{ t('inFavorites') }}</dt><dd>{{ value.game.favoriteCount }}</dd></template><template v-if="value.game.wishlistCount != null"><dt>{{ t('onWishlist') }}</dt><dd>{{ value.game.wishlistCount }}</dd></template></dl>
         <div v-if="!managed" class="actions">
           <button type="button" class="primary" :disabled="creating" @click="startCampaign(value.game)">{{ creating ? t('sending') : t('createCampaign') }}</button>
