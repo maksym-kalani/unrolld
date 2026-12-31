@@ -59,12 +59,22 @@ const { run, busy } = useDirectAction(() => reload())
 <template>
   <header v-if="!collection" class="page-heading"><div class="heading-row"><h1>{{ manage ? t('catalogManagement') : t('gameCatalog') }}</h1><button v-if="manage" class="primary" type="button" :disabled="uploading" @click="addGame">{{ uploading ? t('sending') : t('addGame') }}</button></div></header>
   <StaffTabs v-if="manage" />
-  <form class="filter-bar" :aria-label="t('catalogFilters')" @submit.prevent="apply">
-    <label>{{ t('name') }} <input v-model="name" type="search" maxlength="200"></label>
-    <label v-if="manage">{{ t('status') }} <select v-model="state"><option value="Active">{{ t('active2') }}</option><option value="Deleted">{{ t('deleted') }}</option><option value="All">{{ t('all') }}</option></select></label>
-    <label v-if="state === 'Active'">{{ t('commaSeparatedTags') }} <input v-model="tags" type="text" maxlength="500"></label>
-    <label>{{ t('sortBy') }} <select v-model="sort"><option value="Name">{{ t('name') }}</option><option v-if="collection" value="AddedAt">{{ t('selectionDate') }}</option><option value="CreatedAt">{{ collection ? t('catalogDate') : t('dateAdded') }}</option><template v-if="state === 'Active'"><option value="AverageRating">{{ t('rating') }}</option><option value="RatingCount">{{ t('numberOfRatings') }}</option><option value="FavoriteCount">{{ t('favorites') }}</option><option value="WishlistCount">{{ t('wishlist') }}</option></template></select></label>
-    <label>{{ t('order') }} <select v-model="direction"><option value="Asc">{{ t('ascending') }}</option><option value="Desc">{{ t('descending') }}</option></select></label>
+  <form class="filter-bar list-controls" :aria-label="t('catalogFilters')" @submit.prevent="apply">
+    <details>
+      <summary>{{ t('filters') }}</summary>
+      <div class="filter-fields">
+        <label>{{ t('name') }} <input v-model="name" type="search" maxlength="200"></label>
+        <label v-if="manage">{{ t('status') }} <select v-model="state"><option value="Active">{{ t('active2') }}</option><option value="Deleted">{{ t('deleted') }}</option><option value="All">{{ t('all') }}</option></select></label>
+        <label v-if="state === 'Active'">{{ t('commaSeparatedTags') }} <input v-model="tags" type="text" maxlength="500"></label>
+      </div>
+    </details>
+    <details>
+      <summary>{{ t('sorting') }}</summary>
+      <div class="filter-fields">
+        <label>{{ t('sortBy') }} <select v-model="sort"><option value="Name">{{ t('name') }}</option><option v-if="collection" value="AddedAt">{{ t('selectionDate') }}</option><option value="CreatedAt">{{ collection ? t('catalogDate') : t('dateAdded') }}</option><template v-if="state === 'Active'"><option value="AverageRating">{{ t('rating') }}</option><option value="RatingCount">{{ t('numberOfRatings') }}</option><option value="FavoriteCount">{{ t('favorites') }}</option><option value="WishlistCount">{{ t('wishlist') }}</option></template></select></label>
+        <label>{{ t('order') }} <select v-model="direction"><option value="Asc">{{ t('ascending') }}</option><option value="Desc">{{ t('descending') }}</option></select></label>
+      </div>
+    </details>
     <button type="submit" class="primary">{{ t('apply') }}</button>
   </form>
   <LoadState :loading="loading" :error="error" :empty="!value?.items.length" :empty-text="query.read('name') || query.read('tags') ? t('noGamesMatchTheseFilters') : collection ? t('theListIsEmpty') : t('thereAreNoGamesWithThis')" @retry="reload()">

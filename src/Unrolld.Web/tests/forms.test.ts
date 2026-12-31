@@ -49,3 +49,22 @@ test('switching campaign format submits only its own dates and checks the pictur
   await form.refreshed!({ id: 2 })
   assert.equal(upload?.get('file'), file)
 })
+
+test('campaign creation from the list requires a game selection and snapshots the optional extras', async () => {
+  const file = new File(['cover'], 'cover.png', { type: 'image/png' })
+  const invitees = [{ id: '11', label: 'Ira' }, { id: '12', label: 'Lesia' }]
+  let extras: unknown
+  createCampaign(undefined, async (_, picture, invitees) => { extras = { picture, invitees } }, async () => true, 10)
+  const form = action.value!
+  assert.equal(form.fields?.find(field => field.name === 'gameId')?.type, 'game')
+  assert.equal(form.fields?.find(field => field.name === 'invitees')?.type, 'users')
+  const values = { name: 'Island', isOneshot: true }
+  assert.throws(() => form.body!(values), RangeError)
+  assert.deepEqual(form.body!({ ...values, gameId: '9007199254740993', invitees: [...invitees, invitees[0], { id: '10', label: 'Self' }], file }), {
+    name: 'Island', isOneshot: true, gameId: 9007199254740993n, oneshotSessionDate: null,
+  })
+  await form.refreshed!({ id: 2 })
+  const saved = extras as { picture: FormData; invitees: unknown }
+  assert.equal(saved.picture.get('file'), file)
+  assert.deepEqual(saved.invitees, invitees)
+})
