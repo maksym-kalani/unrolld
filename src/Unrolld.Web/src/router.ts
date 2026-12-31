@@ -23,7 +23,7 @@ export const router = createRouter({
     { path: '/games/:id(\\d+)/reviews/:review(\\d+)', component: game },
     { path: '/users', component: () => import('./views/UsersPage.vue') },
     { path: '/users/:id(\\d+)/:section(statistics|reviews|favorites|wishlist)?', component: profile },
-    { path: '/account', component: profile },
+    { path: '/account', name: 'account', component: profile },
     { path: '/recaps/:year(\\d+)', component: () => import('./views/RecapPage.vue') },
     ...['/feed','/notifications'].map(path => ({ path, component: social })),
     { path: '/invitations', redirect: '/notifications' },
@@ -62,6 +62,7 @@ router.beforeEach(to => {
     rememberPage(to)
     return { path: '/login', replace: true }
   }
+  if (to.name === 'account') return { path: `/users/${viewer.value.id}`, query: to.query, hash: to.hash, replace: true }
   if (to.meta.staff && !staff()) return { path: landing(), replace: true }
 })
 
