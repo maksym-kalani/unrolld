@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <RootNamespace>Unrolld</RootNamespace>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.6" />
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.6">
+          <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+          <PrivateAssets>all</PrivateAssets>
+        </PackageReference>
+        <PackageReference Include="Swashbuckle.AspNetCore" Version="10.1.7" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="..\Unrolld.Business\Unrolld.Business.csproj" />
+      <ProjectReference Include="..\Unrolld.Data\Unrolld.Data.csproj" />
+      <ProjectReference Include="..\Unrolld.Jobs\Unrolld.Jobs.csproj" />
+    </ItemGroup>
+
+    <PropertyGroup>
+      <BuildFrontend Condition="'$(BuildFrontend)' == ''">true</BuildFrontend>
+      <FrontendRoot>$(MSBuildProjectDirectory)/../Unrolld.Web</FrontendRoot>
+      <FrontendDist Condition="'$(FrontendDist)' == ''">$(FrontendRoot)/dist</FrontendDist>
+    </PropertyGroup>
+
+    <Target Name="PrepareFrontend">
+      <Exec Command="npm ci --no-fund" WorkingDirectory="$(FrontendRoot)" Condition="'$(BuildFrontend)' == 'true'" />
+      <Exec Command="npm run build" WorkingDirectory="$(FrontendRoot)" Condition="'$(BuildFrontend)' == 'true'" />
+      <Error Text="The Unrolld frontend build is missing." Condition="!Exists('$(FrontendDist)/index.html')" />
+      <ItemGroup>
+        <FrontendFiles Include="$(FrontendDist)/**/*" />
+      </ItemGroup>
+    </Target>
+
+    <Target Name="CopyFrontendToOutput" AfterTargets="CopyFilesToOutputDirectory" DependsOnTargets="PrepareFrontend"
+            Condition="'$(DesignTimeBuild)' != 'true' And ('$(BuildFrontend)' == 'true' Or Exists('$(FrontendDist)/index.html'))">
+      <Copy SourceFiles="@(FrontendFiles)"
+            DestinationFiles="@(FrontendFiles->'$(OutDir)wwwroot/%(RecursiveDir)%(Filename)%(Extension)')"
+            SkipUnchangedFiles="true">
+        <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+      </Copy>
+    </Target>
+
+    <Target Name="PublishFrontend" BeforeTargets="ComputeFilesToPublish" DependsOnTargets="PrepareFrontend">
+      <ItemGroup>
+        <ResolvedFileToPublish Include="@(FrontendFiles)">
+          <RelativePath>wwwroot/%(RecursiveDir)%(Filename)%(Extension)</RelativePath>
+          <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+        </ResolvedFileToPublish>
+      </ItemGroup>
+    </Target>
+
+</Project>

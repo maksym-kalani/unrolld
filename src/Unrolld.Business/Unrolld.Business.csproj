@@ -1,0 +1,36 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Unrolld.Data\Unrolld.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MailKit" Version="5.2.1" />
+    <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.17.0" />
+    <PackageReference Include="NodaTime" Version="3.3.7" />
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.17.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unrolld.Business.Tests" />
+    <EmbeddedResource Include="Templates/PasswordRecovery.html" LogicalName="Unrolld.Business.Templates.PasswordRecovery.html" />
+    <EmbeddedResource Include="Templates/unrolld.png" LogicalName="Unrolld.Business.Templates.unrolld.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="Models\Campaign\CampaignParticipationPeriodResponse.cs" />
+    <Compile Remove="Models\Campaign\CampaignDetailResponse.cs" />
+    <Compile Remove="Models\Campaign\CampaignMasterAssignmentResponse.cs" />
+    <Compile Remove="Services\PagedQueryExtensions.cs" />
+    <Compile Remove="Models\Campaign\CampaignCompletionResponse.cs" />
+    <Compile Remove="Models\Campaign\CampaignParticipantResponse.cs" />
+  </ItemGroup>
+
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

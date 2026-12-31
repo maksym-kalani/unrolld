@@ -1,64 +1,35 @@
-# RpgDemo
+<h1 align="center"><img src="docs/assets/unrolld.svg" alt="Unrolld"></h1>
 
-RPG campaign management API built with ASP.NET Core and PostgreSQL.
+[![Stand With Ukraine](https://raw.githubusercontent.com/vshymanskyy/StandWithUkraine/main/banner-direct-single.svg)](https://stand-with-ukraine.pp.ua)
 
-## Prerequisites
+Unrolld helps you keep track of the tabletop role-playing games you play. Record your sessions, write game reviews, and explore your play statistics.
 
-- [Nix](https://nixos.org/download) with [devenv](https://devenv.sh/getting-started/)
+## Features
 
-That's it — devenv provides .NET SDK and PostgreSQL automatically.
+- **Your play history:** track oneshots and recurring campaigns, record sessions, and keep your participation history.
+- **Reviews and discovery:** rate games, share your reviews, and explore the game catalog.
+- **Play statistics:** see session totals, games played, campaigns, and session counts in player and master roles.
+- **Characters and groups:** keep character records and pictures, manage invitations and participants, and record session attendance.
+- **Player profiles:** share profile links, keep favorites and wishlists, follow other players, and browse their activity.
+- **Yearly recap:** revisit your games, sessions, co-players, reviews, and play patterns in a personal annual summary.
+- **Account management:** password recovery, roles, and moderation tools.
 
-## Getting started
+## Screenshots
 
-### 1. Start services
+| | | |
+| :---: | :---: | :---: |
+| [![Desktop and mobile game catalog](docs/screenshots/01-game-catalog.webp)](docs/screenshots/01-game-catalog.webp)<br>Game catalog | [![Desktop and mobile Mausritter reviews](docs/screenshots/02-game-reviews.webp)](docs/screenshots/02-game-reviews.webp)<br>Game reviews | [![Desktop and mobile campaign views with players and characters](docs/screenshots/03-campaign.webp)](docs/screenshots/03-campaign.webp)<br>Campaign |
+| [![Desktop and mobile yearly recap with co-player avatars](docs/screenshots/04-recap-co-players.webp)](docs/screenshots/04-recap-co-players.webp)<br>Recap: co-players | [![Desktop and mobile yearly recap with the number of sessions as game master](docs/screenshots/05-recap-game-master.webp)](docs/screenshots/05-recap-game-master.webp)<br>Recap: game master | [![Desktop and mobile activity feed](docs/screenshots/06-feed.webp)](docs/screenshots/06-feed.webp)<br>Activity feed |
 
-```bash
-devenv up
-```
+## Self-hosting
 
-This starts PostgreSQL. Run it in a separate terminal (or use `-d` for detached mode).
+Choose a deployment method:
 
-### 2. Enter the dev shell
+- [Docker Compose](docs/docker-deployment.md): run the GHCR image with PostgreSQL and persistent storage.
+- [NixOS flake](docs/nixos-deployment.md): enable the NixOS module with managed or external PostgreSQL.
 
-In another terminal:
+Both guides include configuration examples, defaults, and behavior when options are supplied or omitted.
 
-```bash
-devenv shell
-```
+## Development
 
-### 3. Build
-
-```bash
-dotnet build
-```
-
-### 4. Run the API
-
-```bash
-dotnet run --project src/RpgDemo.Api
-```
-
-The API starts at `http://localhost:8080`. Database migrations run automatically on startup.
-
-### 5. Run tests
-
-```bash
-dotnet test
-```
-
-## EF Core migrations
-
-Create a new migration:
-
-```bash
-dotnet ef migrations add MigrationName --project src/RpgDemo.Data --startup-project src/RpgDemo.Api
-```
-
-Migrations are applied automatically when the API starts.
-
-## Production environment variables
-
-| Variable | Description | Example |
-|----------|-------------|---------|
-| `ConnectionStrings__DefaultConnection` | PostgreSQL connection string | `Host=db;Port=5432;Database=app;Username=api;Password=secret` |
-| `Jwt__Key` | JWT signing key (min 32 bytes, must not contain "dev-key") | |
+See the [developer guide](docs/developer-guide.md) for local setup, migrations, and verification.

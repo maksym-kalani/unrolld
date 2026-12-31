@@ -1,22 +1,29 @@
-# Build from repo root:  docker build -f .docker/Dockerfile -t rpgdemo-api .
+FROM node:24-bookworm-slim AS web
+WORKDIR /web
+COPY src/Unrolld.Web/package*.json ./
+RUN npm ci --no-fund
+COPY src/Unrolld.Web/ ./
+RUN npm run build
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
-# Restore (layer-cache friendly)
-COPY RpgDemo.sln ./
-COPY src/RpgDemo.Api/RpgDemo.Api.csproj src/RpgDemo.Api/
-COPY src/RpgDemo.Business/RpgDemo.Business.csproj src/RpgDemo.Business/
-COPY src/RpgDemo.Data/RpgDemo.Data.csproj src/RpgDemo.Data/
-COPY tests/RpgDemo.Business.Tests/RpgDemo.Business.Tests.csproj tests/RpgDemo.Business.Tests/
-RUN dotnet restore src/RpgDemo.Api/RpgDemo.Api.csproj
+COPY Unrolld.sln Directory.Build.props ./
+COPY src/Unrolld.Api/Unrolld.Api.csproj src/Unrolld.Api/
+COPY src/Unrolld.Business/Unrolld.Business.csproj src/Unrolld.Business/
+COPY src/Unrolld.Data/Unrolld.Data.csproj src/Unrolld.Data/
+COPY src/Unrolld.Jobs/Unrolld.Jobs.csproj src/Unrolld.Jobs/
+COPY tests/Unrolld.Business.Tests/Unrolld.Business.Tests.csproj tests/Unrolld.Business.Tests/
+RUN dotnet restore src/Unrolld.Api/Unrolld.Api.csproj
 
-# Publish
+COPY .editorconfig ./
 COPY src/ src/
-RUN dotnet publish src/RpgDemo.Api/RpgDemo.Api.csproj \
+COPY --from=web /web/dist src/Unrolld.Web/dist/
+RUN dotnet publish src/Unrolld.Api/Unrolld.Api.csproj \
     -c Release \
     -o /app/publish \
     --no-restore \
+    /p:BuildFrontend=false \
     /p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
@@ -26,4 +33,4 @@ COPY --from=build /app/publish ./
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
 
-ENTRYPOINT ["dotnet", "RpgDemo.Api.dll"]
+ENTRYPOINT ["dotnet", "Unrolld.Api.dll"]

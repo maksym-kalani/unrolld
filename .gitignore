@@ -10,3 +10,6 @@ riderModule.iml
 .direnv/
 *.user
 appsettings.*.local.json
+/.review/
+/src/Unrolld.Web/node_modules/
+/src/Unrolld.Web/dist/
