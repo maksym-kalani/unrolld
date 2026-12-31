@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { t } from '../i18n/index.ts'
 import { computed, reactive, watch } from 'vue'
-import { ApiError, apiPath, wireId } from '../api/client.ts'
+import { ApiError, apiPath } from '../api/client.ts'
+import { accountCommands, accountRoles as roles, lower } from '../accountCommands.ts'
 import type { Ban, StaffUser } from '../api/model.ts'
-import { openCommand, options } from '../commands.ts'
 import LoadState from '../components/LoadState.vue'
 import Pager from '../components/Pager.vue'
 import ProtectedImage from '../components/ProtectedImage.vue'
 import StaffTabs from '../components/StaffTabs.vue'
-import { linkFields, readLinks } from '../forms.ts'
 import { admin, client, viewer } from '../session.ts'
 import { asId, dateTime, encodeId, label, same, useLoad, useQuery } from '../state.ts'
 import type { Page } from '../state.ts'
@@ -17,7 +16,6 @@ const query = useQuery()
 const isBans = computed(() => query.route.path === '/staff/bans')
 const userId = computed(() => query.route.params.id ? asId(query.route.params.id) : undefined)
 const form = reactive({ search: '', id: '', userId: '', bannedByUserId: '', role: '', isBanned: '', isDeleted: '', activeOnly: '', sortBy: '', sortDirection: '' })
-const roles = ['Admin', 'Moderator', 'User']
 watch(() => query.route.fullPath, () => Object.assign(form, query.filters(Object.keys(form))), { immediate: true })
 const { value, error, loading, reload } = useLoad(async signal => {
   if (isBans.value) return { mode: 'bans' as const, page: await client.request<Page<Ban>>(query.list('/api/bans', query.filters(['userId','bannedByUserId','activeOnly','sortBy','sortDirection'])), { signal }) }
@@ -30,30 +28,8 @@ const { value, error, loading, reload } = useLoad(async signal => {
   throw new ApiError(404)
 }, () => query.route.fullPath)
 const back = computed(() => { const from = query.read('from'); return /^\/staff\/users(\?(?!.*[\\#\r\n]).*)?$/.test(from) ? from : '/staff/users' })
-const rank = (memberships: string[] = []) => memberships.includes('Admin') ? 3 : memberships.includes('Moderator') ? 2 : 1
-const lower = (record: StaffUser) => !same(record.id, viewer.value?.id) && rank(record.roles) < rank(viewer.value?.roles)
 const refresh = () => reload(true)
-function saveLinks(record: StaffUser) {
-  openCommand({ title: t('editLinks'), submit: t('saveLinks'), method: 'PUT', path: `/api/users/${encodeId(record.id)}/links`, fields: linkFields((record.links ?? []).map(link => ({ name: link.label, url: link.url })), 10), body: values => ({ links: readLinks(values).map(item => ({ label: item.name, url: item.url })) }), refreshed: refresh, reconcile: refresh })
-}
-function grant(record: StaffUser) {
-  openCommand({ title: t('grantQuestion', { p1: record.userName }), submit: t('addRole'), cancel: t('keepRoles'), description: t('grantEffect'), method: 'PUT', path: values => {
-    if (!roles.includes(String(values.role))) throw new RangeError(t('selectARole'))
-    return `/api/users/${encodeId(record.id)}/roles/${values.role}`
-  }, fields: [{ name: 'role', label: t('role'), type: 'select', required: true, value: 'User', options: options(roles, label) }], refreshed: refresh, reconcile: refresh })
-}
-function ban(record: StaffUser, lift = false) {
-  const title = t(lift ? 'liftQuestion' : record.isBanned ? 'replaceBanQuestion' : 'banQuestion', { p1: record.userName })
-  openCommand({ title, submit: t(lift ? 'liftRestriction' : record.isBanned ? 'replaceRestriction' : 'restrictAccess'),
-    description: t(lift ? 'liftEffect' : record.isBanned ? 'replaceBanEffect' : 'banEffect'), cancel: t(record.isBanned ? 'keepRestriction' : 'keepAccess'),
-    method: 'POST', path: lift ? '/api/bans/unban' : '/api/bans',
-    fields: lift ? [{ name: 'reason', label: t('reasonForLiftingTheRestriction'), type: 'textarea', max: 500 }] : [{ name: 'reason', label: t('reason'), type: 'textarea', required: true, max: 500 }, { name: 'until', label: t('expiresAtLocalTime'), type: 'datetime-local' }],
-    body: values => lift ? { userId: wireId(record.id), unbanReason: values.reason || null } : { userId: wireId(record.id), reason: values.reason, bannedUntil: values.until ? new Date(String(values.until)).toISOString() : null }, refreshed: refresh, reconcile: refresh,
-  })
-}
-function remove(record: StaffUser) {
-  openCommand({ title: t('deleteAccountQuestion', { p1: record.userName }), submit: t('deleteAccount'), cancel: t('keepAccount'), description: t('deleteAccountEffect'), method: 'DELETE', path: `/api/users/${encodeId(record.id)}`, refreshed: refresh, reconcile: refresh })
-}
+const { saveLinks, grant, ban, remove } = accountCommands(() => ({ refreshed: refresh, reconcile: refresh }))
 function apply() {
   const keys = isBans.value ? ['userId','bannedByUserId','activeOnly','sortBy','sortDirection'] : ['search','id','role','isBanned','isDeleted','sortBy','sortDirection']
   return query.set(Object.fromEntries(keys.map(key => [key, form[key as keyof typeof form] || undefined])))

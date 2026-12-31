@@ -91,7 +91,7 @@ test('profiles retain every saved link and put the owner pencil action after the
     const html = await render('ProfilePage', {
       query, value: { profile: { id: 1, userName: 'Reader', roles: ['User'], links, createdAt: '', profilePictureId: null } },
       section: 'profile', back: '/users', own, editAvatar: false, campaigns: null, campaignsLoading: false, campaignsError: null,
-      loading: false, error: null, busy: false, signoutPending: false,
+      loading: false, error: null, busy: false, signoutPending: false, staff: () => false,
       tabLink: () => '/users/1',
     })
     const area = [...html.matchAll(/<section\b[^>]*>([\s\S]*?)<\/section>/g)].find(section => section[1].includes(`<h2>${t('links')}</h2>`))?.[1]
@@ -121,7 +121,7 @@ test('empty profiles put the owner add-link action after the empty text and omit
     const html = await render('ProfilePage', {
       query, value: { profile: { id: 1, userName: 'Reader', roles: [], links: [], createdAt: '' } },
       section: 'profile', back: '/users', own, editAvatar: false, campaigns: null,
-      campaignsLoading: false, campaignsError: null, loading: false, error: null, busy: false, signoutPending: false, tabLink: () => '/users/1',
+      campaignsLoading: false, campaignsError: null, loading: false, error: null, busy: false, signoutPending: false, staff: () => false, tabLink: () => '/users/1',
     })
     const area = html.match(/<section class="task-section profile-links">([\s\S]*?)<\/section>/)?.[1]
     assert.ok(area)

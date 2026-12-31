@@ -168,6 +168,16 @@ In `CampaignPage`, default to `Planned` when the route omits the session status.
 Use an explicit “All” route value and omit the API status for that choice. Preserve it in session return links and paging.
 Apply the selected status before pagination for both periods. Hide the entire past disclosure when no past sessions match.
 
+## Profile moderation
+
+At the end of the `/users/:id` overview, show the Moderation group only for sessions with the Admin or Moderator role. Use `Profile.roles` and the session roles. Do not load a staff record for this group. Link to `/staff/bans?userId=…` for restriction history.
+
+Reuse the Administration commands, role options, link fields, payloads and confirmations in both views. Apply the existing role checks. Do not show staff writes against the signed-in user's own account. Keep the owner's link editor. Use one equal-width column for the actions and `.primary` for the profile delete button.
+
+After a successful grant or link edit, reload the profile. After a successful restriction or deletion, open `/users`. Check the target, identity and current view before refreshing or navigating.
+
+If the result of a restriction or deletion is unknown, read the same normal profile. If that read returns 404, leave the hidden profile. If it returns the visible profile, refresh it before a manual retry. Keep the write gate locked on network or access errors. Do not repeat a write automatically.
+
 ## Migration and rollout
 
 The API build uses the same Vite output for `dotnet run` and `dotnet publish`. It copies the static files to `wwwroot` in the API output. Docker and Nix supply prebuilt static files. API and development Swagger paths stay outside SPA fallback. Keep protected storage outside the web root. The Cloudflare Tunnel forwards to internal HTTP and terminates public HTTPS. Configure only the immediate trusted proxy. Preserve `UseTrustedForwardedHeaders()` and its one-hop limit. The campaign picture needs one nullable indexed foreign key to `StoredFiles`. Existing campaigns start without a picture. No data backfill is necessary.
@@ -204,6 +214,7 @@ The API build uses the same Vite output for `dotnet run` and `dotnet publish`. I
 | WEB-48–49 | Event sentences and list controls | Check both languages, link targets, avatars, hidden users, both campaign modes, missing logos and independent thumbnails. |
 | WEB-20, WEB-50 | Event sentences and list controls | Check the implicit default, hidden archive header, explicit All, other filters, paging and session return links. |
 | WEB-51 | Navigation, invitations, and language | Check successful and failed refresh, a second 401, return filters, wrong passwords, sign-out and other load errors. |
+| WEB-52 | Profile moderation | Check role visibility, self exclusions, shared requests, confirmation, uncertain results and stale navigation. Check keyboard access and equal-width actions on phones. |
 
 ## Open questions and risks
 
