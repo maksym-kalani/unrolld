@@ -5,7 +5,7 @@
 - Previous approval: The user approved Git blob `3858ec181474749611a36ed3e797fd765c31f4b5` for WEB-51.
 - Previous approval: The user approved Git blob `7f1c29f16729bf1faa61d6909a70254535178be2` for WEB-20, WEB-38 and WEB-44–50.
 - PRD: [Mobile web frontend](../prd/0035-mobile-web-frontend.md).
-- PRD source revision: `bf49d9b8f255d2b6ee47643654f930311f8bad55` (Git blob).
+- PRD source revision: `af2e7d6c761cf25a86672d2beec59eef435d8911` (Git blob).
 - Codebase inspected at: `493947952260bc355dc915367a345fbafe9b11ff`.
 - Related SDDs: [Account access](0002-account-access.md), [API infrastructure](0010-api-infrastructure.md), [HTTP response caching](0023-http-response-caching.md), [Deployment](0026-nixos-deployment.md), and [Numeric identifiers](0038-numeric-entity-identifiers.md).
 
@@ -42,7 +42,10 @@ If restore fails, open the sign-in screen and retain the requested path. A non-s
 
 Use the feed as the signed-in landing route and logo target. Keep the return path for saved links.
 Use one staff navigation entry and shared tabs. Keep the existing staff route guards.
-Load the user's profile image through the protected file component. The name and image link to the account.
+Load the user's profile image through `ProtectedImage`. Link it to `/users/:id` for the signed-in user.
+On desktop, show the name with the avatar. On phones, show only the avatar beside the hamburger button.
+The button opens the navigation links and language selector. Escape closes them and returns focus to the button.
+After the sign-in guard, redirect old `/account` links to the signed-in user's profile.
 
 Use the existing notification and invitation routes. A received notification includes an optional pending invitation for the same recipient and campaign.
 Use the existing invitation projection and its sender visibility rules. Do not include a card after a response or removal.
@@ -60,6 +63,7 @@ Use the existing return path filter and role check. Show the localized sign-in p
 Keep invalid credentials, password changes and intentional sign-out separate from session expiry.
 For other load errors, center a Vellum card below the heading and filters. Use localized explanations, not raw response text.
 Use a brown retry button for temporary errors and a navigation action for denied or missing records. Keep form errors inline.
+On registration, show the unmet password requirements below the field as the user types. Announce changes and completion to assistive technology. Keep server-side password validation unchanged.
 
 ## Detail pages and actions
 
@@ -78,7 +82,12 @@ Use `CommandDialog` for the format choice, file preview, and a radio group of fi
 
 ## Shared lists and brand assets
 
-Use common card styles for lists. Use one review component for profiles and games. Read the game and visible author from the review page. Use the directory avatar pattern in the staff list. Keep the profile header and navigation on `/account`. If `pictureId` is present, use `ProtectedImage` for a thumbnail in the campaign link.
+Use common card styles for lists. Use one review component for profiles and games. Read the game and visible author from the review page. Use the directory avatar pattern in the staff list. If `pictureId` is present, use `ProtectedImage` for a thumbnail in the campaign link.
+
+Put account actions at the bottom of the owner's profile overview. Use one column with equal button widths and gaps.
+Put the account-wide sign-out button last. Use the danger color when the button is available.
+The pencil on the owner's avatar opens the existing image dialog. Keep the existing avatar removal and refresh behavior.
+Load the campaign list separately. Keep profile actions available during campaign loads and errors.
 
 Always set `memberUserId` on My campaigns. Default the route status to `Ongoing` in `CampaignsPage`.
 As for sessions, keep `All` in the route but omit the API status for this selection. Keep the API default unchanged.
@@ -160,7 +169,7 @@ The API build uses the same Vite output for `dotnet run` and `dotnet publish`. I
 | WEB-06 | Components and data | Deep-link, back, filter and protected-route tests. |
 | WEB-07 | Migration and rollout | Published-process HTTP tests and scoped ingress checks. |
 | WEB-08 | Migration and rollout | Start with `dotnet run` and check the site, static files, and API over HTTP. |
-| WEB-09–11 | Navigation, invitations, and language | Check the default route, logo, account link, avatar, user list, and staff tabs. |
+| WEB-09–11 | Navigation, invitations, and language | Check the default route, logo, mobile menu, profile link, legacy redirect, user list, and staff tabs. |
 | WEB-12 | Navigation, invitations, and language | Check inline and pending cards, responses, ownership, and an expired notification. |
 | WEB-13 | Navigation, invitations, and language | Check the default, switch, reload, message keys, and date format. |
 | WEB-14 | Browser session restore | Check reload, a new tab, a protected link, and rejection after expiry or revocation. |
@@ -169,7 +178,7 @@ The API build uses the same Vite output for `dotnet run` and `dotnet publish`. I
 | WEB-18–21, WEB-26–27 | Web review API additions | Test both formats, picture lifecycle, denial and retry. Check paging across today, cancellation, active characters and session actions. |
 | WEB-22–25 | Detail pages and actions; Web review API additions | Check direct writes, star selection, tag validation and atomic creation. Check feed logos, cover proportions and card links. |
 | WEB-28–30 | Shared lists and brand assets | Check cards at phone and desktop widths, participation filtering, catalog targets and icon states. Check the default status and explicit filters after paging and return. |
-| WEB-31–33 | Shared lists and brand assets | Check independent previews, failed uploads, link editing, account navigation and visible and unavailable authors. |
+| WEB-31–33 | Shared lists and brand assets | Check independent previews, avatar editing, equal action widths and gaps, sign-out placement, and visible and unavailable authors. |
 | WEB-34 | Shared lists and brand assets | Check disconnected reload, language and retry. Inspect HTML encoding, inline image and plain-text fallback. |
 | WEB-35–36, WEB-43 | Invitations, actions and portraits | Test typing, late search results, keyboard selection, duplicate clicks, errors and both choices in localized confirmations. |
 | WEB-37–38, WEB-41 | Notification display and profile tabs | Check automatic reads, batch failure and retry, counts, hidden followers and invitation responses. Compare feed and notification times across midnight and seasonal offsets. |
