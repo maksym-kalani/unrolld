@@ -7,6 +7,7 @@ export default {
   users: "Users",
   notifications: "Notifications",
   administration: "Administration",
+  moderation: "Moderation",
   skipToContent: "Skip to content",
   navigation: "Navigation",
   mainNavigation: "Main navigation",

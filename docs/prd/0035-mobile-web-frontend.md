@@ -84,6 +84,7 @@ Do not show a raw request error or status code. Keep form validation separate.
 | WEB-49 | A campaign or oneshot appears in the interface | Show the available game logo before the name in lists, profiles, campaign headings, feed items, notifications and invitations. Keep the campaign picture separate. A missing or hidden game must not hide the campaign. |
 | WEB-50 | A user opens a campaign without a session filter | Select “Заплановано”. Hide the archive, including its collapsed header. Keep “Усі” and other explicit filters when paging or returning from a session. Show the archive only for matching past sessions. |
 | WEB-51 | A protected page cannot load because the user must sign in again. | Open sign-in instead of a 401 error card. Show “Увійдіть знову, щоб продовжити”. After sign-in, return to the permitted page with its filters. Keep incorrect password errors on the form. |
+| WEB-52 | A user opens a visible profile overview | Only Admin and Moderator see the Moderation group and restriction history. They can restrict another account with a lower role. Admin can grant a role and edit links for another account. Admin can delete another User or Moderator who has no Admin role. Keep self-service actions separate. After a restriction or deletion hides the profile, return to Users. Keep hidden account details, restriction replacement and lifting in Administration. |
 
 ## Confirmed decisions and precedents
 

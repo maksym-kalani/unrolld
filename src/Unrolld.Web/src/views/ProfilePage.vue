@@ -2,6 +2,7 @@
 import { t } from '../i18n/index.ts'
 import { computed } from 'vue'
 import { apiPath, wireId } from '../api/client.ts'
+import { accountCommands, lower, profileCompletion } from '../accountCommands.ts'
 import type { Campaign, Link, Profile, Review, Statistics } from '../api/model.ts'
 import { openCommand } from '../commands.ts'
 import CatalogPage from './CatalogPage.vue'
@@ -11,8 +12,8 @@ import Pager from '../components/Pager.vue'
 import ProtectedImage from '../components/ProtectedImage.vue'
 import ReviewCard from '../components/ReviewCard.vue'
 import RecapList from '../components/RecapList.vue'
-import { linkFields, mediaTypes, readLinks, selectedFile } from '../forms.ts'
-import { client, notice, profilePictureVersion, requireSignIn, signOut, signoutPending, viewer } from '../session.ts'
+import { mediaTypes, selectedFile } from '../forms.ts'
+import { admin, client, notice, profilePictureVersion, requireSignIn, signOut, signoutPending, staff, viewer } from '../session.ts'
 import { asId, dateTime, encodeId, label, safeExternal, same, useDirectAction, useLoad, useQuery } from '../state.ts'
 import type { Page } from '../state.ts'
 
@@ -47,8 +48,15 @@ function follow() {
   const following = value.value.profile.isFollowing
   return run(`/api/users/me/following${following ? `/${userId()}` : ''}`, following ? 'DELETE' : 'POST', following ? undefined : { userId: wireId(userId()) })
 }
+const { saveLinks, grant, ban, remove } = accountCommands((record, hidden) => profileCompletion(record, hidden, {
+  profile: () => value.value?.profile,
+  route: query.route,
+  reload: done,
+  leave: () => query.router.push('/users'),
+}))
 function links(items: Link[]) {
-  openCommand({ title: t('editLinks'), submit: t('saveLinks'), path: `/api/users/${userId()}/links`, method: 'PUT', fields: linkFields(items.map(item => ({ name: item.label, url: item.url })), 10), body: values => ({ links: readLinks(values).map(link => ({ label: link.name, url: link.url })) }), refreshed: done, reconcile: done })
+  const profile = value.value?.profile
+  if (profile) saveLinks({ ...profile, links: items })
 }
 function avatar(remove = false) {
   const title = remove ? t('removeAvatar') : value.value?.profile.profilePictureId ? t('replaceAvatar') : t('uploadAvatar')
@@ -100,6 +108,14 @@ function changePassword() {
           <button type="button" @click="links(value.profile.links)">{{ t('editLinks') }}</button>
           <button type="button" @click="changePassword">{{ t('changePassword') }}</button>
           <button class="account-signout" type="button" :disabled="signoutPending" @click="signOut">{{ t('signOutOnAllDevices') }}</button>
+        </section>
+        <section v-if="staff()" class="task-section account-actions" :aria-label="t('moderation')">
+          <h2>{{ t('moderation') }}</h2>
+          <RouterLink class="button" :to="`/staff/bans?userId=${encodeId(value.profile.id)}`">{{ t('restrictionHistory') }}</RouterLink>
+          <button v-if="admin() && !own" type="button" @click="grant(value.profile)">{{ t('addRole') }}</button>
+          <button v-if="admin() && !own" type="button" @click="saveLinks(value.profile)">{{ t('editLinks') }}</button>
+          <button v-if="lower(value.profile)" type="button" @click="ban(value.profile)">{{ t('restrictAccess') }}</button>
+          <button v-if="admin() && !own && !value.profile.roles.includes('Admin') && value.profile.roles.some(role => role === 'User' || role === 'Moderator')" class="primary" type="button" @click="remove(value.profile)">{{ t('deleteAccount') }}</button>
         </section>
       </template>
     </template>

@@ -5,6 +5,7 @@ export default {
   users: "Користувачі",
   notifications: "Сповіщення",
   administration: "Адміністрування",
+  moderation: "Модерація",
   skipToContent: "До вмісту",
   navigation: "Навігація",
   mainNavigation: "Основна навігація",
