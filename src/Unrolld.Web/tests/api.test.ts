@@ -21,6 +21,53 @@ test('preserves long identifiers in JSON bodies and responses', async () => {
   assert.throws(() => wireId('1e3'), RangeError)
 })
 
+test('uses the browser cache only for explicitly cacheable protected file reads', async () => {
+  const received: RequestInit[] = []
+  const policy = { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=3600, must-revalidate', Vary: 'Authorization' }
+  const client = createClient(async (_, init) => {
+    received.push(init)
+    return new Response('image', { headers: policy })
+  })
+  client.start(credentials('access', 'refresh'))
+  await client.request('/api/files/1', { binary: true, cache: 'default' })
+  await client.request('/api/files/1', { binary: true, cache: 'reload' })
+  await client.request('/api/files/1', { binary: true })
+  assert.deepEqual(received.map(init => init.cache), ['default', 'reload', 'no-store'])
+  for (const init of received) {
+    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer access')
+    assert.equal(init.credentials, 'omit')
+    assert.equal(init.redirect, 'error')
+  }
+})
+
+test('cache options cannot make JSON, authentication, writes or unrelated binary routes cacheable', async () => {
+  const client = createClient(async (_, init) => {
+    assert.equal(init.cache, 'no-store')
+    return json('{}')
+  })
+  client.start(credentials('access', 'refresh'))
+  await client.request('/api/users/1', { cache: 'default' })
+  await client.request('/api/files/1', { cache: 'default' })
+  await client.request('/api/files/1', { method: 'POST', binary: true, cache: 'reload' })
+  await client.request('/api/other', { binary: true, cache: 'default' })
+  await client.request('/api/auth/session', { method: 'POST', anonymous: true, cache: 'default' })
+})
+
+test('failed cacheable file reads still reject and use the next identity credentials', async () => {
+  const authorizations: (string | null)[] = []
+  const client = createClient(async (_, init) => {
+    authorizations.push(new Headers(init.headers).get('Authorization'))
+    return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/problem+json', 'Cache-Control': 'no-store' } })
+  })
+  client.start(credentials('first', 'refresh'))
+  await assert.rejects(client.request('/api/files/1', { binary: true, cache: 'default' }), { status: 404 })
+  client.start(null)
+  await assert.rejects(client.request('/api/files/1', { binary: true, cache: 'default' }), { status: 401 })
+  client.start(credentials('second', 'refresh'))
+  await assert.rejects(client.request('/api/files/1', { binary: true, cache: 'default' }), { status: 404 })
+  assert.deepEqual(authorizations, ['Bearer first', 'Bearer second'])
+})
+
 test('refreshes only once for overlapping unauthorized reads', async () => {
   let refreshes = 0
   const client = createClient(async (url, init) => {

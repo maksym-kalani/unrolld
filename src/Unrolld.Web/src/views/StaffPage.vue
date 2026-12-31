@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { t } from '../i18n/index.ts'
 import { computed, reactive, watch } from 'vue'
-import { ApiError, apiPath, wireId } from '../api/client.ts'
+import { ApiError, apiPath } from '../api/client.ts'
+import { accountCommands, accountRoles as roles, lower } from '../accountCommands.ts'
 import type { Ban, StaffUser } from '../api/model.ts'
-import { openCommand, options } from '../commands.ts'
 import LoadState from '../components/LoadState.vue'
 import Pager from '../components/Pager.vue'
 import ProtectedImage from '../components/ProtectedImage.vue'
 import StaffTabs from '../components/StaffTabs.vue'
-import { linkFields, readLinks } from '../forms.ts'
 import { admin, client, viewer } from '../session.ts'
 import { asId, dateTime, encodeId, label, same, useLoad, useQuery } from '../state.ts'
 import type { Page } from '../state.ts'
@@ -17,7 +16,6 @@ const query = useQuery()
 const isBans = computed(() => query.route.path === '/staff/bans')
 const userId = computed(() => query.route.params.id ? asId(query.route.params.id) : undefined)
 const form = reactive({ search: '', id: '', userId: '', bannedByUserId: '', role: '', isBanned: '', isDeleted: '', activeOnly: '', sortBy: '', sortDirection: '' })
-const roles = ['Admin', 'Moderator', 'User']
 watch(() => query.route.fullPath, () => Object.assign(form, query.filters(Object.keys(form))), { immediate: true })
 const { value, error, loading, reload } = useLoad(async signal => {
   if (isBans.value) return { mode: 'bans' as const, page: await client.request<Page<Ban>>(query.list('/api/bans', query.filters(['userId','bannedByUserId','activeOnly','sortBy','sortDirection'])), { signal }) }
@@ -30,30 +28,8 @@ const { value, error, loading, reload } = useLoad(async signal => {
   throw new ApiError(404)
 }, () => query.route.fullPath)
 const back = computed(() => { const from = query.read('from'); return /^\/staff\/users(\?(?!.*[\\#\r\n]).*)?$/.test(from) ? from : '/staff/users' })
-const rank = (memberships: string[] = []) => memberships.includes('Admin') ? 3 : memberships.includes('Moderator') ? 2 : 1
-const lower = (record: StaffUser) => !same(record.id, viewer.value?.id) && rank(record.roles) < rank(viewer.value?.roles)
 const refresh = () => reload(true)
-function saveLinks(record: StaffUser) {
-  openCommand({ title: t('editLinks'), submit: t('saveLinks'), method: 'PUT', path: `/api/users/${encodeId(record.id)}/links`, fields: linkFields((record.links ?? []).map(link => ({ name: link.label, url: link.url })), 10), body: values => ({ links: readLinks(values).map(item => ({ label: item.name, url: item.url })) }), refreshed: refresh, reconcile: refresh })
-}
-function grant(record: StaffUser) {
-  openCommand({ title: t('grantQuestion', { p1: record.userName }), submit: t('addRole'), cancel: t('keepRoles'), description: t('grantEffect'), method: 'PUT', path: values => {
-    if (!roles.includes(String(values.role))) throw new RangeError(t('selectARole'))
-    return `/api/users/${encodeId(record.id)}/roles/${values.role}`
-  }, fields: [{ name: 'role', label: t('role'), type: 'select', required: true, value: 'User', options: options(roles, label) }], refreshed: refresh, reconcile: refresh })
-}
-function ban(record: StaffUser, lift = false) {
-  const title = t(lift ? 'liftQuestion' : record.isBanned ? 'replaceBanQuestion' : 'banQuestion', { p1: record.userName })
-  openCommand({ title, submit: t(lift ? 'liftRestriction' : record.isBanned ? 'replaceRestriction' : 'restrictAccess'),
-    description: t(lift ? 'liftEffect' : record.isBanned ? 'replaceBanEffect' : 'banEffect'), cancel: t(record.isBanned ? 'keepRestriction' : 'keepAccess'),
-    method: 'POST', path: lift ? '/api/bans/unban' : '/api/bans',
-    fields: lift ? [{ name: 'reason', label: t('reasonForLiftingTheRestriction'), type: 'textarea', max: 500 }] : [{ name: 'reason', label: t('reason'), type: 'textarea', required: true, max: 500 }, { name: 'until', label: t('expiresAtLocalTime'), type: 'datetime-local' }],
-    body: values => lift ? { userId: wireId(record.id), unbanReason: values.reason || null } : { userId: wireId(record.id), reason: values.reason, bannedUntil: values.until ? new Date(String(values.until)).toISOString() : null }, refreshed: refresh, reconcile: refresh,
-  })
-}
-function remove(record: StaffUser) {
-  openCommand({ title: t('deleteAccountQuestion', { p1: record.userName }), submit: t('deleteAccount'), cancel: t('keepAccount'), description: t('deleteAccountEffect'), method: 'DELETE', path: `/api/users/${encodeId(record.id)}`, refreshed: refresh, reconcile: refresh })
-}
+const { saveLinks, grant, ban, remove } = accountCommands(() => ({ refreshed: refresh, reconcile: refresh }))
 function apply() {
   const keys = isBans.value ? ['userId','bannedByUserId','activeOnly','sortBy','sortDirection'] : ['search','id','role','isBanned','isDeleted','sortBy','sortDirection']
   return query.set(Object.fromEntries(keys.map(key => [key, form[key as keyof typeof form] || undefined])))
@@ -63,16 +39,27 @@ function apply() {
 <template>
   <header class="page-heading"><nav v-if="userId" class="breadcrumb" :aria-label="t('breadcrumb')"><RouterLink :to="back">{{ t('accounts') }}</RouterLink></nav><h1>{{ isBans ? t('restrictionHistory') : value?.mode === 'user' ? value.record.userName : t('accounts') }}</h1></header>
   <StaffTabs />
-  <form v-if="!userId" class="filter-bar" :aria-label="t('filters')" @submit.prevent="apply">
-    <template v-if="isBans"><label>{{ t('userId') }} <input v-model="form.userId" inputmode="numeric" pattern="[1-9][0-9]{0,18}"></label><label>{{ t('idOfUserWhoAppliedThe') }} <input v-model="form.bannedByUserId" inputmode="numeric" pattern="[1-9][0-9]{0,18}"></label><label>{{ t('status') }} <select v-model="form.activeOnly"><option value="">{{ t('all') }}</option><option value="true">{{ t('active2') }}</option></select></label></template>
-    <template v-else><label>{{ t('nameOrEmail') }} <input v-model="form.search" type="search" maxlength="256"></label><label>ID <input v-model="form.id" inputmode="numeric" pattern="[1-9][0-9]{0,18}"></label><label>{{ t('role') }} <select v-model="form.role"><option value="">{{ t('all') }}</option><option v-for="role in roles" :key="role" :value="role">{{ label(role) }}</option></select></label><label>{{ t('status') }} <select v-model="form.isDeleted"><option value="">{{ t('notDeleted') }}</option><option value="true">{{ t('deleted') }}</option></select></label><label>{{ t('restrictions') }} <select v-model="form.isBanned"><option value="">{{ t('all') }}</option><option value="true">{{ t('restricted') }}</option><option value="false">{{ t('notRestricted') }}</option></select></label></template>
-    <label>{{ t('sortBy') }} <select v-model="form.sortBy"><option value="">{{ t('default') }}</option><template v-if="isBans"><option value="BannedAt">{{ t('restrictionDate') }}</option></template><template v-else><option value="UserName">{{ t('name2') }}</option><option value="Email">{{ t('email') }}</option><option value="CreatedAt">{{ t('dateCreated') }}</option></template></select></label>
-    <label>{{ t('order') }} <select v-model="form.sortDirection"><option value="">{{ t('default2') }}</option><option value="Asc">{{ t('ascending') }}</option><option value="Desc">{{ t('descending') }}</option></select></label><button type="submit" class="primary">{{ t('apply') }}</button>
+  <form v-if="!userId" class="filter-bar list-controls" :aria-label="t('filters')" @submit.prevent="apply">
+    <details>
+      <summary>{{ t('filters') }}</summary>
+      <div class="filter-fields">
+        <template v-if="isBans"><label>{{ t('userId') }} <input v-model="form.userId" inputmode="numeric" pattern="[1-9][0-9]{0,18}"></label><label>{{ t('idOfUserWhoAppliedThe') }} <input v-model="form.bannedByUserId" inputmode="numeric" pattern="[1-9][0-9]{0,18}"></label><label>{{ t('status') }} <select v-model="form.activeOnly"><option value="">{{ t('all') }}</option><option value="true">{{ t('active2') }}</option></select></label></template>
+        <template v-else><label>{{ t('nameOrEmail') }} <input v-model="form.search" type="search" maxlength="256"></label><label>ID <input v-model="form.id" inputmode="numeric" pattern="[1-9][0-9]{0,18}"></label><label>{{ t('role') }} <select v-model="form.role"><option value="">{{ t('all') }}</option><option v-for="role in roles" :key="role" :value="role">{{ label(role) }}</option></select></label><label>{{ t('status') }} <select v-model="form.isDeleted"><option value="">{{ t('notDeleted') }}</option><option value="true">{{ t('deleted') }}</option></select></label><label>{{ t('restrictions') }} <select v-model="form.isBanned"><option value="">{{ t('all') }}</option><option value="true">{{ t('restricted') }}</option><option value="false">{{ t('notRestricted') }}</option></select></label></template>
+      </div>
+    </details>
+    <details>
+      <summary>{{ t('sorting') }}</summary>
+      <div class="filter-fields">
+        <label>{{ t('sortBy') }} <select v-model="form.sortBy"><option value="">{{ t('default') }}</option><template v-if="isBans"><option value="BannedAt">{{ t('restrictionDate') }}</option></template><template v-else><option value="UserName">{{ t('name2') }}</option><option value="Email">{{ t('email') }}</option><option value="CreatedAt">{{ t('dateCreated') }}</option></template></select></label>
+        <label>{{ t('order') }} <select v-model="form.sortDirection"><option value="">{{ t('default2') }}</option><option value="Asc">{{ t('ascending') }}</option><option value="Desc">{{ t('descending') }}</option></select></label>
+      </div>
+    </details>
+    <button type="submit" class="primary">{{ t('apply') }}</button>
   </form>
   <LoadState :loading="loading" :error="error" :empty="value?.mode !== 'user' && !value?.page.items.length" :empty-text="t('noRecordsMatchTheseFilters')" @retry="reload()">
     <section v-if="value?.mode === 'user'" class="task-section"><h2>{{ t('account') }}</h2><dl class="facts"><dt>ID</dt><dd>{{ value.record.id }}</dd><template v-if="value.record.email"><dt>{{ t('emailAddress') }}</dt><dd>{{ value.record.email }}</dd></template><template v-if="value.record.roles"><dt>{{ t('roles') }}</dt><dd>{{ value.record.roles.map(label).join(', ') }}</dd></template><dt>{{ t('status') }}</dt><dd>{{ value.record.isDeleted ? t('deleted2') : value.record.isBanned ? t('accessRestricted') : t('active') }}</dd><dt>{{ t('created') }}</dt><dd>{{ dateTime(value.record.createdAt) }}</dd></dl>
       <ul v-if="value.record.links?.length" class="clean-list"><li v-for="(item,index) in value.record.links" :key="index">{{ item.label }}: {{ item.url }}</li></ul>
-      <div class="actions"><RouterLink class="button" :to="`/staff/bans?userId=${encodeId(value.record.id)}`">{{ t('restrictionHistory') }}</RouterLink><RouterLink v-if="!value.record.isDeleted && !value.record.isBanned" class="button" :to="{ path: `/users/${encodeId(value.record.id)}`, query: { from: query.route.path } }">{{ t('openProfile') }}</RouterLink><button v-if="admin()" type="button" @click="grant(value.record)">{{ t('addRole') }}</button><button v-if="!value.record.isDeleted && (admin() || same(value.record.id, viewer?.id))" type="button" @click="saveLinks(value.record)">{{ t('editLinks') }}</button><button v-if="!value.record.isDeleted && lower(value.record)" type="button" @click="ban(value.record)">{{ value.record.isBanned ? t('replaceRestriction') : t('restrictAccess') }}</button><button v-if="!value.record.isDeleted && value.record.isBanned && lower(value.record)" type="button" @click="ban(value.record, true)">{{ t('liftRestriction') }}</button><button v-if="admin() && !value.record.isDeleted && !same(value.record.id, viewer?.id)" type="button" @click="remove(value.record)">{{ t('deleteAccount') }}</button></div>
+      <div class="actions task-actions"><RouterLink class="button" :to="`/staff/bans?userId=${encodeId(value.record.id)}`">{{ t('restrictionHistory') }}</RouterLink><RouterLink v-if="!value.record.isDeleted && !value.record.isBanned" class="button" :to="{ path: `/users/${encodeId(value.record.id)}`, query: { from: query.route.path } }">{{ t('openProfile') }}</RouterLink><button v-if="admin()" type="button" @click="grant(value.record)">{{ t('addRole') }}</button><button v-if="!value.record.isDeleted && (admin() || same(value.record.id, viewer?.id))" type="button" @click="saveLinks(value.record)">{{ t('editLinks') }}</button><button v-if="!value.record.isDeleted && lower(value.record)" type="button" @click="ban(value.record)">{{ value.record.isBanned ? t('replaceRestriction') : t('restrictAccess') }}</button><button v-if="!value.record.isDeleted && value.record.isBanned && lower(value.record)" type="button" @click="ban(value.record, true)">{{ t('liftRestriction') }}</button><button v-if="admin() && !value.record.isDeleted && !same(value.record.id, viewer?.id)" class="primary" type="button" @click="remove(value.record)">{{ t('deleteAccount') }}</button></div>
     </section>
     <ul v-else-if="value?.mode === 'users'" class="record-list clean-list"><li v-for="item in value.page.items" :key="String(item.id)" class="record">
       <div class="identity">

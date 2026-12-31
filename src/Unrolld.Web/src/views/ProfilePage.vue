@@ -2,17 +2,19 @@
 import { t } from '../i18n/index.ts'
 import { computed } from 'vue'
 import { apiPath, wireId } from '../api/client.ts'
+import { accountCommands, lower, profileCompletion } from '../accountCommands.ts'
 import type { Campaign, Link, Profile, Review, Statistics } from '../api/model.ts'
 import { openCommand } from '../commands.ts'
 import CatalogPage from './CatalogPage.vue'
+import ExternalLinkChip from '../components/ExternalLinkChip.vue'
 import GameName from '../components/GameName.vue'
 import LoadState from '../components/LoadState.vue'
 import Pager from '../components/Pager.vue'
 import ProtectedImage from '../components/ProtectedImage.vue'
 import ReviewCard from '../components/ReviewCard.vue'
 import RecapList from '../components/RecapList.vue'
-import { linkFields, mediaTypes, readLinks, selectedFile } from '../forms.ts'
-import { client, notice, profilePictureVersion, requireSignIn, signOut, signoutPending, viewer } from '../session.ts'
+import { mediaTypes, selectedFile } from '../forms.ts'
+import { admin, client, notice, profilePictureVersion, requireSignIn, signOut, signoutPending, staff, viewer } from '../session.ts'
 import { asId, dateTime, encodeId, label, safeExternal, same, useDirectAction, useLoad, useQuery } from '../state.ts'
 import type { Page } from '../state.ts'
 
@@ -47,8 +49,15 @@ function follow() {
   const following = value.value.profile.isFollowing
   return run(`/api/users/me/following${following ? `/${userId()}` : ''}`, following ? 'DELETE' : 'POST', following ? undefined : { userId: wireId(userId()) })
 }
+const { saveLinks, grant, ban, remove } = accountCommands((record, hidden) => profileCompletion(record, hidden, {
+  profile: () => value.value?.profile,
+  route: query.route,
+  reload: done,
+  leave: () => query.router.push('/users'),
+}))
 function links(items: Link[]) {
-  openCommand({ title: t('editLinks'), submit: t('saveLinks'), path: `/api/users/${userId()}/links`, method: 'PUT', fields: linkFields(items.map(item => ({ name: item.label, url: item.url })), 10), body: values => ({ links: readLinks(values).map(link => ({ label: link.name, url: link.url })) }), refreshed: done, reconcile: done })
+  const profile = value.value?.profile
+  if (profile) saveLinks({ ...profile, links: items })
 }
 function avatar(remove = false) {
   const title = remove ? t('removeAvatar') : value.value?.profile.profilePictureId ? t('replaceAvatar') : t('uploadAvatar')
@@ -63,7 +72,7 @@ function changePassword() {
 </script>
 
 <template>
-  <LoadState :loading="loading" :error="error" @retry="reload()">
+  <LoadState :loading="loading && !value" :error="error" @retry="reload()">
     <template v-if="value">
       <header class="page-heading">
         <nav class="breadcrumb" :aria-label="t('breadcrumb')"><RouterLink :to="back">{{ back.startsWith('/staff') ? t('accounts') : t('users') }}</RouterLink></nav>
@@ -88,7 +97,20 @@ function changePassword() {
       </div>
       <section v-else-if="value.reviews" class="task-section"><h2>{{ t('reviews') }}</h2><p v-if="!value.reviews.items.length" class="empty">{{ t('noReviewsYet') }}</p><ul v-else class="record-list clean-list"><ReviewCard v-for="review in value.reviews.items" :key="String(review.id)" :review="review" show-game /></ul><Pager :page="value.reviews.page" :total-pages="value.reviews.totalPages" @change="query.toPage" /></section>
       <template v-else>
-        <section class="task-section"><h2>{{ t('profile') }}</h2><dl class="facts"><dt>ID</dt><dd>{{ value.profile.id }}</dd><dt>{{ t('roles') }}</dt><dd>{{ value.profile.roles.map(label).join(', ') }}</dd><dt>{{ t('joined') }}</dt><dd>{{ dateTime(value.profile.createdAt) }}</dd></dl><ul v-if="value.profile.links.length" class="clean-list external-links"><template v-for="(item, index) in value.profile.links" :key="index"><li v-if="safeExternal(item.url)"><a :href="safeExternal(item.url)" target="_blank" rel="noopener noreferrer">{{ item.label }}</a></li></template></ul></section>
+        <section class="task-section"><h2>{{ t('profile') }}</h2><dl class="facts"><dt>ID</dt><dd>{{ value.profile.id }}</dd><dt>{{ t('roles') }}</dt><dd>{{ value.profile.roles.map(label).join(', ') }}</dd><dt>{{ t('joined') }}</dt><dd>{{ dateTime(value.profile.createdAt) }}</dd></dl></section>
+        <section class="task-section profile-links">
+          <div class="section-heading"><h2>{{ t('links') }}</h2></div>
+          <p v-if="!value.profile.links.length" class="empty">{{ t('noLinksYet') }}</p>
+          <ul v-else class="clean-list external-links">
+            <li v-for="(item, index) in value.profile.links" :key="index">
+              <ExternalLinkChip :href="safeExternal(item.url)">{{ item.label }}<span v-if="!safeExternal(item.url)" class="saved-link-address">{{ item.url }}</span></ExternalLinkChip>
+            </li>
+          </ul>
+          <button v-if="own" class="profile-links-edit" type="button" :aria-label="t(value.profile.links.length ? 'editLinks' : 'addLink')" :title="t(value.profile.links.length ? 'editLinks' : 'addLink')" @click="links(value.profile.links)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 16-1 5 5-1L20 8a2.8 2.8 0 0 0-4-4L4 16Zm9-9 4 4"/></svg>
+            {{ value.profile.links.length ? t('editLinks') : t('addLink') }}
+          </button>
+        </section>
         <section v-if="campaignsLoading || campaignsError || campaigns?.items.length" class="task-section">
           <div class="section-heading"><h2>{{ t('campaigns') }}</h2></div>
           <LoadState :loading="campaignsLoading" :error="campaignsError" @retry="reloadCampaigns()">
@@ -97,9 +119,16 @@ function changePassword() {
         </section>
         <section v-if="own" class="task-section account-actions" :aria-label="t('account')">
           <button v-if="value.profile.profilePictureId" type="button" @click="avatar(true)">{{ t('removeAvatar') }}</button>
-          <button type="button" @click="links(value.profile.links)">{{ t('editLinks') }}</button>
           <button type="button" @click="changePassword">{{ t('changePassword') }}</button>
           <button class="account-signout" type="button" :disabled="signoutPending" @click="signOut">{{ t('signOutOnAllDevices') }}</button>
+        </section>
+        <section v-if="staff()" class="task-section account-actions" :aria-label="t('moderation')">
+          <h2>{{ t('moderation') }}</h2>
+          <RouterLink class="button" :to="`/staff/bans?userId=${encodeId(value.profile.id)}`">{{ t('restrictionHistory') }}</RouterLink>
+          <button v-if="admin() && !own" type="button" @click="grant(value.profile)">{{ t('addRole') }}</button>
+          <button v-if="admin() && !own" type="button" @click="saveLinks(value.profile)">{{ t('editLinks') }}</button>
+          <button v-if="lower(value.profile)" type="button" @click="ban(value.profile)">{{ t('restrictAccess') }}</button>
+          <button v-if="admin() && !own && !value.profile.roles.includes('Admin') && value.profile.roles.some(role => role === 'User' || role === 'Moderator')" class="primary" type="button" @click="remove(value.profile)">{{ t('deleteAccount') }}</button>
         </section>
       </template>
     </template>

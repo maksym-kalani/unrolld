@@ -24,7 +24,7 @@ The approved round7 handoff supplies the screen inventory, visual tokens, fonts,
 
 ## Components and data
 
-`src/Unrolld.Web` contains Vue views, routing, interaction helpers, and an API client. The client preserves JSON integer identifiers and the distinction between calendar dates and instants. API reads are scoped to the current identity. Protected files use authorized fetches and scoped object URLs. A replacement invalidates the previous bytes even when the file ID is unchanged.
+`src/Unrolld.Web` contains Vue views, routing, interaction helpers, and an API client. The client preserves JSON integer identifiers and the distinction between calendar dates and instants. API reads are scoped to the current identity. Protected files use authorized fetches and scoped object URLs. Displayed images use the standard browser HTTP cache under the stored-file private response policy and `Vary: Authorization`. JSON, authentication, PDF requests and the service worker stay unchanged. A replacement invalidates the previous bytes even when the file ID is unchanged. An explicit image version change uses `cache: 'reload'` to update the browser cache. Keep the image component and current file reference during the replacement refresh. Later navigation uses the normal cache mode. Do not add a manual file store or offline private pages.
 
 ## Contracts and access control
 
@@ -73,6 +73,12 @@ Use one campaign overview with sessions beside campaign details on wide screens.
 
 Use `CommandDialog` for the format choice, file preview, and a radio group of five stars. Send collection changes directly. Block repeated submissions during a write. Refresh after an uncertain result before retry. Use `ProtectedImage` for inline logos and uncropped covers. Use artwork for the large image on each catalog card.
 
+Open the campaign creation dialog from My Campaigns. Use the same dialog from a game with that game already set. Reuse the user dropdown for paged game search through `GET /api/games?name=…`. Use `GET /api/users?search=…` for the invitee dropdown. Exclude the creator and users already selected. Let the creator remove a selection before submission.
+
+Send the existing `POST /api/campaigns` request first. After creation succeeds, send the selected image and each invitation to the saved campaign. Send the invitation requests in sequence through `POST /api/campaigns/{id}/invitations` to avoid concurrent campaign version updates. Keep the saved campaign when a later operation fails. Show which invitations were not confirmed. Do not repeat creation or retry the invitation writes automatically.
+
+If the dialog closes during navigation, complete the selected operations after confirmed creation for the same signed-in account. Keep the current page. Clear account-specific notices on identity changes. For an uncertain creation, refresh My Campaigns for the selected game. If that list is already open, refresh it in place. Ask the user to check the list before retrying. A list read does not identify which request created a campaign.
+
 ## Web review API additions
 
 - Follow [character pictures](0036-campaign-characters.md#picture-operations) for `POST` and `DELETE /api/campaigns/{id}/picture`. Use schedule management permissions and campaign version checks instead of character ownership. Return `pictureId` in campaign responses. Authorize downloads through the current reference. Upload after creation. On failure, reopen the saved campaign for retry without repeating creation.
@@ -84,7 +90,14 @@ Use `CommandDialog` for the format choice, file preview, and a radio group of fi
 
 Use common card styles for lists. Use one review component for profiles and games. Read the game and visible author from the review page. Use the directory avatar pattern in the staff list. If `pictureId` is present, use `ProtectedImage` for a thumbnail in the campaign link.
 
+Show saved profile links in a separate Links section on each visible profile. Use approved variant B: put one owner button below the saved list or empty-state text, aligned left. Use Add link for an empty list and Edit links otherwise. Use subtle underlined text, the same inline pencil geometry as the avatar action and a minimum 44-pixel tap target. Keep the existing `linkFields` and `CommandDialog` editor. Keep accepted addresses that `safeExternal` cannot link visible as label and address text, without an `href`. Use a text input with `inputmode="url"` in the shared link editor so native URL parsing does not block values accepted by the API's `[Url]` rule. Keep API validation, link order, limits and permissions unchanged.
+
+Use one small shared Vue component for profile and game link chips. Reuse `safeExternal`, underlines and visible keyboard focus. Keep `target="_blank"` and `rel="noopener noreferrer"` on anchors. Keep unsupported profile addresses as label and address text without an anchor. Omit unsafe game addresses.
+Use a decorative chain SVG with `aria-hidden="true"` and `focusable="false"`. Use fill `#DCECF7`, border `#A6C4D8`, hover `#CDE4F3` and foreground `var(--link)`. Set radius to `1rem`, icon gap to `.42rem` and desktop minimum height to `2.2rem`. At `max-width:760px`, stack `.external-links` vertically and use a minimum chip height of 44 CSS pixels. Keep link order, the profile editor below the list and the existing game tag style.
+
 Put account actions at the bottom of the owner's profile overview. Use one column with equal button widths and gaps.
+At `max-width:760px`, reuse this grid pattern through `.actions.task-actions` for comparable rectangular task groups. Include staff account actions; campaign session detail, session cards, member, character, picture and status actions; game management, media, review and file actions; invitation responses; and link editor row controls. Buttons and `.button` anchors must fill the same column, including an odd last action. Let long translations wrap. Keep desktop layouts unchanged. Do not apply the modifier to collection icon toggles, catalog card actions, navigation, pagers, notification utilities, dialog footers or deliberate single actions.
+Use `.primary` for the staff account detail Delete account trigger. Keep its existing role checks and `CommandDialog` confirmation. Do not recolor other delete triggers.
 Put the account-wide sign-out button last. Use the danger color when the button is available.
 The pencil on the owner's avatar opens the existing image dialog. Keep the existing avatar removal and refresh behavior.
 Load the campaign list separately. Keep profile actions available during campaign loads and errors.
@@ -144,6 +157,8 @@ Use optional `gameLogoId` from the [campaign list](0031-campaign-creation-and-di
 Show the logo immediately before either campaign mode's name. Include profile lists and campaign headings. Keep the campaign thumbnail separate.
 Do not request a game or user record per event. Keep image access through `ProtectedImage`.
 
+Where a list has interactive filters and sorting, put them in two independent native `details` sections. Start both sections closed. Keep their controls mounted and keep one `.primary` submit button outside the sections. Preserve draft values, query and paging behavior, and the catalog staff-state sort guard. For `UsersPage` and `CampaignsPage` only, reuse `CatalogPage`'s `.filter-bar.list-controls` with one initially closed native `details`. Use `t('filters')` for its summary and `.filter-fields` for the existing controls. Keep the primary Search or Apply submit button outside. Preserve native form submission, relationship tab placement, campaign creation, queries, default filters and fixed API sorts. Other filter-only lists, campaign session filters, notifications and existing dual disclosures stay unchanged.
+
 Apply `.primary` to all `.filter-bar` submit buttons, including search and staff controls. Reuse the campaign invite button colors.
 In `CommandDialog`, retain the labeled checkbox inputs and their current Vue models. Give each boolean control the `switch` role.
 For weekday groups, make each rectangular label clickable. Use the theme accent, contrasting text and a distinct border for selection.
@@ -152,6 +167,16 @@ Show no checkbox glyph or check mark. Keep native Space activation, visible focu
 In `CampaignPage`, default to `Planned` when the route omits the session status. Keep the API default unchanged.
 Use an explicit “All” route value and omit the API status for that choice. Preserve it in session return links and paging.
 Apply the selected status before pagination for both periods. Hide the entire past disclosure when no past sessions match.
+
+## Profile moderation
+
+At the end of the `/users/:id` overview, show the Moderation group only for sessions with the Admin or Moderator role. Use `Profile.roles` and the session roles. Do not load a staff record for this group. Link to `/staff/bans?userId=…` for restriction history.
+
+Reuse the Administration commands, role options, link fields, payloads and confirmations in both views. Apply the existing role checks. Do not show staff writes against the signed-in user's own account. Keep the owner's link editor. Use one equal-width column for the actions and `.primary` for the profile delete button.
+
+After a successful grant or link edit, reload the profile. After a successful restriction or deletion, open `/users`. Check the target, identity and current view before refreshing or navigating.
+
+If the result of a restriction or deletion is unknown, read the same normal profile. If that read returns 404, leave the hidden profile. If it returns the visible profile, refresh it before a manual retry. Keep the write gate locked on network or access errors. Do not repeat a write automatically.
 
 ## Migration and rollout
 
@@ -176,19 +201,20 @@ The API build uses the same Vite output for `dotnet run` and `dotnet publish`. I
 | WEB-15 | Navigation, invitations, and language | Check the count at start, after 60 seconds, and after an update to seen status. Check that zero hides the count. |
 | WEB-16–17 | Detail pages and actions | Check all four authentication forms, keyboard focus, language and each role at both widths. |
 | WEB-18–21, WEB-26–27 | Web review API additions | Test both formats, picture lifecycle, denial and retry. Check paging across today, cancellation, active characters and session actions. |
-| WEB-22–25 | Detail pages and actions; Web review API additions | Check direct writes, star selection, tag validation and atomic creation. Check feed logos, cover proportions and card links. |
+| WEB-22–25 | Detail pages and actions; Web review API additions; Shared lists and brand assets | Check direct writes, star selection, tag validation and atomic creation. Check feed logos, cover proportions and card links. Check shared link chips, decorative chains, safe anchors, text fallbacks, vertical phone links and equal mobile task widths and gaps, including long labels, anchors and an odd last action. |
 | WEB-28–30 | Shared lists and brand assets | Check cards at phone and desktop widths, participation filtering, catalog targets and icon states. Check the default status and explicit filters after paging and return. |
-| WEB-31–33 | Shared lists and brand assets | Check independent previews, avatar editing, equal action widths and gaps, sign-out placement, and visible and unavailable authors. |
+| WEB-31–33 | Shared lists and brand assets | Check independent previews, avatar editing, profile link action placement after the list or empty text, text-only address fallbacks, equal mobile task widths and gaps, staff delete color and confirmation, sign-out placement, and visible and unavailable authors. |
 | WEB-34 | Shared lists and brand assets | Check disconnected reload, language and retry. Inspect HTML encoding, inline image and plain-text fallback. |
 | WEB-35–36, WEB-43 | Invitations, actions and portraits | Test typing, late search results, keyboard selection, duplicate clicks, errors and both choices in localized confirmations. |
 | WEB-37–38, WEB-41 | Notification display and profile tabs | Check automatic reads, batch failure and retry, counts, hidden followers and invitation responses. Compare feed and notification times across midnight and seasonal offsets. |
 | WEB-39–40 | Invitations, actions and portraits | Check optional portraits, invalid files, failed upload, retry and multiple active characters. |
 | WEB-42 | Notification display and profile tabs | Check both lists for self, other and hidden profiles. Check filters, date ties, direction, paging and navigation. |
 | WEB-38, WEB-44 | Notification display and profile tabs | Check mixed lists, automatic reads, zero counts, remaining pages and pending invitations. |
-| WEB-45–47 | Event sentences and list controls | Check every filter form, creation, schedule editing, conversion and character forms. Use pointer and keyboard input at both widths. |
+| WEB-45–47 | Event sentences and list controls | Check every filter form, creation, schedule editing, conversion and character forms. Check one closed disclosure and the outside submit button on Users and My campaigns. Use pointer and keyboard input at both widths. |
 | WEB-48–49 | Event sentences and list controls | Check both languages, link targets, avatars, hidden users, both campaign modes, missing logos and independent thumbnails. |
 | WEB-20, WEB-50 | Event sentences and list controls | Check the implicit default, hidden archive header, explicit All, other filters, paging and session return links. |
 | WEB-51 | Navigation, invitations, and language | Check successful and failed refresh, a second 401, return filters, wrong passwords, sign-out and other load errors. |
+| WEB-52 | Profile moderation | Check role visibility, self exclusions, shared requests, confirmation, uncertain results and stale navigation. Check keyboard access and equal-width actions on phones. |
 
 ## Open questions and risks
 

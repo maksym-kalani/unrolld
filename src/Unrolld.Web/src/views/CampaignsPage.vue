@@ -6,6 +6,7 @@ import GameName from '../components/GameName.vue'
 import LoadState from '../components/LoadState.vue'
 import Pager from '../components/Pager.vue'
 import ProtectedImage from '../components/ProtectedImage.vue'
+import { useCampaignCreation } from '../forms.ts'
 import { client, viewer } from '../session.ts'
 import type { Page } from '../state.ts'
 import { encodeId, label, useLoad, useQuery } from '../state.ts'
@@ -19,14 +20,20 @@ const { value, loading, error, reload } = useLoad(signal => client.request<Page<
   ...query.filters(['name', 'gameId']), status: appliedStatus.value === 'All' ? undefined : appliedStatus.value,
   memberUserId: viewer.value!.id, sortBy: 'CreatedAt', sortDirection: 'Desc',
 }), { signal }), () => query.route.fullPath)
+const { creating, startCampaign } = useCampaignCreation(() => reload(true))
 const emptyText = computed(() => query.read('name') || appliedStatus.value !== 'All' || query.read('gameId') ? t('noCampaignsMatchTheseFilters') : t('noCampaignsYet'))
 </script>
 
 <template>
-  <header class="page-heading heading-row"><h1>{{ t('myCampaigns') }}</h1><RouterLink class="button primary heading-action" to="/catalog">{{ t('startAGame') }}</RouterLink></header>
-  <form class="filter-bar" :aria-label="t('campaignFilters')" @submit.prevent="query.set({ name: name || undefined, status, gameId: query.read('gameId') || undefined })">
-    <label>{{ t('name') }} <input v-model="name" type="search" maxlength="200"></label>
-    <label>{{ t('status') }} <select v-model="status"><option value="All">{{ t('all') }}</option><option v-for="item in ['Ongoing','Paused','Ended']" :key="item" :value="item">{{ label(item) }}</option></select></label>
+  <header class="page-heading heading-row"><h1>{{ t('myCampaigns') }}</h1><button type="button" class="primary heading-action" :disabled="creating" @click="startCampaign()">{{ creating ? t('sending') : t('createCampaign') }}</button></header>
+  <form class="filter-bar list-controls" :aria-label="t('campaignFilters')" @submit.prevent="query.set({ name: name || undefined, status, gameId: query.read('gameId') || undefined })">
+    <details>
+      <summary>{{ t('filters') }}</summary>
+      <div class="filter-fields">
+        <label>{{ t('name') }} <input v-model="name" type="search" maxlength="200"></label>
+        <label>{{ t('status') }} <select v-model="status"><option value="All">{{ t('all') }}</option><option v-for="item in ['Ongoing','Paused','Ended']" :key="item" :value="item">{{ label(item) }}</option></select></label>
+      </div>
+    </details>
     <button type="submit" class="primary">{{ t('apply') }}</button>
   </form>
   <LoadState :loading="loading" :error="error" :empty="!value?.items.length" :empty-text="emptyText" @retry="reload()">
